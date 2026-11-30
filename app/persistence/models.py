@@ -129,6 +129,18 @@ class XboxTitle(Base):
     stats_activity: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class PsnTitle(Base):
+    __tablename__ = "psn_titles"
+    __table_args__ = (CheckConstraint("playtime_seconds >= 0", name="ck_psn_titles_playtime_seconds"),)
+
+    account_id: Mapped[int] = mapped_column(ForeignKey("game_accounts.id", ondelete="CASCADE"), primary_key=True)
+    title_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    category: Mapped[str | None] = mapped_column(String(64))
+    last_played: Mapped[datetime | None] = mapped_column(DateTime)
+    playtime_seconds: Mapped[int | None] = mapped_column(BigInteger)
+
+
 class GameStats(Base):
     __tablename__ = "game_stats"
     __table_args__ = (

@@ -9,6 +9,7 @@ from app.domain.errors import DomainError
 from app.domain.game_links_draft import GameLinksDraft
 from app.domain.matching import CARD_GAME_LIMIT, steam_card_game_ids
 from app.domain.profiles import ProfileInput
+from app.domain.psn import psn_highlights
 from app.domain.xbox import xbox_highlights
 from app.persistence.models import Game
 
@@ -200,7 +201,7 @@ class ProfileForm:
     def draft_link_rows(self, links):
         names = {
             "riot": "Riot", "fortnite": "Fortnite", "pubg": "PUBG", "faceit": "FACEIT",
-            "deadlock": "Deadlock", "xbox": "Xbox",
+            "deadlock": "Deadlock", "xbox": "Xbox", "psn": "PlayStation Network",
         }
         options = [
             (f"✓ {names[name]}" if getattr(links, name) else f"Подключить {names[name]}", f"draftgame:{name}")
@@ -314,7 +315,8 @@ class ProfileForm:
             name = catalog[app_id].name
             games[app_id] = f"{name} ({game_rank})" if game_rank else name
         xbox_games = xbox_highlights(links.xbox.titles) if links.xbox is not None else []
-        profile = {**draft.model_dump(), "games": list(dict.fromkeys([*games.values(), *xbox_games]))}
+        psn_games = psn_highlights(links.psn.titles) if links.psn is not None else []
+        profile = {**draft.model_dump(), "games": list(dict.fromkeys([*games.values(), *xbox_games, *psn_games]))}
         wanted = {value: label for label, value in FIELD_STEPS["looking_for"][1]}[draft.looking_for]
         language = {value: label for label, value in FIELD_STEPS["language"][1]}[draft.language]
         filters = f"Кого показывать: {wanted.lower()} · {draft.age_min}–{draft.age_max} лет · {language}"

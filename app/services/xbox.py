@@ -1,11 +1,8 @@
-from dataclasses import asdict
-
-from sqlalchemy import select, tuple_
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import select
 
 from app.domain.errors import DomainError
 from app.domain.xbox import XboxTitleData
-from app.persistence.game_stats import replace_account, writable_user
+from app.persistence.game_stats import replace_account, upsert_titles, writable_user
 from app.persistence.models import GameAccount, XboxTitle
 
 
@@ -41,17 +38,7 @@ class XboxProfiles:
         account = replace_account(session, user, "xbox", snapshot.xuid)
         account.display_name = snapshot.gamertag
         account.checked_at = snapshot.checked_at
-        if not snapshot.titles:
-            return
-        session.flush()
-        table = XboxTitle.__table__
-        query = insert(table)
-        fields = {column.name: query.excluded[column.name] for column in table.columns if not column.primary_key}
-        session.execute(query.on_conflict_do_update(
-            index_elements=[table.c.account_id, table.c.title_id],
-            set_=fields,
-            where=tuple_(*(table.c[name] for name in fields)).is_distinct_from(tuple_(*fields.values())),
-        ), [{"account_id": account.id, **asdict(title)} for title in snapshot.titles])
+        upsert_titles(session, account, XboxTitle.__table__, snapshot.titles)
 
     def disconnect(self, user_id):
         with self.lock, self.db.session.begin() as session:

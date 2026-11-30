@@ -1,4 +1,7 @@
-from sqlalchemy import select
+from dataclasses import asdict
+
+from sqlalchemy import func, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
 
 from app.domain.errors import DomainError
 
@@ -38,3 +41,18 @@ def save_stats(session, account, game_id, current=None):
     row = GameStats(account=account, game_id=game_id, details={})
     session.add(row)
     return row
+
+
+def upsert_titles(session, account, table, titles, *, keep_if_missing=()):
+    if not titles:
+        return
+    session.flush()
+    query = insert(table)
+    fields = {column.name: query.excluded[column.name] for column in table.columns if not column.primary_key}
+    for name in keep_if_missing:
+        fields[name] = func.coalesce(fields[name], table.c[name])
+    session.execute(query.on_conflict_do_update(
+        index_elements=[table.c.account_id, table.c.title_id],
+        set_=fields,
+        where=tuple_(*(table.c[name] for name in fields)).is_distinct_from(tuple_(*fields.values())),
+    ), [{"account_id": account.id, **asdict(title)} for title in titles])

@@ -88,6 +88,7 @@ class Harness:
         faceit=None,
         deadlock=None,
         xbox=None,
+        psn=None,
     ):
         settings = Settings(
             _env_file=None,
@@ -110,6 +111,7 @@ class Harness:
             fetch_faceit_profile=faceit,
             fetch_deadlock_profile=deadlock,
             fetch_xbox_profile=xbox,
+            fetch_psn_profile=psn,
         )
         self.session = FakeSession()
         self.bot.session = self.session

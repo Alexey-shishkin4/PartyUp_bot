@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     xbox_client_secret: SecretStr = SecretStr("")
     xbox_redirect_uri: str = "http://localhost/auth/callback"
     xbox_token_file: Path = ROOT / "xbox-auth" / "tokens.json"
+    psn_npsso: SecretStr = SecretStr("")
     admin_ids: str = ""
     developer_ids: str = ""
     enable_test_profiles: bool = False

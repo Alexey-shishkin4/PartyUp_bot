@@ -18,7 +18,7 @@ def test_alembic_schema_matches_models_and_initialization_is_idempotent(service,
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004"
         schema = inspect(connection)
         assert {"user_games", "game_accounts", "game_stats", "games", "users"} <= set(schema.get_table_names())
         assert "coop" not in {column["name"] for column in schema.get_columns("games")}
@@ -40,7 +40,7 @@ def test_alembic_upgrade_preserves_the_existing_game_catalog(postgres_url):
             ))
         db.initialize()
         with db.engine.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004"
             assert connection.scalar(text("SELECT name FROM games WHERE app_id = 730")) == "Existing CS2 entry"
     finally:
         db.engine.dispose()
@@ -101,7 +101,7 @@ def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, user
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004"
         assert connection.scalar(text("SELECT data FROM fsm_records WHERE key = 'draft'")) == {"selected": [570]}
         assert connection.execute(text(
             "SELECT minutes, recent_minutes, dota_match_minutes FROM user_games WHERE user_id = :id AND game_id = 570"

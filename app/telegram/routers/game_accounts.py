@@ -17,6 +17,7 @@ NAMES = {
     "faceit": "FACEIT · Counter-Strike 2",
     "deadlock": "Deadlock",
     "xbox": "Xbox",
+    "psn": "PlayStation Network",
 }
 PROMPTS = {
     "pubg": "Пришли ник или Account ID PUBG. По умолчанию ищем в Steam. Для другой платформы укажи её "
@@ -25,6 +26,7 @@ PROMPTS = {
     "fortnite": "Пришли отображаемое имя Epic Games.",
     "faceit": "Пришли никнейм FACEIT, ссылку на профиль FACEIT или SteamID64.",
     "xbox": "Пришли Gamertag Xbox. Если у имени есть суффикс <code>#1234</code>, добавь его.",
+    "psn": "Пришли свой <b>PSN Online ID</b> — имя, которое видно в профиле PlayStation.",
 }
 
 
@@ -189,7 +191,7 @@ class GameAccountFlow:
                 await self.show_add(message, state, user)
             elif action == "manage" and name is None:
                 await self.show_manage(message, state, user)
-            elif name in self.accounts.fetchers or name == "xbox" and action in {"manage", "disconnect"}:
+            elif name in self.accounts.fetchers or name in {"xbox", "psn"} and action in {"manage", "disconnect"}:
                 await self.selected_action(message, state, user, action, name)
 
         return router
@@ -204,7 +206,7 @@ class GameAccountFlow:
             await self.show_account(message, state, name)
         elif action == "disconnect" and row:
             self.accounts.disconnect(user, name)
-            await self.show_manage(message, state, user)
+            await self.show_manage(message, state, self.profiles.user(user.id))
         elif (action == "refresh" and row) or (action == "choose" and name == "deadlock" and user.steam_id):
             if not await self.attempt(message, state, name):
                 return
