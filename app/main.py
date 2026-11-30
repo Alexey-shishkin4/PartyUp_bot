@@ -16,6 +16,8 @@ from app.integrations.pubg import PubgClient
 from app.integrations.riot import RiotClient
 from app.integrations.steam import SteamClient
 from app.integrations.steam_public import PublicSteamParser
+from app.integrations.xbox import XboxClient
+from app.integrations.xbox_auth import XboxAuth
 from app.persistence.database import Database
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
@@ -67,11 +69,17 @@ async def run(settings: Settings):
                 wok_api_key=settings.wok_api_key.get_secret_value(),
             )
             deadlock = DeadlockClient(client, settings.deadlock_api_key.get_secret_value())
+            xbox_ready = (
+                settings.xbox_client_id and settings.xbox_client_secret.get_secret_value()
+                and settings.xbox_token_file.is_file()
+            )
+            xbox = XboxClient(client, XboxAuth(client, settings)) if xbox_ready else None
             bot, dispatcher = build_bot(
                 services, settings, fetch_steam_profile, fortnite.fetch, riot.fetch,
                 fetch_pubg_profile=pubg.fetch,
                 fetch_faceit_profile=faceit.fetch,
                 fetch_deadlock_profile=deadlock.fetch,
+                fetch_xbox_profile=xbox.fetch if xbox else None,
             )
             try:
                 me = await bot.me()

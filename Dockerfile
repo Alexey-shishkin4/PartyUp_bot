@@ -8,6 +8,7 @@ FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 RUN useradd --create-home appuser
+RUN install -d -m 0700 -o appuser -g appuser /app/xbox-auth
 COPY --from=build /app/.venv /app/.venv
 COPY app ./app
 COPY alembic.ini ./

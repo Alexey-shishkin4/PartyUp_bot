@@ -115,6 +115,20 @@ class GameAccount(Base):
     details: Mapped[dict] = mapped_column(JSONB, default=dict)
 
 
+class XboxTitle(Base):
+    __tablename__ = "xbox_titles"
+    __table_args__ = (CheckConstraint("minutes >= 0", name="ck_xbox_titles_minutes"),)
+
+    account_id: Mapped[int] = mapped_column(ForeignKey("game_accounts.id", ondelete="CASCADE"), primary_key=True)
+    title_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    platforms: Mapped[list[str]] = mapped_column(JSONB)
+    last_played: Mapped[datetime | None] = mapped_column(DateTime)
+    minutes: Mapped[int | None] = mapped_column(BigInteger)
+    minutes_retry_at: Mapped[datetime | None] = mapped_column(DateTime)
+    stats_activity: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class GameStats(Base):
     __tablename__ = "game_stats"
     __table_args__ = (

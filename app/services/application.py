@@ -11,6 +11,7 @@ from .profiles import ProfileService
 from .pubg import PubgProfiles
 from .riot import RiotProfiles
 from .steam import SteamLibrary
+from .xbox import XboxProfiles
 
 
 class Services:
@@ -24,6 +25,7 @@ class Services:
         self.riot = RiotProfiles(db, self.lock)
         self.pubg = PubgProfiles(db, self.lock)
         self.faceit = FaceitProfiles(db, self.lock)
+        self.xbox = XboxProfiles(db, self.lock)
         self.profiles = ProfileService(db, self.lock, self.steam)
         self.discovery = DiscoveryService(
             db, self.lock, self.profiles, include_test_profiles=include_test_profiles

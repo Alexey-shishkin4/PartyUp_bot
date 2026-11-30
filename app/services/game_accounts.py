@@ -7,6 +7,7 @@ from app.domain.game_links_draft import CheckedSnapshot, RiotLinkDraft
 from app.domain.pubg import parse_account
 from app.domain.riot import RiotGame, RiotId
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID
+from app.domain.xbox import parse_gamertag
 from app.persistence.models import utcnow
 
 from .game_labels import RIOT_GAME_NAMES
@@ -22,7 +23,7 @@ class GameAccounts:
 
     @property
     def draft_providers(self):
-        return tuple(name for name in ("riot", "fortnite", "pubg", "faceit", "deadlock") if name in self.fetchers)
+        return tuple(name for name in ("riot", "fortnite", "pubg", "faceit", "deadlock", "xbox") if name in self.fetchers)
 
     @staticmethod
     def played(user, app_id):
@@ -43,6 +44,8 @@ class GameAccounts:
                 row = getattr(self.services, name).get(user.id)
             if row:
                 linked[name] = row
+        if "xbox" not in self.fetchers and user.game_account("xbox"):
+            linked["xbox"] = user.game_account("xbox")
         return linked
 
     def riot_entries(self, user_id):
@@ -93,6 +96,8 @@ class GameAccounts:
             return parse_account(value)
         if name == "faceit":
             return FaceitLookup.parse(value)
+        if name == "xbox":
+            return parse_gamertag(value)
         nickname = value.strip()
         if not 2 <= len(nickname) <= 32 or not nickname.isprintable() or any(c in nickname for c in "/\\"):
             raise DomainError("Укажи ник Epic Games без ссылки (от 2 до 32 символов).")
@@ -101,6 +106,8 @@ class GameAccounts:
     async def link(self, user, name, identity):
         if name == "riot":
             return await self.riot(user, identity)
+        if name == "xbox":
+            return await self.xbox(user, identity)
         if name == "pubg":
             await self.pubg(user, *identity)
         elif name == "faceit":
@@ -116,6 +123,9 @@ class GameAccounts:
             return [RIOT_GAME_NAMES[game] for game in errors]
         if name == "fortnite":
             draft.fortnite = await self.fetchers[name](identity, account_id=None)
+        elif name == "xbox":
+            draft.xbox = await self.fetchers[name](identity)
+            return ["наигрыша Xbox"] if draft.xbox.incomplete_stats else []
         elif name == "pubg":
             stats = await self.fetchers[name](*identity, account_id=None, need_playtime=True, need_rank=True)
             draft.pubg = CheckedSnapshot(stats, utcnow())
@@ -127,6 +137,8 @@ class GameAccounts:
     async def refresh(self, user, name, row):
         if name == "riot":
             return await self.riot(user, RiotId.parse(row.account.display_name))
+        if name == "xbox":
+            return await self.xbox(user, row.display_name, xuid=row.external_account_id)
         if name == "pubg":
             await self.pubg(user, row.account.details["shard"], row.account.display_name)
         elif name == "fortnite":
@@ -141,6 +153,20 @@ class GameAccounts:
 
     def disconnect(self, user, name):
         getattr(self.services, name).disconnect(user.id)
+
+    async def xbox(self, user, gamertag, *, xuid=None):
+        account = self.services.xbox.get(user.id)
+        if xuid is not None and (account is None or account.external_account_id != xuid):
+            raise DomainError("Привязка Xbox уже изменилась. Открой «Добавить игры» ещё раз.")
+        same = account and (xuid is not None or gamertag.casefold() == account.display_name.casefold())
+        if same and self.fresh(account.checked_at):
+            return []
+        snapshot = await self.fetchers["xbox"](
+            account.display_name if same else gamertag, xuid=account.external_account_id if same else None,
+            previous=self.services.xbox.titles(account.id) if same else (),
+        )
+        self.services.xbox.save(user.id, snapshot, expected=(account.id, account.checked_at) if account else None)
+        return ["наигрыша Xbox"] if snapshot.incomplete_stats else []
 
     async def riot(self, user, account):
         existing = self.riot_entries(user.id)

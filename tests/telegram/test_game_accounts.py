@@ -7,6 +7,7 @@ from app.domain.fortnite import Activity, EpicAccount, FortniteSnapshot, Playtim
 from app.domain.pubg import PubgAccount, PubgPlaytime, PubgRanking, PubgStats
 from app.domain.riot import LEAGUE_SOLO, VALORANT_RANKED_ACTS, RiotGame, RiotId, RiotStats
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID, PublicProfile
+from app.domain.xbox import XboxSnapshot, XboxTitleData
 from app.persistence.models import GameAccount, GameStats, utcnow
 from tests.telegram.harness import Harness
 
@@ -20,6 +21,27 @@ async def reach_game_source(harness):
     await harness.update(1, callback="form:timezone:Asia/Novosibirsk")
     await harness.update(1, callback="form:bio:-")
     await harness.update(1, callback="photo:default")
+
+
+async def test_xbox_can_be_connected_by_gamertag_before_publication(service):
+    calls = []
+
+    async def fetch(gamertag):
+        calls.append(gamertag)
+        now = utcnow()
+        return XboxSnapshot("123", gamertag, now, [XboxTitleData(1, "Halo", ["XboxOne"], now)])
+
+    harness = Harness(service, xbox=fetch)
+    await reach_game_source(harness)
+    await harness.update(1, callback="draftgame:xbox")
+    await harness.update(1, "Player#1234")
+    assert calls == ["Player#1234"]
+    assert "Halo" in harness.photos_sent()[-1].caption
+    await harness.update(1, callback="review:publish", username="player")
+    user = service.profiles.user_by_telegram(1)
+    assert service.xbox.get(user.id).external_account_id == "123"
+    assert "Halo" in service.profiles.public_profile(user)["games"]
+    await harness.bot.session.close()
 
 
 async def test_steam_link_automatically_saves_ranks_then_offers_pubg_and_one_riot_id(service, users):
