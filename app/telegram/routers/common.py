@@ -23,8 +23,8 @@ def build_common_router(profiles, settings):
         if not settings.miniapp_url:
             await message.answer("Mini App пока не подключён. Подбор доступен через /find.")
             return
-        button = InlineKeyboardButton(text="Открыть PartyUp", web_app=WebAppInfo(url=settings.miniapp_url))
-        await message.answer("Анкеты и взаимности PartyUp", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
+        button = InlineKeyboardButton(text="Открыть AltTab", web_app=WebAppInfo(url=settings.miniapp_url))
+        await message.answer("Анкеты и взаимности AltTab", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]))
 
     @router.message(Command("privacy"))
     async def privacy(message: Message):
@@ -53,7 +53,7 @@ def build_common_router(profiles, settings):
     @router.message(Command("about"))
     async def about(message):
         await message.answer(
-            "PartyUp · одна анкета, единые настройки, общие игры. 18+.\n"
+            "AltTab · одна анкета, единые настройки, общие игры. 18+.\n"
             "Подбор по игровой истории: главная общая игра 60%, другие общие игры 30%, жанры 10%. "
             "При равном балле выше анкета с большим пересечением расписания.\n"
             "Отдельно доступна исследовательская модель на Steam Video Games (Tamber, Kaggle, 2017), "

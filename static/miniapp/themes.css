@@ -1,0 +1,118 @@
+:root {
+  color-scheme: dark;
+  --bg: #210f17;
+  --surface: #321a22;
+  --line: #8a505b;
+  --ink: #fff0db;
+  --muted: #d7b8ad;
+  --mint: #f1b99b;
+  --purple: #f0a5b4;
+  --primary-ink: #331b23;
+  --link: #efb9a2;
+  --positive-ink: #f1ca99;
+  --button: #49252f;
+  --nav: #280f19;
+  --panel-dark: #29141d;
+  --raised: #3b2029;
+  --panel-open: #482631;
+  --panel-hover: #542b37;
+  --tint: #542631;
+  --tint-strong: #763345;
+  --tint-ink: #ffe0ca;
+  --tint-line: #b36a72;
+  --accent-line: #e0a28d;
+  --arcade-signal: #c65d6d;
+  --glow: #983a577d;
+  --glow-end: transparent;
+  --portrait-top: #733848;
+  --portrait-base: #2c1621;
+  --backdrop: #160e14ce;
+}
+
+:root[data-palette="light"] {
+  color-scheme: light;
+  --bg: #f8f4fb;
+  --surface: #fffaff;
+  --line: #d6c6e2;
+  --ink: #24172d;
+  --muted: #64546f;
+  --mint: #7734ac;
+  --purple: #8946aa;
+  --primary-ink: #fff;
+  --link: #71318e;
+  --positive-ink: #4e3664;
+  --button: #ede3f4;
+  --nav: #fff9fe;
+  --panel-dark: #f1e6f7;
+  --raised: #f7effb;
+  --panel-open: #f5ebfa;
+  --panel-hover: #efe1f5;
+  --tint: #e9d8f2;
+  --tint-strong: #e2c9ef;
+  --tint-ink: #512c67;
+  --tint-line: #ba9acb;
+  --accent-line: #ad7fc4;
+  --arcade-signal: #af6f9a;
+  --glow: #eaccf3;
+  --portrait-top: #d9b6e7;
+  --portrait-base: #705280;
+  --backdrop: #26183088;
+}
+
+:root[data-palette="sunset"] {
+  --bg: #170e2c;
+  --surface: #27163c;
+  --line: #63405f;
+  --ink: #fff4f5;
+  --muted: #ebc3da;
+  --mint: #ffc369;
+  --purple: #ff8ec1;
+  --primary-ink: #31132f;
+  --link: #ffd291;
+  --positive-ink: #ffe2a3;
+  --button: #47244f;
+  --nav: #211232;
+  --panel-dark: #211333;
+  --raised: #301943;
+  --panel-open: #391b48;
+  --panel-hover: #46234f;
+  --tint: #522656;
+  --tint-strong: #623052;
+  --tint-ink: #ffdbeb;
+  --tint-line: #8f4f71;
+  --accent-line: #e57ba6;
+  --arcade-signal: #dc7c94;
+  --glow: #823a8d;
+  --glow-end: #8d4538;
+  --portrait-top: #74395e;
+  --portrait-base: #331a4a;
+  --backdrop: #130719d4;
+}
+
+:root[data-theme="telegram"] {
+  --bg: var(--native-bg);
+  --surface: var(--native-surface);
+  --ink: var(--native-text);
+  --muted: var(--native-muted);
+  --mint: var(--native-button);
+  --purple: var(--native-link);
+  --primary-ink: var(--native-button-text);
+  --link: var(--native-link);
+  --nav: var(--native-nav);
+  --positive-ink: var(--native-link);
+  --line: color-mix(in srgb, var(--surface) 81%, var(--ink));
+  --button: color-mix(in srgb, var(--surface) 88%, var(--mint));
+  --panel-dark: var(--surface);
+  --raised: var(--surface);
+  --panel-open: color-mix(in srgb, var(--surface) 94%, var(--purple));
+  --panel-hover: color-mix(in srgb, var(--surface) 90%, var(--purple));
+  --tint: color-mix(in srgb, var(--surface) 83%, var(--purple));
+  --tint-strong: color-mix(in srgb, var(--surface) 72%, var(--purple));
+  --tint-ink: var(--ink);
+  --tint-line: color-mix(in srgb, var(--surface) 61%, var(--purple));
+  --accent-line: var(--purple);
+  --arcade-signal: var(--purple);
+  --glow: transparent;
+  --portrait-top: var(--tint-strong);
+  --portrait-base: var(--panel-dark);
+}

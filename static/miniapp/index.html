@@ -4,12 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#100c19">
-  <title>PartyUp · Подбор игроков</title>
-  <link rel="icon" href="/miniapp/avatar">
+  <title>AltTab · Подбор игроков</title>
+  <link rel="icon" type="image/png" href="/static/miniapp/alttab.png">
+  <link rel="stylesheet" href="/static/miniapp/themes.css">
   <link rel="stylesheet" href="/static/miniapp/style.css">
+  <link rel="stylesheet" href="/static/miniapp/arcade.css">
+  <link rel="stylesheet" href="/static/miniapp/palette.css">
+  <link rel="stylesheet" href="/static/miniapp/editorial.css">
   <!-- SDK -->
+  <script defer src="/static/miniapp/palette.js"></script>
+  <script defer src="/static/miniapp/preferences.js"></script>
+  <script defer src="/static/miniapp/ascii-intro.js"></script>
   <script defer src="/static/miniapp/startup.js"></script>
   <script defer src="/static/miniapp/swipe.js"></script>
+  <script defer src="/static/miniapp/social.js"></script>
+  <script defer src="/static/miniapp/zone-picker.js"></script>
+  <script defer src="/static/miniapp/game-picker.js"></script>
+  <script defer src="/static/miniapp/edition-date.js"></script>
   <script defer src="/static/miniapp/{{entry}}.js"></script>
 </head>
 <body data-local-debug="{{local_debug}}">
@@ -17,79 +28,181 @@
     <symbol id="pad" viewBox="0 0 24 24"><path d="M7 6h10c2 0 3 2 4 6l.7 3.5c.7 3.5-2 4.5-4 2.5l-2.4-2.5H8.7L6.3 18c-2 2-4.7 1-4-2.5L3 12c1-4 2-6 4-6Z"/><path d="M6 10.5h5m-2.5-2.5v5m7.5-2.5h.1m2 2h.1"/></symbol>
     <symbol id="deck-icon" viewBox="0 0 24 24"><rect x="7" y="6" width="13" height="15" rx="3"/><path d="M4 16V6a3 3 0 0 1 3-3h7m-4 11 3 2 4-5"/></symbol>
     <symbol id="heart" viewBox="0 0 24 24"><path d="M20.4 4.9a5 5 0 0 0-7.1 0L12 6.2l-1.3-1.3a5 5 0 0 0-7.1 7.1L12 20.4l8.4-8.4a5 5 0 0 0 0-7.1Z"/></symbol>
+    <symbol id="dismiss" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
-    <symbol id="skip" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="undo" viewBox="0 0 24 24"><path d="m9 4-5 5 5 5M4 9h9a7 7 0 0 1 0 14" transform="translate(0 -1)"/></symbol>
     <symbol id="time" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><path d="m10 3-.6 2.4-2 .9L5 5.5 3 9l1.9 1.7v2.6L3 15l2 3.5 2.4-.8 2 .9L10 21h4l.6-2.4 2-.9 2.4.8 2-3.5-1.9-1.7v-2.6L21 9l-2-3.5-2.4.8-2-.9L14 3z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="badge-profile" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 10-4m1 3 2 2 5-5"/></symbol>
+    <symbol id="badge-photo" viewBox="0 0 24 24"><path d="M3 8h4l2-3h5l2 3h5v12H3Z"/><circle cx="12" cy="14" r="3"/><path d="M20 2v4m-2-2h4"/></symbol>
+    <symbol id="badge-library" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5zm-9 9 9 4.5 9-4.5m-18 4.5 9 4.5 9-4.5"/></symbol>
+    <symbol id="badge-steam" viewBox="0 0 24 24"><path d="m5 13 3 2 6-5m-4 8 6-4"/><circle cx="7.5" cy="17" r="3"/><circle cx="16.5" cy="8.5" r="4.5"/><circle cx="16.5" cy="8.5" r="2"/></symbol>
+    <symbol id="badge-first-like" viewBox="0 0 24 24"><path d="M12 21 4.1 13a4.2 4.2 0 0 1 6-6l1.9 2 1.9-2a4.2 4.2 0 0 1 6 6zM12 2v3m-7-2 1.5 1.5m12 0L20 3"/></symbol>
+    <symbol id="badge-ten-likes" viewBox="0 0 24 24"><path d="m12 20-7-7a3.8 3.8 0 0 1 5.4-5.4l1.6 1.6 1.6-1.6A3.8 3.8 0 0 1 19 13zM9 4l3-2 3 2m-3 6v5m-2-2h4"/></symbol>
+    <symbol id="badge-scout" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5zM12 1v3m11 8h-3M12 23v-3M1 12h3"/></symbol>
+    <symbol id="badge-first-match" viewBox="0 0 24 24"><path d="M10 12 6.7 8.7a3.5 3.5 0 0 1 5-5L12 4l.3-.3a3.5 3.5 0 0 1 5 5L14 12m-1 5-2 2a3.5 3.5 0 0 1-5-5l2-2m3 3 2-2m0 2 2-2a3.5 3.5 0 0 1 5 5l-2 2"/></symbol>
+    <symbol id="badge-five-matches" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3"/><path d="M6 21v-3a6 6 0 0 1 12 0v3M5 8a2.5 2.5 0 1 0 0 5m14-5a2.5 2.5 0 1 1 0 5M2 19a4 4 0 0 1 2-4m18 4a4 4 0 0 0-2-4"/></symbol>
+    <symbol id="badge-ten-matches" viewBox="0 0 24 24"><path d="M7 4h10v6a5 5 0 0 1-10 0zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4m-5 3v5m-4 0h8"/><path d="m12 6 .6 1.4 1.4.1-1 1 .3 1.5L12 9.3l-1.3.7.3-1.5-1-1 1.4-.1Z"/></symbol>
+    <symbol id="print-gamepad" viewBox="0 0 300 270">
+            <defs>
+              <pattern id="plate-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M0 0v4" stroke="currentColor" stroke-width="1"/></pattern>
+              <g id="garden-leaf" stroke="currentColor" stroke-linejoin="round">
+                <path d="M0 0 Q2 -19 20 -25 Q36 -33 42 -48 Q48 -15 29 -6 Q16 0 0 0Z" fill="var(--plate-paper)"/>
+                <path d="M1 -1 Q26 -14 42 -47 M10 -6l4 -13 M17 -11l7 -15 M24 -17l7 -14 M30 -24l5 -12 M13 -7l13 -1 M21 -13l13 -2 M28 -20l11 -4" fill="none"/>
+              </g>
+              <g id="garden-petal"><path d="M0 -3C-9 -8 -9 -24 -2 -32Q3 -36 5 -29C9 -20 7 -9 0 -3Z" fill="var(--plate-paper)" stroke="currentColor"/><path d="M0 -6q-3 -13 0 -23m2 18 2 -13" fill="none" stroke="currentColor" stroke-width=".7"/></g>
+            </defs>
+            <circle class="plate-orbit" cx="153" cy="127" r="89"/>
+            <g fill="none" stroke="currentColor" stroke-linecap="round">
+              <path d="M145 182Q170 132 182 74L190 51M146 182Q174 124 185 72M158 151Q129 130 106 108M170 120Q198 113 217 98M179 87Q163 66 141 59" stroke-width="1.8"/>
+              <use href="#garden-leaf" transform="translate(163 141) rotate(-77) scale(.93)"/><use href="#garden-leaf" transform="translate(168 127) rotate(34) scale(.85)"/>
+              <use href="#garden-leaf" transform="translate(155 148) rotate(-106) scale(.8)"/><use href="#garden-leaf" transform="translate(132 131) rotate(-63) scale(.73)"/>
+              <use href="#garden-leaf" transform="translate(177 98) rotate(-72) scale(.8)"/><use href="#garden-leaf" transform="translate(191 112) rotate(31) scale(.74)"/>
+              <use href="#garden-leaf" transform="translate(161 73) rotate(-81) scale(.58)"/>
+            </g>
+            <g transform="translate(191 54) rotate(8)" class="plate-flower">
+              <use href="#garden-petal"/><use href="#garden-petal" transform="rotate(36)"/><use href="#garden-petal" transform="rotate(72)"/><use href="#garden-petal" transform="rotate(108)"/><use href="#garden-petal" transform="rotate(144)"/><use href="#garden-petal" transform="rotate(180)"/><use href="#garden-petal" transform="rotate(216)"/><use href="#garden-petal" transform="rotate(252)"/><use href="#garden-petal" transform="rotate(288)"/><use href="#garden-petal" transform="rotate(324)"/>
+              <circle r="7" fill="url(#plate-hatch)" stroke="currentColor"/>
+            </g>
+            <g transform="rotate(-12 135 205)" stroke="currentColor" stroke-width="1.8">
+              <path d="M87 176Q98 166 114 173Q134 178 148 173Q172 162 185 180Q196 198 201 225Q204 247 191 248Q184 249 162 226H112Q93 243 83 246Q67 249 70 230Q73 196 87 176Z" fill="url(#plate-hatch)"/>
+              <path d="M85 176Q97 162 114 169Q134 174 148 169Q171 159 183 176Q194 194 198 222Q200 240 190 242Q182 244 161 220H110Q88 242 80 239Q67 237 73 217Q77 189 85 176Z" fill="var(--plate-paper)"/>
+              <path d="M93 185h8v-8h8v8h8v8h-8v8h-8v-8h-8Z" fill="url(#plate-hatch)"/>
+              <g fill="url(#plate-hatch)"><circle cx="166" cy="178" r="3.5"/><circle cx="175" cy="187" r="3.5"/><circle cx="156" cy="187" r="3.5"/><circle cx="166" cy="196" r="3.5"/></g>
+              <path d="M125 196h6m5 0h6M80 221q0 11 7 11m87 -12 13 13" fill="none"/>
+            </g>
+            <g class="plate-guides"><path d="M211 48h30l8 -8h21M87 202H55l-8 9H28"/><text x="251" y="35">a.</text><text x="27" y="205">b.</text></g>
+    </symbol>
   </svg>
+  <section id="loading" aria-label="Загрузка AltTab">
+    <div id="startup-animation" data-duration-ms="2640" data-frames="/static/miniapp/rose-ascii.bin" aria-hidden="true">
+      <canvas hidden></canvas>
+      <img data-src="/miniapp/intro?loop=1&amp;v=3" fetchpriority="low" alt="" hidden>
+    </div>
+    <div class="startup-status">
+      <span class="spinner" id="startup-spinner" aria-hidden="true"></span>
+      <p role="status">Открываем AltTab…</p>
+      <button id="retry" hidden>Повторить</button><a href="/miniapp/demo" id="preview" hidden>Открыть демо</a>
+    </div>
+  </section>
   <header class="mast"><div class="mast-inner">
-    <span class="wordmark"><span class="logo"><svg class="icon"><use href="#pad"/></svg></span>Party<span class="period">UP</span></span>
+    <span class="wordmark"><img class="logo" data-theme-art src="/static/miniapp/alttab.png" width="42" height="42" alt=""><span>Alt<span class="period">Tab</span></span></span>
+    <time id="edition-date"></time>
     <button id="go-back" class="subtle" hidden>← Назад</button>
+    <button type="button" id="open-settings" class="subtle gear-button" aria-label="Настройки" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg></button>
     <span class="demo">{{mode}}</span>
   </div></header>
   <main>
     <section id="feed">
-      <div class="heading"><h1>Найти своих<span>.</span></h1><button class="subtle" id="undo-button" disabled><svg class="icon"><use href="#undo"/></svg>Назад</button></div>
-      <div id="loading" class="panel">
-        <picture id="startup-animation" data-duration-ms="2640" aria-hidden="true">
-          <source media="(prefers-reduced-motion: no-preference)" srcset="/miniapp/intro?loop=1">
-          <img width="240" height="240" fetchpriority="low" alt="">
-        </picture>
-        <div class="startup-status">
-          <span class="spinner" id="startup-spinner" aria-hidden="true"></span>
-          <p role="status">Открываем PartyUp…</p>
-          <button id="retry" hidden>Повторить</button><a href="/miniapp/demo" id="preview" hidden>Открыть демо</a>
-        </div>
+      <div class="heading"><span class="print-star" aria-hidden="true">✷</span><h1>Найти своих<span>.</span></h1><button class="subtle" id="undo-button" disabled><svg class="icon"><use href="#undo"/></svg>Назад</button></div>
+      <div class="card-stack" id="card-stack" hidden>
+        <article id="player" class="player-card" tabindex="0" aria-describedby="swipe-help" hidden>
+          <div class="portrait">
+            <img id="photo" draggable="false" alt="">
+            <span class="swipe-wash" aria-hidden="true"></span>
+            <span class="swipe-feedback swipe-like" aria-hidden="true"><svg class="icon"><use href="#heart"/></svg>Нравится</span>
+            <span class="swipe-feedback swipe-skip" aria-hidden="true"><svg class="icon"><use href="#dismiss"/></svg>Пропуск</span>
+            <button type="button" class="retry-photo" hidden>Повторить загрузку фото</button>
+            <span class="counter" id="position"></span>
+          </div>
+          <div class="card-copy">
+            <div class="identity"><h2 id="name"></h2><span class="clock"><svg class="icon"><use href="#time"/></svg><span id="schedule"></span></span></div>
+            <div class="info">
+              <div class="card-interests">
+                <div><h3>Общие игры</h3><div id="common" class="tags"></div></div>
+                <div><h3>Основные игры</h3><div id="games" class="tags"></div></div>
+              </div>
+              <div class="card-footer">
+                <div class="card-bio"><h3>О себе</h3><p id="bio"></p></div>
+                <div class="hint swipe-hint" id="swipe-help"><span>← Пропуск</span><span>Лайк →</span></div>
+                <small class="hint" id="like-contact-note" hidden>При взаимном лайке вы увидите @username друг друга.</small>
+              </div>
+            </div>
+          </div>
+        </article>
       </div>
-      <article id="player" hidden>
-        <div class="portrait">
-          <svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg>
-          <img id="photo" draggable="false" alt="">
-          <span class="swipe-feedback swipe-like" aria-hidden="true">Нравится</span>
-          <span class="swipe-feedback swipe-skip" aria-hidden="true">Пропуск</span>
-          <button type="button" class="retry-photo" hidden>Повторить загрузку фото</button>
-          <span class="counter" id="position"></span>
-          <div class="identity"><h2 id="name"></h2><span class="clock"><svg class="icon"><use href="#time"/></svg><span id="schedule"></span></span></div>
-        </div>
-        <div class="info">
-          <div><h3>Общие игры</h3><div id="common" class="tags"></div></div>
-          <div><h3>Основные игры</h3><div id="games" class="tags"></div></div>
-          <div><h3>О себе</h3><p id="bio"></p></div>
-          <div class="actions"><button id="pass"><svg class="icon"><use href="#skip"/></svg>Пропустить</button><button id="like" class="primary"><svg class="icon"><use href="#heart"/></svg>Нравится</button></div>
-          <small class="hint swipe-hint">← Пропуск · Лайк →</small>
-          <small class="hint" id="like-contact-note" hidden>При взаимном лайке вы увидите @username друг друга.</small>
-        </div>
-      </article>
-      <div id="empty" class="panel" hidden><img class="brand-art" src="/miniapp/art" loading="lazy" alt=""><div><h2>Пока это все игроки</h2><p>«Назад» вернёт последнюю анкету. Новый просмотр сбросит тестовые лайки и взаимности.</p><button id="again">Начать заново</button></div></div>
+      <div id="empty" class="panel" hidden><img class="brand-art" data-theme-art src="/static/miniapp/alttab.png" width="288" height="288" loading="lazy" alt=""><div><h2>Пока это все игроки</h2><p>«Назад» вернёт последнюю анкету. Новый просмотр сбросит тестовые лайки и взаимности.</p><button id="again">Начать заново</button></div></div>
     </section>
-    <section id="matches" hidden><div class="heading"><h1>Взаимности<span>.</span></h1><button id="refresh-matches" class="subtle">Обновить</button></div>
-      <div class="panel"><p id="match-empty">Здесь появятся игроки, которым ты тоже понравился.</p><ul id="match-list"></ul></div>
+    <section id="matches" hidden><div class="heading"><span class="print-star" aria-hidden="true">✷</span><h1>Взаимности<span>.</span></h1><button id="refresh-matches" class="subtle" hidden>Обновить</button></div>
+      <div class="segments" aria-label="Симпатии">
+        <button type="button" id="view-mutual" aria-pressed="true" aria-controls="mutual-pane">Совпадения <span id="mutual-count" class="segment-count">0</span></button>
+        <button type="button" id="view-likes" aria-pressed="false" aria-controls="likes-pane">Мои лайки <span id="likes-count" class="segment-count">0</span></button>
+      </div>
+      <div id="mutual-pane" class="social-pane">
+        <div class="social-empty" id="match-empty"><svg class="print-illustration" aria-hidden="true" viewBox="0 0 300 270"><use href="#print-gamepad"/></svg><h2>Пока без совпадений</h2><p>Когда лайк окажется взаимным, здесь появится контакт игрока.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
+        <ul id="match-list" class="social-list"></ul>
+      </div>
+      <div id="likes-pane" class="social-pane" hidden>
+        <div class="social-empty" id="likes-empty"><svg class="print-illustration" aria-hidden="true" viewBox="0 0 300 270"><use href="#print-gamepad"/></svg><h2>Пока без лайков</h2><p>Здесь появятся анкеты, которые тебе понравились.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
+        <ul id="likes-list" class="social-list"></ul>
+      </div>
     </section>
-    <section id="profile" hidden><div class="heading"><h1><span id="profile-title">Моя анкета</span><span>.</span></h1><button id="refresh-profile" class="subtle" hidden>Обновить</button></div>
+    <section id="profile" hidden><div class="heading"><span class="print-star" aria-hidden="true">✷</span><h1><span id="profile-title">Моя анкета</span><span>.</span></h1><button id="refresh-profile" class="subtle" hidden>Обновить</button></div>
       <article id="own-card" hidden>
         <div class="portrait">
           <svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg>
           <img id="own-photo" alt="Фото анкеты">
           <button type="button" class="retry-photo" hidden>Повторить загрузку фото</button>
-          <div class="identity"><h2 id="own-name"></h2><span id="own-zone"></span></div>
         </div>
-        <div class="info"><div><h3>Цель знакомства</h3><p id="own-purpose"></p></div>
-          <div><h3>Игры</h3><div id="own-games" class="tags"></div></div>
-          <div><h3>О себе</h3><p id="own-bio"></p></div>
-          <button class="primary" id="edit-profile">Изменить анкету</button></div>
+        <div class="card-copy">
+          <div class="identity"><h2 id="own-name"></h2><span id="own-zone"></span></div>
+          <div class="info">
+            <div class="card-interests">
+              <div><h3>Цель знакомства</h3><p id="own-purpose"></p></div>
+              <div><h3>Игры</h3><div id="own-games" class="tags"></div></div>
+            </div>
+            <div class="card-footer">
+              <div class="card-bio"><h3>О себе</h3><p id="own-bio"></p></div>
+              <button class="primary" id="edit-profile">Изменить анкету</button>
+            </div>
+          </div>
+        </div>
       </article>
-      <form class="panel" id="editor">
-        <label>Имя или ник<input id="nickname" required maxlength="40" autocomplete="off"></label>
-        <fieldset id="details" hidden><legend>Об игроке</legend>
-          <label>Возраст<input id="age" type="number" min="18" max="99"></label>
-          <label>Часовой пояс<input id="zone" list="zones" placeholder="Asia/Novosibirsk"><datalist id="zones"></datalist></label>
-          <label>Цель знакомства<select id="purpose"><option value="both">Общение и отношения</option><option value="friends">Друзья и тиммейты</option><option value="romance">Отношения</option></select></label>
-        </fieldset>
-        <label>О себе<textarea id="about" rows="3" maxlength="500"></textarea></label>
-        <fieldset><legend>Мои игры</legend><input id="game-search" type="search" placeholder="Найти игру" aria-label="Найти игру" hidden><div id="choices" class="tags"></div></fieldset>
-        <fieldset id="avatar-tools" hidden><legend>Фото анкеты</legend><label>Заменить фото (JPEG или PNG, до 10 МБ)<input type="file" accept="image/jpeg,image/png" id="avatar-file"></label><small>При сохранении бот отправит фото в твой личный чат.</small></fieldset>
+      <form id="editor">
+        <details class="profile-group" id="avatar-tools" hidden>
+          <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#camera"/></svg></span><strong>Фото</strong><span class="row-value" id="photo-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
+          <div class="profile-fields"><div class="photo-control">
+            <div class="photo-preview" aria-hidden="true"><svg class="icon"><use href="#camera"/></svg><img id="draft-photo" alt="" hidden></div>
+            <div class="photo-picker"><label class="photo-pick"><span>Выбрать фото</span><input type="file" accept="image/jpeg,image/png" id="avatar-file"></label>
+              <small class="hint" id="file-name">JPEG или PNG · до 10 МБ</small></div>
+          </div><small class="hint">При сохранении бот отправит фото в твой личный чат.</small></div>
+        </details>
+        <details class="profile-group" id="about-group" open>
+          <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#person"/></svg></span><strong>Обо мне</strong><span class="row-value" id="about-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
+          <div class="profile-fields"><label>Имя или ник<input id="nickname" required maxlength="40" autocomplete="off"></label>
+            <label id="age-line" hidden>Возраст<input id="age" type="number" min="18" max="99"></label>
+            <label>О себе<textarea id="about" rows="3" maxlength="500"></textarea></label></div>
+        </details>
+        <details class="profile-group" id="purpose-group" hidden>
+          <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#heart"/></svg></span><strong>Кого ищу</strong><span class="row-value" id="purpose-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
+          <fieldset class="profile-fields" id="purpose" aria-label="Цель знакомства">
+            <label class="purpose-choice"><input type="radio" name="purpose" value="both" checked><span>Общение и отношения</span></label>
+            <label class="purpose-choice"><input type="radio" name="purpose" value="friends"><span>Друзья и тиммейты</span></label>
+            <label class="purpose-choice"><input type="radio" name="purpose" value="romance"><span>Отношения</span></label>
+          </fieldset>
+        </details>
+        <details class="profile-group" id="games-group" open>
+          <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#pad"/></svg></span><strong>Игры</strong><span class="row-value" id="games-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
+          <div class="profile-fields">
+            <label for="game-search">Найти игру</label>
+            <input id="game-search" type="search" placeholder="Название или сокращение" autocomplete="off" aria-controls="choices">
+            <div id="choices" class="tags" role="group" aria-label="Выбор игр"></div>
+            <small id="game-search-status" class="hint" role="status"></small>
+            <small class="hint" id="games-hint">Можно выбрать до 10 игр.</small>
+          </div>
+        </details>
+        <details class="profile-group" id="zone-group" hidden>
+          <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#time"/></svg></span><strong>Часовой пояс</strong><span class="row-value" id="zone-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
+          <div class="profile-fields"><div id="zone-picker">
+            <label for="zone">Часовой пояс</label><input id="zone" placeholder="Город или часовой пояс" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="zone-options">
+            <div id="zone-options" role="listbox" aria-label="Часовые пояса" hidden></div>
+          </div></div>
+        </details>
         <label id="consent-line" hidden><span><input id="consent" type="checkbox"> Мне есть 18 лет. Соглашаюсь на публикацию анкеты, обработку данных для подбора и показ моего @username при взаимном лайке. Подробнее в /privacy.</span></label>
-        <p class="hint">Эта анкета хранится только в этом браузере.</p><button id="save-profile" class="primary" type="submit">Сохранить анкету</button>
+        <p id="demo-storage" class="hint">Эта анкета хранится только в этом браузере.</p>
+        <div class="profile-save"><button id="save-profile" class="primary" type="submit">Сохранить анкету</button></div>
       </form>
     </section>
     <p class="status" id="status" role="status"></p>
@@ -99,8 +212,57 @@
     <button data-tab="matches"><svg class="icon"><use href="#heart"/></svg>Взаимности<span id="count" hidden></span></button>
     <button data-tab="profile"><svg class="icon"><use href="#person"/></svg>Анкета</button>
   </div></nav>
+  <dialog id="app-settings" aria-labelledby="settings-title">
+    <div class="settings-head"><h2 id="settings-title">Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки">Готово</button></form></div>
+    <div class="settings-body">
+      <section aria-labelledby="themes-title"><h3 id="themes-title">Тема оформления</h3>
+        <div class="theme-options" aria-label="Тема оформления">
+          <button type="button" data-theme-choice="auto" aria-pressed="true"><span class="theme-swatch swatch-auto" aria-hidden="true"></span>Как в Telegram</button>
+          <button type="button" data-theme-choice="dark" aria-pressed="false"><span class="theme-swatch swatch-dark" aria-hidden="true"></span>Тёмная</button>
+          <button type="button" data-theme-choice="light" aria-pressed="false"><span class="theme-swatch swatch-light" aria-hidden="true"></span>Светлая</button>
+          <button type="button" data-theme-choice="sunset" aria-pressed="false"><span class="theme-swatch swatch-sunset" aria-hidden="true"></span>Закат Вайс-Сити</button>
+        </div>
+        <details id="palette-editor">
+          <summary>Палитра темы</summary>
+          <div class="palette-body">
+            <div class="palette-roles" role="group" aria-label="Цветовые группы">
+              <button type="button" data-color-role="ink" aria-pressed="true"><span></span>Текст и свет</button>
+              <button type="button" data-color-role="accent" aria-pressed="false"><span></span>Акцент</button>
+              <button type="button" data-color-role="signal" aria-pressed="false"><span></span>Графика</button>
+              <button type="button" data-color-role="bg" aria-pressed="false"><span></span>Фон</button>
+              <button type="button" data-color-role="surface" aria-pressed="false"><span></span>Карточки</button>
+            </div>
+            <div id="palette-area" aria-hidden="true"><span id="palette-marker"></span></div>
+            <label class="palette-range">Тон <input id="palette-hue" type="range" min="0" max="359"></label>
+            <label class="palette-range">Насыщенность <input id="palette-saturation" type="range" min="0" max="100"></label>
+            <label class="palette-range">Яркость <input id="palette-value" type="range" min="0" max="100"></label>
+            <div class="palette-actions">
+              <label>HEX <input id="palette-hex" type="text" maxlength="7" spellcheck="false" autocomplete="off"></label>
+              <button id="palette-reset" type="button">Сбросить палитру</button>
+            </div>
+          </div>
+        </details>
+      </section>
+      <section id="personal-achievements" aria-labelledby="achievements-title">
+        <div class="achievement-heading"><h3 id="achievements-title">Мои достижения</h3><span id="achievement-count" class="segment-count" hidden></span></div>
+        <p class="hint">Значки видишь только ты.</p>
+        <p id="achievement-status" class="hint" role="status" hidden></p>
+        <button id="retry-achievements" type="button" hidden>Повторить</button>
+        <ul id="achievement-list" class="achievement-grid"></ul>
+      </section>
+    </div>
+  </dialog>
   <dialog id="mutual" aria-labelledby="mutual-title"><div class="match-icon"><svg class="icon"><use href="#heart"/></svg></div>
     <h2 id="mutual-title">Это взаимно!</h2><p id="match-message"></p><div id="mutual-contact" aria-live="polite"></div><button class="primary" id="show-matches">К взаимностям</button><button id="continue">Продолжить подбор</button>
+  </dialog>
+  <dialog id="liked-card" aria-labelledby="liked-name">
+    <div class="portrait"><svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg><img id="liked-photo" alt=""><button type="button" class="retry-photo" hidden>Повторить загрузку фото</button><span id="liked-test" class="counter" hidden>Тестовая анкета</span><div class="identity"><h2 id="liked-name"></h2></div></div>
+    <div class="liked-details">
+      <p id="liked-about"></p>
+      <div class="tags" id="liked-games"></div>
+      <div id="liked-contact" aria-live="polite" hidden></div>
+      <form method="dialog"><button type="submit">Готово</button></form>
+    </div>
   </dialog>
 </body>
 </html>

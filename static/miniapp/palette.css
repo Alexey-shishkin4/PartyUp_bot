@@ -1,0 +1,172 @@
+:root {
+  --step: 2px;
+  --c1: var(--step);
+  --c2: calc(2 * var(--step));
+  --c3: calc(4 * var(--step));
+  --r1: calc(100% - var(--c1));
+  --r2: calc(100% - var(--c2));
+  --r3: calc(100% - var(--c3));
+  --i1: calc(var(--c1) + 1px);
+  --i2: calc(var(--c2) + 1px);
+  --i3: calc(var(--c3) + 1px);
+  --j1: calc(100% - var(--i1));
+  --j2: calc(100% - var(--i2));
+  --j3: calc(100% - var(--i3));
+  --stepped-corner: polygon(
+    var(--c3) 0, var(--r3) 0, var(--r3) var(--c1), var(--r2) var(--c1),
+    var(--r2) var(--c2), var(--r1) var(--c2), var(--r1) var(--c3), 100% var(--c3),
+    100% var(--r3), var(--r1) var(--r3), var(--r1) var(--r2), var(--r2) var(--r2),
+    var(--r2) var(--r1), var(--r3) var(--r1), var(--r3) 100%, var(--c3) 100%,
+    var(--c3) var(--r1), var(--c2) var(--r1), var(--c2) var(--r2), var(--c1) var(--r2),
+    var(--c1) var(--r3), 0 var(--r3), 0 var(--c3), var(--c1) var(--c3),
+    var(--c1) var(--c2), var(--c2) var(--c2), var(--c2) var(--c1), var(--c3) var(--c1)
+  );
+  --stepped-border: polygon(evenodd,
+    var(--c3) 0, var(--r3) 0, var(--r3) var(--c1),
+    var(--r2) var(--c1), var(--r2) var(--c2), var(--r1) var(--c2),
+    var(--r1) var(--c3), 100% var(--c3), 100% var(--r3),
+    var(--r1) var(--r3), var(--r1) var(--r2), var(--r2) var(--r2),
+    var(--r2) var(--r1), var(--r3) var(--r1), var(--r3) 100%,
+    var(--c3) 100%, var(--c3) var(--r1), var(--c2) var(--r1),
+    var(--c2) var(--r2), var(--c1) var(--r2), var(--c1) var(--r3),
+    0 var(--r3), 0 var(--c3), var(--c1) var(--c3),
+    var(--c1) var(--c2), var(--c2) var(--c2), var(--c2) var(--c1),
+    var(--c3) var(--c1), var(--c3) 0, var(--i3) 1px,
+    var(--j3) 1px, var(--j3) var(--i1), var(--j2) var(--i1),
+    var(--j2) var(--i2), var(--j1) var(--i2), var(--j1) var(--i3),
+    calc(100% - 1px) var(--i3), calc(100% - 1px) var(--j3), var(--j1) var(--j3),
+    var(--j1) var(--j2), var(--j2) var(--j2), var(--j2) var(--j1),
+    var(--j3) var(--j1), var(--j3) calc(100% - 1px), var(--i3) calc(100% - 1px),
+    var(--i3) var(--j1), var(--i2) var(--j1), var(--i2) var(--j2),
+    var(--i1) var(--j2), var(--i1) var(--j3), 1px var(--j3),
+    1px var(--i3), var(--i1) var(--i3), var(--i1) var(--i2),
+    var(--i2) var(--i2), var(--i2) var(--i1), var(--i3) var(--i1),
+    var(--i3) 1px
+  );
+}
+
+:is(.player-card, #own-card, .panel, dialog, .segments, .profile-group, .matched-row, .liked-row,
+    .achievement, button, .demo, .swipe-feedback, .counter, .row-icon, .tag, .choice span,
+    .purpose-choice span, .photo-picker .photo-pick, .liked-avatar, .photo-preview, .social-icon,
+    .theme-swatch, .achievement-icon, #palette-editor) {
+  border-radius: 0;
+  corner-shape: round;
+  clip-path: var(--stepped-corner);
+  outline-offset: -3px;
+}
+
+.profile-group summary { border-radius: 0; corner-shape: round; }
+.choice input:focus-visible + span, .purpose-choice input:focus-visible + span { outline-offset: -3px; }
+
+/* Keep the frame continuous along the pixel steps. */
+:where(.player-card, #own-card, .panel, dialog, .segments, .profile-group, .matched-row,
+    .social-list:not(#match-list) .liked-row, .achievement, button:not(.subtle, .matched-row button),
+    .demo, .counter, .tag, .choice span, .purpose-choice span, .photo-picker .photo-pick, #palette-editor) { position: relative; --pixel-border: var(--frame); }
+dialog { position: fixed; }
+:where(.player-card, #own-card, .panel, dialog, .segments, .profile-group, .matched-row,
+    .social-list:not(#match-list) .liked-row, .achievement, button:not(.subtle, .matched-row button),
+    .demo, .counter, .tag, .choice span, .purpose-choice span, .photo-picker .photo-pick, #palette-editor)::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  clip-path: var(--stepped-border);
+  background: var(--pixel-border);
+  pointer-events: none;
+}
+:is(.player-card, #own-card, .panel, dialog) {
+  --pixel-border: linear-gradient(135deg, var(--frame-light), var(--frame) 55%, var(--arcade-signal));
+}
+.counter { --pixel-border: var(--detail-light, #d2a995); }
+button.primary, nav button[aria-current] { --pixel-border: var(--frame-light); }
+.segments button[aria-pressed="false"] { --pixel-border: transparent; }
+.tag, .choice span { --pixel-border: var(--line); }
+
+#palette-editor {
+  margin-top: 12px;
+  border: 1px solid var(--frame);
+  background: var(--raised);
+  color: var(--palette-editor-ink, var(--ink));
+}
+#palette-editor summary {
+  padding: 10px 12px;
+  min-height: 42px;
+  font-size: .86rem;
+  font-weight: 730;
+  cursor: pointer;
+}
+.palette-body { display: grid; gap: 10px; padding: 0 11px 11px; }
+.palette-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+#app-settings .palette-roles button, #app-settings .palette-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 8px;
+  min-height: 36px;
+  width: auto;
+  color: inherit;
+  background: transparent;
+  white-space: nowrap;
+  font-size: .74rem;
+}
+.palette-roles button[aria-pressed="true"] {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.palette-roles button > span {
+  width: 15px;
+  height: 15px;
+  background: var(--swatch-value);
+  border: 1px solid currentColor;
+  flex: none;
+}
+#palette-area {
+  width: 100%;
+  height: clamp(112px, 22vh, 190px);
+  position: relative;
+  cursor: crosshair;
+  touch-action: none;
+  background: linear-gradient(to top, #000, transparent),
+    linear-gradient(to right, #fff, transparent) hsl(var(--picker-hue, 0) 100% 50%);
+  border: 1px solid var(--frame-light);
+}
+#palette-marker {
+  position: absolute;
+  pointer-events: none;
+  left: var(--picker-x, 0%);
+  top: var(--picker-y, 0%);
+  translate: -50% -50%;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fff;
+  outline: 1px solid #000;
+  border-radius: 50%;
+}
+.palette-range, .palette-actions, .palette-actions label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: .77rem;
+}
+.palette-range { display: grid; grid-template-columns: 96px minmax(0, 1fr); }
+.palette-range input { min-width: 0; margin: 0; padding: 0; accent-color: var(--mint); }
+#palette-hue {
+  appearance: none;
+  height: 12px;
+  border: 1px solid var(--frame-light);
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+#palette-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 17px;
+  border: 2px solid #fff;
+  outline: 1px solid #000;
+  border-radius: 3px;
+  background: #0004;
+}
+#palette-hue::-moz-range-thumb { width: 12px; height: 14px; border: 2px solid white; background: #0004; }
+.palette-actions { justify-content: space-between; flex-wrap: wrap; }
+#palette-hex { width: 9ch; padding: 6px 4px; font: .8rem var(--pixel-label); color: inherit; background: transparent; }

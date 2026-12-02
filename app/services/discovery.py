@@ -317,6 +317,26 @@ class DiscoveryService:
                     result.append({"id": row.id, "profile": self.profiles.public_profile(peer)})
             return result
 
+    @staticmethod
+    def _liked_users(user_id):
+        blocked = select(Block.actor_id).where(or_(
+            (Block.actor_id == user_id) & (Block.target_id == User.id),
+            (Block.actor_id == User.id) & (Block.target_id == user_id),
+        )).exists()
+        return select(User).join(Reaction, Reaction.target_id == User.id).where(
+            Reaction.actor_id == user_id, Reaction.kind == "like",
+            User.active.is_(True), User.banned.is_(False), ~blocked,
+        )
+
+    def outgoing_likes(self, user_id):
+        with self.db.session() as session:
+            query = self._liked_users(user_id).order_by(Reaction.created_at.desc(), User.id.desc())
+            return [self.profiles.public_profile(peer) for peer in session.scalars(query)]
+
+    def can_view_liked_profile(self, user_id, peer_id):
+        with self.db.session() as session:
+            return session.scalar(self._liked_users(user_id).where(User.id == peer_id)) is not None
+
     def match_peer(self, user_id: int, match_id: int):
         with self.db.session() as session:
             match = session.get(Match, match_id)

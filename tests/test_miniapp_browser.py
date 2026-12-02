@@ -11,7 +11,178 @@ from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
 
 
-async def touch_swipe(page, session, distance):
+async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
+    async with TestServer(create_web_app()) as server, async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce")
+            async def long_bio(route):
+                response = await route.fetch()
+                cards = await response.json()
+                cards[0]["bio"] = "Один два три четыре " + "Длинное описание " * 27
+                cards[1]["bio"] = "Один два три четыре пять"
+                await route.fulfill(json=cards)
+
+            await page.route("**/miniapp/deck", long_bio)
+            await page.goto(str(server.make_url("/miniapp/demo?view=garden")))
+            await expect(page.locator("#player")).to_be_visible()
+            assert await page.locator("nav [data-tab]").evaluate_all(
+                "buttons => buttons.map(button => button.dataset.tab)"
+            ) == ["feed", "matches", "profile"]
+            await page.evaluate("document.documentElement.style.setProperty('--surface', '#354253')")
+            for width, height in ((320, 568), (390, 844), (480, 640), (600, 700)):
+                await page.set_viewport_size({"width": width, "height": height})
+                await expect(page.locator("#photo")).to_have_css("object-fit", "contain")
+                await expect(page.locator("#card-stack .portrait-fallback")).to_have_count(0)
+                photo = await page.locator("#photo").bounding_box()
+                for selector in ("#common", "#games"):
+                    games = await page.locator(selector).bounding_box()
+                    assert photo["y"] < games["y"] < games["y"] + games["height"] <= photo["y"] + photo["height"]
+                await expect(page.locator("#player .info")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+                footer = page.locator("#player .card-footer")
+                await expect(footer).to_have_css("background-color", "rgb(53, 66, 83)")
+                panel = await footer.bounding_box()
+                card = await page.locator("#player").bounding_box()
+                assert abs(panel["y"] - (photo["y"] + photo["height"])) <= 1
+                assert abs(panel["y"] + panel["height"] - (card["y"] + card["height"])) <= 1
+                assert abs(panel["width"] - photo["width"]) <= 1
+                assert abs(panel["width"] - (card["width"] - 2)) <= 1
+                nav = await page.locator("nav").bounding_box()
+                assert card["y"] + card["height"] <= nav["y"]
+                assert await page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+                assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            await page.set_viewport_size({"width": 320, "height": 568})
+            await page.locator("#games").evaluate("""games => {
+                games.replaceChildren(...Array.from({length: 10}, (_, i) => {
+                    const tag = document.createElement('span');
+                    tag.className = 'tag';
+                    tag.textContent = 'Counter-Strike ' + i;
+                    return tag;
+                }));
+            }""")
+            player = page.locator("#player")
+            bio = page.locator("#bio")
+            async def geometry():
+                return await bio.evaluate("""p => {
+                    const overlay = getComputedStyle(p, '::after');
+                    return {
+                        blur: parseFloat(overlay.backdropFilter.slice(5)),
+                        start: parseFloat(overlay.top),
+                        line: parseFloat(getComputedStyle(p).lineHeight),
+                        card: document.querySelector('#player').offsetHeight,
+                        photo: document.querySelector('#photo').getBoundingClientRect().height,
+                        clipped: p.scrollHeight - p.clientHeight,
+                    };
+                }""")
+
+            closed = await geometry()
+            assert abs(closed["start"] - closed["line"]) < 1
+            assert closed["blur"] == 1.5 and closed["clipped"] > 80
+            touch = await page.context.new_cdp_session(page)
+            await touch_swipe(page, touch, 0, dy=-25)
+            first = await geometry()
+            await touch_swipe(page, touch, 0, dy=-25)
+            second = await geometry()
+            assert 0 < second["blur"] < first["blur"] < closed["blur"]
+            assert closed["card"] < first["card"] < second["card"]
+            assert abs((first["card"] - closed["card"]) - (second["card"] - first["card"])) <= 2
+            assert abs((closed["blur"] - first["blur"]) - (first["blur"] - second["blur"])) < .02
+            assert abs(second["photo"] - closed["photo"]) <= 1
+            assert await page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+            await touch_swipe(page, touch, 0, dy=25)
+            assert abs((await geometry())["card"] - first["card"]) <= 1
+            await player.press("ArrowUp")
+            assert (await geometry())["card"] == closed["card"]
+
+            await page.emulate_media(reduced_motion="no-preference")
+            await bio.hover()
+            await page.mouse.wheel(0, 25)
+            await page.wait_for_function("""() => {
+                const card = document.querySelector('#player');
+                return Math.abs(card.offsetHeight - parseFloat(card.style.getPropertyValue('--bio-base-height')) - 25) <= 1;
+            }""")
+            assert abs((await geometry())["blur"] - first["blur"]) < .02
+            await page.mouse.wheel(0, -25)
+            await expect(player).not_to_have_attribute("data-bio-expanded", "")
+            await page.emulate_media(reduced_motion="reduce")
+            await player.press("ArrowDown")
+            opened = await geometry()
+            assert opened["blur"] == 0 and opened["clipped"] <= 1
+            assert abs(opened["photo"] - closed["photo"]) <= 1
+            await touch_swipe(page, touch, -128)
+            await expect(page.locator("#position")).to_contain_text("2 /")
+            await expect(player).not_to_have_attribute("data-bio-expanded", "")
+            await page.set_viewport_size({"width": 1000, "height": 844})
+            portrait = await page.locator("#photo").bounding_box()
+            games = await page.locator("#games").bounding_box()
+            assert games["x"] >= portrait["x"] + portrait["width"]
+            assert await bio.evaluate("p => p.offsetHeight <= parseFloat(getComputedStyle(p).lineHeight) + 1")
+            await player.press("ArrowDown")
+            await expect(player).not_to_have_attribute("data-bio-expanded", "")
+            await page.locator("#undo-button").click()
+            await expect(page.locator("#position")).to_contain_text("1 /")
+            closed = await geometry()
+            await player.press("ArrowDown")
+            opened = await geometry()
+            assert opened["card"] > closed["card"] and opened["blur"] == 0
+            assert abs(opened["photo"] - closed["photo"]) <= 1
+            for tab in ("matches", "profile", "feed"):
+                await page.locator(f"[data-tab={tab}]").click()
+                await expect(page.locator(f"#{tab} .heading")).to_be_visible()
+                await expect(page.locator(f"#{tab} .print-star")).to_have_css("animation-name", "none")
+                button = page.locator(f"nav [data-tab={tab}]")
+                assert await button.evaluate("b => getComputedStyle(b, '::before').animationName") == "none"
+            await page.emulate_media(reduced_motion="no-preference")
+            for tab in ("matches", "profile", "feed"):
+                button = page.locator(f"nav [data-tab={tab}]")
+                await button.click()
+                assert await button.evaluate("b => getComputedStyle(b, '::before').animationName") == "print-rule"
+        finally:
+            await browser.close()
+
+
+async def test_theme_palette_updates_artwork_and_keeps_profile_photos_original():
+    async with TestServer(create_web_app()) as server, async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 820})
+            await page.goto(str(server.make_url("/miniapp/demo")))
+            photo = page.locator("#photo")
+            await expect(photo).to_be_visible()
+            original_photo = await photo.get_attribute("src")
+            await page.locator("#open-settings").click()
+            await page.locator('[data-theme-choice="dark"]').click()
+            await page.locator("#palette-editor summary").click()
+            hex_input = page.locator("#palette-hex")
+            await hex_input.fill("#C9F7FF")
+            await hex_input.press("Enter")
+            await expect(page.locator("body")).to_have_css("color", "rgb(201, 247, 255)")
+            await page.wait_for_function("""() => {
+                const logo = document.querySelector(".logo");
+                return logo.src.startsWith("blob:") && logo.complete && logo.naturalWidth > 0;
+            }""")
+            assert "rgb(201, 247, 255)" in await page.locator("#feed .heading").evaluate(
+                'el => getComputedStyle(el, "::before").backgroundImage',
+            )
+            await expect(photo).to_have_attribute("src", original_photo)
+            await expect(photo).to_have_css("filter", "none")
+            assert (await page.locator("#player").evaluate("el => getComputedStyle(el).clipPath")).startswith("polygon(")
+            await page.locator('[data-theme-choice="light"]').click()
+            await expect(hex_input).to_have_value("#24172D")
+            await page.locator('[data-theme-choice="dark"]').click()
+            await expect(hex_input).to_have_value("#C9F7FF")
+            await page.reload()
+            await expect(page.locator("body")).to_have_css("color", "rgb(201, 247, 255)")
+            await page.locator("#open-settings").click()
+            await page.locator("#palette-editor summary").click()
+            await page.locator("#palette-reset").click()
+            await expect(hex_input).to_have_value("#FFF0DB")
+            await expect(page.locator(".logo")).to_have_attribute("src", "/static/miniapp/alttab.png")
+        finally:
+            await browser.close()
+
+
+async def touch_swipe(page, session, distance, *, dy=0, release=True):
     portrait = page.locator("#player .portrait")
     await portrait.scroll_into_view_if_needed()
     rect = await portrait.bounding_box()
@@ -19,9 +190,10 @@ async def touch_swipe(page, session, distance):
     await session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
     for step in range(1, 6):
         await session.send("Input.dispatchTouchEvent", {
-            "type": "touchMove", "touchPoints": [{"x": x + distance * step / 5, "y": y}]
+            "type": "touchMove", "touchPoints": [{"x": x + distance * step / 5, "y": y + dy * step / 5}]
         })
-    await session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    if release:
+        await session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
 async def test_next_card_photo_is_prefetched_before_reaction(service, users):
@@ -37,7 +209,8 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
     async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
         try:
-            page = await browser.new_page()
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+            touch = await page.context.new_cdp_session(page)
             requests = []
             page.on("request", lambda request: requests.append(request.url))
             await page.route("https://telegram.org/js/telegram-web-app.js",
@@ -49,7 +222,26 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
                 await page.goto(str(server.make_url("/miniapp")))
             await (await warmed.value).finished()
             await expect(page.locator("#name")).to_contain_text(first.name)
-            await page.locator("#pass").click()
+            await expect(page.locator('#upcoming-player img:not([hidden])')).to_have_count(1)
+            await touch_swipe(page, touch, -42, release=False)
+            await page.wait_for_function("""() => {
+                const opacity = Number(getComputedStyle(document.querySelector('#player .swipe-skip')).opacity);
+                return opacity > .2 && opacity < .7;
+            }""")
+            await expect(page.locator("#player .swipe-like")).to_have_css("opacity", "0")
+            await touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            await expect(page.locator("#upcoming-player")).to_be_hidden()
+            await expect(page.locator("#player .swipe-skip")).to_have_css("opacity", "0")
+            await expect(page.locator("#name")).to_contain_text(first.name)
+            assert not any(url.endswith("/miniapp/api/react") for url in requests)
+
+            await touch_swipe(page, touch, -128, release=False)
+            await expect(page.locator("#player")).to_have_attribute("data-swipe-ready", "")
+            await expect(page.locator("#player .swipe-skip")).to_have_css("opacity", "1")
+            await expect(page.locator('#upcoming-player [data-card-field="name"]')).to_be_visible()
+            await expect(page.locator('#upcoming-player [data-card-field="name"]')).to_contain_text(following.name)
+            await expect(page.locator("#name")).to_contain_text(first.name)
+            await touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             await expect(page.locator("#name")).to_contain_text(following.name)
             await expect(page.locator("#photo")).to_be_visible()
             assert sum(photo in url for url in requests) == 1
@@ -63,6 +255,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
     a, b = users(501), users(502)
     harness = Harness(service)
     service.profiles.set_photo(a.id, "own-photo")
+    service.profiles.set_photo(b.id, None, use_default_avatar=True)
     harness.session.usernames = {501: "current501", 502: "current502"}
     service.profiles.update_telegram_account(502, "old502", share_username=True)
     await harness.update(502, "/find")
@@ -70,6 +263,8 @@ async def test_mobile_and_desktop_miniapp(service, users):
     auth = signed(harness.bot.token, 501)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
       ready() {}, expand() {}, isVersionAtLeast() {return true;},
+      colorScheme: "light", themeParams: {bg_color: "#eef6fb", text_color: "#192430"},
+      onEvent(name, callback) { this[name] = callback; },
       BackButton: {onClick() {}, hide() {}, show() {}}
     }};"""
     async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
@@ -110,7 +305,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
                     await route.fulfill(path=ROOT / "static/miniapp/avatar.webp", content_type="image/webp")
 
             await page.route(f"**/miniapp/api/photo/{a.id}", slow_photo)
-            await page.route("**/miniapp/intro?loop=1", hold_intro)
+            await page.route("**/static/miniapp/rose-ascii.bin", hold_intro)
             await page.route("**/miniapp/api/bootstrap", hold_bootstrap)
             await page.route("https://telegram.org/js/telegram-web-app.js",
                              lambda route: route.fulfill(body=sdk, content_type="application/javascript"))
@@ -118,12 +313,31 @@ async def test_mobile_and_desktop_miniapp(service, users):
             try:
                 await wait_for(gather(intro_requested.wait(), bootstrap_requested.wait()), timeout=8)
                 await expect(page.locator("#startup-animation")).to_be_visible()
+                await expect(page.locator("#loading")).to_have_css("background-color", "rgb(238, 246, 251)")
+                assert await page.locator("#loading").bounding_box() == {"x": 0, "y": 0, "width": 390, "height": 844}
+                await expect(page.locator("#startup-animation")).to_have_css("width", "390px")
                 async with page.expect_response("**/miniapp/api/bootstrap") as bootstrap:
                     release_bootstrap.set()
                 assert await (await bootstrap.value).finished() is None
                 await expect(page.locator("#loading")).to_be_visible()
                 release_intro.set()
-                await page.locator("#startup-animation img").evaluate("(img) => img.decode()")
+                canvas = page.locator("#startup-animation canvas")
+                await expect(canvas).to_be_visible()
+                await page.wait_for_function("""() => {
+                    const canvas = document.querySelector('#startup-animation canvas');
+                    if (![8, 9, 10].includes(Number(canvas.dataset.frame))) return false;
+                    const {width, height} = canvas;
+                    const alpha = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+                    let left = width, top = height, right = 0, bottom = 0;
+                    for (let index = 0; index < width * height; index++) {
+                        if (alpha[index * 4 + 3] < 160) continue;
+                        const x = index % width, y = Math.floor(index / width);
+                        left = Math.min(left, x); right = Math.max(right, x);
+                        top = Math.min(top, y); bottom = Math.max(bottom, y);
+                    }
+                    return right > left && bottom > top && Math.abs(left + right - width) < width * .14
+                        && Math.abs(top + bottom - height) < height * .14;
+                }""")
                 await wait_for(photo_requested.wait(), timeout=5)
                 await expect(page.locator("#loading")).to_be_visible()
                 await expect(page.locator("#player")).to_be_hidden()
@@ -135,8 +349,33 @@ async def test_mobile_and_desktop_miniapp(service, users):
                 release_bootstrap.set()
                 release_intro.set()
                 finish_photo.set()
-            assert [url.split("/api/")[1] for url in requests if "/api/" in url] == ["bootstrap", f"photo/{a.id}"]
+            assert [url.split("/api/")[1] for url in requests if "/api/" in url] == [
+                "bootstrap", f"photo/{b.id}", f"photo/{a.id}",
+            ]
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            await expect(page.locator("html")).to_have_attribute("data-theme", "telegram")
+            await expect(page.locator("body")).to_have_css("background-color", "rgb(238, 246, 251)")
+            await page.evaluate("""() => {
+                const telegram = window.Telegram.WebApp;
+                telegram.colorScheme = 'dark';
+                telegram.themeParams.bg_color = '#202333';
+                telegram.themeParams.text_color = '#f2edff';
+                telegram.themeChanged();
+            }""")
+            await expect(page.locator("body")).to_have_css("background-color", "rgb(32, 35, 51)")
+            await page.locator("#open-settings").click()
+            await expect(page.locator("#achievement-list li")).to_have_count(10)
+            await expect(page.locator('#achievement-list [data-code="profile"]')).to_have_attribute(
+                "data-unlocked", "true",
+            )
+            assert len(set(await page.locator("#achievement-list svg use").evaluate_all(
+                "icons => icons.map(icon => icon.getAttribute('href'))",
+            ))) == 10
+            await page.locator('[data-theme-choice="light"]').click()
+            await expect(page.locator("html")).to_have_attribute("data-palette", "light")
+            await page.locator('[data-theme-choice="sunset"]').click()
+            await expect(page.locator("html")).to_have_attribute("data-palette", "sunset")
+            await page.get_by_role("button", name="Закрыть настройки").click()
             await page.locator("[data-tab=profile]").click()
             await expect(page.locator("#own-name")).to_contain_text(a.name)
             await expect(page.locator("#edit-profile")).to_be_enabled()
@@ -158,15 +397,26 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await expect(page.locator("#own-photo")).to_be_visible()
             assert len(requests) == loaded
             await page.locator("#edit-profile").click()
+            await expect(page.locator("#about-group summary")).to_contain_text(a.name)
+            await page.locator("#about-group summary").click()
             await page.locator("#nickname").fill("Мобильный игрок")
+            await page.locator("#purpose-group summary").click()
+            await page.locator("#purpose label").filter(has_text="Друзья и тиммейты").click()
+            await expect(page.locator("#purpose-summary")).to_have_text("Друзья и тиммейты")
+            await page.locator("#avatar-tools summary").click()
+            await page.locator("#avatar-file").set_input_files(ROOT / "app/resources/test_profiles/lera.jpg")
+            await expect(page.locator("#draft-photo")).to_be_visible()
+            await expect(page.locator("#file-name")).to_have_text("lera.jpg")
+            await page.locator("#avatar-file").set_input_files([])
             await expect(page.locator("#share")).to_have_count(0)
-            await page.locator("#editor button").click()
+            await page.locator("#save-profile").click()
             await expect(page.locator("#status")).to_have_text("Анкета сохранена.")
             await expect(page.locator("#own-name")).to_contain_text("Мобильный игрок")
             await page.locator("#go-back").click()
             await touch_swipe(page, touch, -128)
             await expect(page.locator("#empty")).to_be_visible()
             await page.reload()
+            await expect(page.locator("html")).to_have_attribute("data-palette", "sunset")
             await page.locator("#undo-button").click()
             await expect(page.locator("#player")).to_be_visible()
             await touch_swipe(page, touch, 128)
@@ -174,11 +424,30 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await expect(page.locator("#mutual-contact a")).to_have_text("@current502")
             await page.locator("#show-matches").click()
             await expect(page.get_by_role("link", name="@current502")).to_have_attribute("href", "https://t.me/current502")
+            await expect(page.locator("#match-list .liked-avatar img")).to_be_visible()
             loaded = len(requests)
             await page.locator("[data-tab=feed]").click()
             await page.locator("[data-tab=matches]").click()
             await expect(page.get_by_role("link", name="@current502")).to_be_visible()
             assert len(requests) == loaded
+            await page.locator("#match-list .liked-row").click()
+            await expect(page.locator("#liked-name")).to_contain_text(b.name)
+            await expect(page.locator("#liked-photo")).to_be_visible()
+            await expect(page.locator("#liked-games .tag").first).to_be_visible()
+            await expect(page.locator("#liked-contact a")).to_have_attribute("href", "https://t.me/current502")
+            await page.locator("#liked-card button[type=submit]").click()
+            await expect(page.locator("#liked-card")).to_be_hidden()
+            await page.locator("#view-likes").click()
+            await expect(page.locator("#likes-count")).to_have_text("1")
+            await expect(page.locator("#likes-list .liked-avatar img")).to_be_visible()
+            await page.locator("#view-mutual").click()
+            await page.locator("#view-likes").click()
+            assert sum(url.endswith(f"photo/{b.id}?liked=1&size=thumb") for url in requests) == 1
+            await page.locator("#likes-list button").click()
+            await expect(page.locator("#liked-name")).to_contain_text(b.name)
+            await expect(page.locator("#liked-card").get_by_role("link")).to_have_count(0)
+            await page.locator("#liked-card button[type=submit]").click()
+            await expect(page.locator("#liked-card")).to_be_hidden()
             await page.reload()
             await page.locator("[data-tab=profile]").click()
             await expect(page.locator("#own-name")).to_contain_text("Мобильный игрок")
@@ -193,8 +462,12 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await expect(page.locator("#profile-title")).to_have_text("Создать анкету")
             await page.locator("#nickname").fill("Новый игрок")
             await page.locator("#age").fill("24")
-            await page.locator("#zone").fill("Asia/Novosibirsk")
-            await page.locator("#game-search").fill("ELDEN")
+            await page.locator("#zone").fill("Novosibirsk")
+            await expect(page.get_by_role("option", name="Asia/Novosibirsk")).to_be_visible()
+            await page.locator("#zone").press("ArrowDown")
+            await page.locator("#zone").press("Enter")
+            await expect(page.locator("#zone")).to_have_value("Asia/Novosibirsk")
+            await page.locator("#game-search").fill("элден")
             await page.locator("#choices label:visible").first.click()
             await page.locator("#consent").check()
             await page.locator("#save-profile").click()
@@ -203,7 +476,22 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await page.set_viewport_size({"width": 1280, "height": 860})
             await page.goto(str(server.make_url("/miniapp/demo")))
             await expect(page.locator("#name")).to_have_text("Мира, 24")
-            await page.locator("#like").click()
+            await page.locator("[data-tab=profile]").click()
+            search = page.get_by_role("searchbox", name="Найти игру")
+            await search.fill("икском")
+            await expect(page.locator("#choices label:visible")).to_have_text("XCOM 2")
+            await search.press("ArrowDown")
+            await page.keyboard.press("Space")
+            await search.fill("zzznomatch")
+            await expect(page.locator("#game-search-status")).to_contain_text("не найдено")
+            await page.locator("#save-profile").click()
+            await page.reload()
+            await page.locator("[data-tab=profile]").click()
+            await search.fill("xcom")
+            await expect(page.get_by_role("checkbox", name="XCOM 2")).to_be_checked()
+            await page.locator("[data-tab=feed]").click()
+            await page.emulate_media(reduced_motion="reduce")
+            await page.locator("#player").press("ArrowRight")
             await expect(page.locator("#mutual")).to_be_visible()
             assert not errors
         finally:

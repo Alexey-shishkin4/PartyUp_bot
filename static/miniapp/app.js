@@ -2,9 +2,11 @@
 
 const byId = id => document.getElementById(id);
 const tabs = [...document.querySelectorAll("[data-tab]")];
+const underlay = createDeckUnderlay(byId("player"));
 const storageKey = "partyup.miniapp.prototype.v1";
 const defaults = { name: "Игрок", bio: "", games: ["ELDEN RING", "Phasmophobia", "Dota 2"] };
 let cards = [];
+let demoCatalog = [];
 let current;
 let active = "feed";
 let tg;
@@ -52,62 +54,71 @@ function timeLabel(card) {
   return offset + " · " + hour(card.start_hour) + "–" + hour(card.end_hour);
 }
 
+function setCardContent(surface, card, remaining) {
+  deckField(surface, "photo").src = card.photo;
+  deckField(surface, "name").textContent = `${card.name}, ${card.age}`;
+  deckField(surface, "schedule").textContent = timeLabel(card);
+  deckField(surface, "position").textContent = (cards.length - remaining + 1) + " / " + cards.length;
+  renderDeckBio(surface, card.bio || "");
+  const shared = common(card);
+  deckField(surface, "common").replaceChildren(...(shared.length ? shared.map(game => element("span", game, "tag"))
+    : [element("span", "Пока нет пересечений", "hint")]));
+  deckField(surface, "games").replaceChildren(...card.games.map(game => element("span", game, "tag")));
+}
+
 function renderFeed(preferredSlug) {
   const remaining = cards.filter(card => !reactions.some(r => r.slug === card.slug));
   remaining.sort((a, b) => common(b).length - common(a).length);
   current = remaining.find(card => card.slug === preferredSlug) || remaining[0];
+  const next = remaining.find(card => card !== current);
   byId("player").hidden = !current;
+  byId("card-stack").hidden = !current;
+  underlay.hidden = !next;
   byId("empty").hidden = Boolean(current);
   byId("undo-button").disabled = reactions.length === 0;
   if (!current) return;
-  byId("photo").src = current.photo;
-  byId("name").textContent = current.name + ", " + current.age;
-  byId("schedule").textContent = timeLabel(current);
-  byId("position").textContent = (cards.length - remaining.length + 1) + " / " + cards.length;
-  byId("bio").textContent = current.bio;
-  const shared = common(current);
-  byId("common").replaceChildren(...(shared.length ? shared.map(game => element("span", game, "tag"))
-    : [element("span", "Пока нет пересечений", "hint")]));
-  byId("games").replaceChildren(...current.games.map(game => element("span", game, "tag")));
+  setCardContent(byId("player"), current, remaining.length);
+  if (next) setCardContent(underlay, next, remaining.length - 1);
 }
 
 function renderMatches() {
-  const matched = reactions.filter(r => r.kind === "like")
-    .map(r => cards.find(card => card.slug === r.slug)).filter(card => card?.incoming_like);
+  const liked = reactions.filter(r => r.kind === "like").reverse()
+    .map(r => ({...cards.find(card => card.slug === r.slug), is_test: true}));
+  const matched = liked.filter(card => card.incoming_like);
   byId("match-empty").hidden = matched.length > 0;
   byId("count").hidden = matched.length === 0;
   byId("count").textContent = matched.length;
-  byId("match-list").replaceChildren(...matched.map(card => {
-    const row = element("li", "");
-    const photo = document.createElement("img");
-    photo.alt = "";
+  byId("mutual-count").textContent = matched.length;
+  const openCard = card => {
+    const photo = byId("liked-photo");
     photo.src = card.photo;
-    const details = element("div", "");
-    details.append(element("strong", card.name + ", " + card.age),
-      element("small", "@ник_игрока · пример контакта"));
-    row.append(photo, details);
-    return row;
-  }));
+    photo.hidden = false;
+    showSocialCard(card);
+    syncBackButton();
+  };
+  renderOutgoingLikes(liked, openCard, card => card.photo);
+  const rows = renderSocialCards(byId("match-list"), matched, openCard, card => card.photo);
+  for (const row of rows) {
+    row.className = "matched-row";
+    row.append(element("div", "@ник_игрока · пример контакта", "match-contact"));
+  }
 }
 
 function renderEditor() {
   byId("nickname").value = profile.name;
   byId("about").value = profile.bio;
-  const games = [...new Set(cards.flatMap(card => card.games))].sort();
-  byId("choices").replaceChildren(...games.map(game => {
-    const label = element("label", "", "choice");
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.value = game;
-    checkbox.checked = profile.games.includes(game);
-    label.append(checkbox, element("span", game));
-    return label;
-  }));
+  byId("about-summary").textContent = profile.name;
+  byId("games-summary").textContent = profile.games.length ? profile.games.length + " выбрано" : "Выбрать игры";
+  const games = new Map(demoCatalog.map(game => [game.name, {...game, id: game.name}]));
+  for (const name of [...cards.flatMap(card => card.games), ...profile.games]) {
+    if (!games.has(name)) games.set(name, {id: name, name});
+  }
+  renderGamePicker([...games.values()].sort((a, b) => a.name.localeCompare(b.name)), profile.games);
 }
 
 function syncBackButton() {
   if (!tg?.isVersionAtLeast("6.1")) return;
-  if (active === "feed" && !byId("mutual").open) tg.BackButton.hide();
+  if (active === "feed" && !document.querySelector("dialog[open]")) tg.BackButton.hide();
   else tg.BackButton.show();
 }
 
@@ -147,9 +158,10 @@ async function start() {
   byId("startup-spinner").hidden = false;
   tabs.forEach(button => { button.disabled = true; });
   try {
-    const [response] = await Promise.all([fetch("/miniapp/deck"), waitForStartup()]);
-    if (!response.ok) throw new Error("Deck unavailable");
+    const [response, catalog] = await Promise.all([fetch("/miniapp/deck"), fetch("/miniapp/demo/catalog"), waitForStartup()]);
+    if (!response.ok || !catalog.ok) throw new Error("Demo unavailable");
     cards = await response.json();
+    demoCatalog = await catalog.json();
     restore();
     renderFeed();
     renderMatches();
@@ -172,11 +184,13 @@ function connectTelegram() {
   script.onload = () => {
     tg = window.Telegram?.WebApp;
     if (!tg) return;
+    bindThemeTelegram(tg);
     tg.ready();
     tg.expand();
+    bindTelegramDeckGestures(tg);
     if (tg.isVersionAtLeast("6.1")) {
       tg.BackButton.onClick(() => {
-        if (byId("mutual").open) byId("mutual").close();
+        if (document.querySelector("dialog[open]")) document.querySelector("dialog[open]").close();
         else navigate("feed");
       });
       syncBackButton();
@@ -186,14 +200,17 @@ function connectTelegram() {
 }
 
 tabs.forEach(button => button.addEventListener("click", () => navigate(button.dataset.tab)));
-byId("pass").onclick = () => react("pass");
-byId("like").onclick = () => react("like");
+bindSocialTabs(() => navigate("feed"));
 bindProfileSwipes(byId("player"), () => Boolean(current && active === "feed"), async (kind, animation) => {
   const card = current;
   await animation;
   if (current === card) react(kind === "skip" ? "pass" : kind);
 });
 byId("retry").onclick = start;
+byId("choices").onchange = () => {
+  const count = byId("choices").querySelectorAll(":checked").length;
+  byId("games-summary").textContent = count ? count + " выбрано" : "Выбрать игры";
+};
 byId("undo-button").onclick = () => {
   const last = reactions.pop();
   persist();
@@ -209,8 +226,10 @@ byId("again").onclick = () => {
   byId("status").textContent = "Лайки и взаимности сброшены. Начинаем новый просмотр.";
 };
 byId("mutual").addEventListener("close", syncBackButton);
+byId("liked-card").addEventListener("close", syncBackButton);
+byId("app-settings").addEventListener("close", syncBackButton);
 byId("continue").onclick = () => byId("mutual").close();
-byId("show-matches").onclick = () => { byId("mutual").close(); navigate("matches"); };
+byId("show-matches").onclick = () => { byId("mutual").close(); selectSocialPane(false); navigate("matches"); };
 byId("editor").onsubmit = event => {
   event.preventDefault();
   const nickname = byId("nickname");
@@ -219,13 +238,21 @@ byId("editor").onsubmit = event => {
     nickname.reportValidity();
     return;
   }
-  profile = { name: nickname.value.trim(), bio: byId("about").value.trim(),
-    games: [...byId("choices").querySelectorAll(":checked")].map(input => input.value) };
+  const games = [...byId("choices").querySelectorAll(":checked")].map(input => input.value);
+  if (games.length > 10) {
+    byId("games-group").open = true;
+    byId("game-search").focus();
+    byId("status").textContent = "Можно выбрать до 10 игр.";
+    return;
+  }
+  profile = { name: nickname.value.trim(), bio: byId("about").value.trim(), games };
   navigate("feed");
   renderFeed();
   byId("status").textContent = "Анкета сохранена. Подбор обновлён.";
   persist();
 };
 byId("nickname").oninput = event => event.target.setCustomValidity("");
+bindThemeTelegram();
+bindAppSettings(null, syncBackButton);
 connectTelegram();
 start();

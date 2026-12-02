@@ -101,6 +101,13 @@ class Match(Base):
     __table_args__ = (UniqueConstraint("low_id", "high_id"),)
 
 
+class UserAchievement(Base):
+    __tablename__ = "user_achievements"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    unlocked_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class Block(Base):
     __tablename__ = "blocks"
     actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from contextlib import nullcontext
 from functools import partial
 
 import httpx
@@ -21,7 +22,7 @@ from app.telegram.polling import run_polling
 log = logging.getLogger(__name__)
 
 
-async def run(settings: Settings):
+async def run(settings: Settings, *, serve_miniapp=True):
     settings.bot_token = settings.bot_token.strip()
     if not settings.bot_token:
         raise SystemExit("Укажите BOT_TOKEN в .env. Токен выдаёт @BotFather.")
@@ -52,7 +53,8 @@ async def run(settings: Settings):
             try:
                 me = await bot.me()
                 log.info("PartyUp запущен как @%s", me.username)
-                async with miniapp_server(settings, services, bot):
+                server = miniapp_server(settings, services, bot) if serve_miniapp else nullcontext()
+                async with server:
                     await run_polling(bot, dispatcher, settings, services.discovery)
             except TelegramUnauthorizedError:
                 raise SystemExit("Telegram отклонил BOT_TOKEN. Проверьте токен в @BotFather.") from None
@@ -64,13 +66,13 @@ async def run(settings: Settings):
         db.engine.dispose()
 
 
-def main():
+def main(*, serve_miniapp=True):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     # HTTP request URLs can include the Steam API key.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
-        asyncio.run(run(Settings()))
+        asyncio.run(run(Settings(), serve_miniapp=serve_miniapp))
     except KeyboardInterrupt:
         log.info("PartyUp остановлен")
 

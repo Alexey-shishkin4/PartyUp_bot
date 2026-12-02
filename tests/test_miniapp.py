@@ -4,6 +4,7 @@ import json
 import time
 from io import BytesIO
 from urllib.parse import urlencode
+from zlib import decompress
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -12,7 +13,7 @@ from sqlalchemy import func, select
 
 from app.miniapp import create_web_app
 from app.miniapp import miniapp_server
-from app.persistence.models import Match
+from app.persistence.models import Event, Match, Reaction, UserAchievement
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
 from tests.telegram.harness import Harness, register
@@ -48,10 +49,17 @@ async def test_demo_and_auth(web_bot, users):
         assert animation.is_animated and animation.n_frames > 1
         assert animation.info["loop"] == 0
         duration = 0
+        has_visible_frame = False
         for frame in range(animation.n_frames):
             animation.seek(frame)
             animation.load()
+            transparent, visible = animation.getchannel("A").getextrema()
+            assert transparent == 0
+            has_visible_frame |= visible > 0
             duration += animation.info["duration"]
+        assert has_visible_frame
+    packed = await client.get("/static/miniapp/rose-ascii.bin")
+    assert packed.status == 200 and decompress(await packed.read()).startswith(b"PUA1")
     assert f'data-duration-ms="{duration}"' in await page.text()
     deck = await (await client.get("/miniapp/deck")).json()
     assert len(deck) == 6 and (await client.get(deck[0]["photo"])).status == 200
@@ -65,6 +73,44 @@ async def test_demo_and_auth(web_bot, users):
     h.settings.miniapp_url = "https://party.example/miniapp"
     await h.update(11, "/miniapp")
     assert h.sent()[-1].reply_markup.inline_keyboard[0][0].web_app.url == h.settings.miniapp_url
+
+
+async def test_achievements_use_own_history_and_keep_earned_badges(web_bot, service, users):
+    client, h = web_bot
+    owner = users(91)
+    peers = [users(n) for n in range(92, 103)]
+    service.profiles.set_photo(owner.id, "achievement-photo")
+    with service.db.session.begin() as session:
+        for peer in peers[:9]:
+            session.add(Event(actor_id=owner.id, target_id=peer.id, kind="like"))
+        session.add(Event(actor_id=owner.id, target_id=peers[0].id, kind="like"))
+        session.add(Event(actor_id=owner.id, target_id=peers[10].id, kind="test_like"))
+        session.add(Event(actor_id=owner.id, target_id=peers[0].id, kind="impression"))
+        session.add(Event(actor_id=owner.id, target_id=peers[0].id, kind="impression"))
+        session.add_all(Match(low_id=owner.id, high_id=peer.id) for peer in peers[:10])
+
+    path = "/miniapp/api/achievements"
+    assert (await client.get(path)).status == 401
+    own = signed(h.bot.token, owner.telegram_id)
+    preview = {item["code"]: item for item in await (await client.get(path, headers=own)).json()}
+    assert preview["ten-likes"]["progress"] == 9 and not preview["ten-likes"]["unlocked"]
+    with service.db.session.begin() as session:
+        session.add(Reaction(actor_id=owner.id, target_id=peers[9].id, kind="like"))
+    badges = {item["code"]: item for item in await (await client.get(path, headers=own)).json()}
+    assert len(badges) == 10 and badges["ten-likes"]["unlocked"] and badges["ten-matches"]["unlocked"]
+    assert badges["scout"]["progress"] == 1
+    assert badges["photo"]["unlocked"]
+    service.profiles.set_photo(owner.id, None)
+    assert await (await client.get(path, headers=own)).json() == list(badges.values())
+    with service.db.session() as session:
+        rows = session.scalars(select(UserAchievement.code).where(UserAchievement.user_id == owner.id))
+        assert set(rows) == {code for code, badge in badges.items() if badge["unlocked"]}
+
+    own_peer = signed(h.bot.token, peers[10].telegram_id)
+    peer_badges = await (await client.get(f"{path}?user_id={owner.id}", headers=own_peer)).json()
+    assert not next(item for item in peer_badges if item["code"] == "ten-likes")["unlocked"]
+    cards = await (await client.get("/miniapp/api/feed", headers=own_peer)).json()
+    assert all("achievements" not in card for card in cards)
 
 
 async def test_local_debug_keeps_the_api_on_loopback(service, users, unused_tcp_port):
@@ -127,7 +173,7 @@ async def test_miniapp_test_feed_is_scoped_and_supports_skip_undo(service, users
 
 
 @pytest.mark.parametrize("web_first", [True, False])
-async def test_cross_surface_match(web_bot, service, web_first):
+async def test_cross_surface_match(web_bot, service, users, web_first):
     client, h = web_bot
     await register(h, telegram=101)
     await register(h, telegram=202)
@@ -153,6 +199,15 @@ async def test_cross_surface_match(web_bot, service, web_first):
     payload = await result.json()
     assert payload["matched"] == (not web_first)
     assert ("match_id" in payload) == (not web_first)
+    liked = await (await client.get(path + "likes", headers=auth)).json()
+    assert [card["id"] for card in liked] == [b.id]
+    assert "username" not in liked[0]
+    liked_photo = path + f"photo/{b.id}?liked=1"
+    assert (await client.get(liked_photo, headers=auth)).status == 200
+    response = await client.get(liked_photo + "&size=thumb", headers=auth)
+    assert response.status == 200
+    with Image.open(BytesIO(await response.read())) as image:
+        assert image.size == (96, 96)
     if web_first:
         assert await (await client.get(path + "matches", headers=auth)).json() == []
         await h.update(202, callback=f"react:like:{a.id}", username="current202")
@@ -163,8 +218,23 @@ async def test_cross_surface_match(web_bot, service, web_first):
     matches = await (await client.get(path + "matches", headers=auth)).json()
     startup = await (await client.get(path + "bootstrap", headers=auth)).json()
     assert startup["matches"] == matches and startup["profile"]["id"] == a.id and isinstance(startup["feed"], list)
+    assert startup["likes"] == liked
     contact = path + f"contact/{matches[0]['id']}"
     assert await (await client.get(contact, headers=auth)).json() == {"username": "current202"}
+    matched_photo = path + f"photo/{b.id}?match={matches[0]['id']}"
+    outsider = users(303)
+    assert (await client.get(matched_photo, headers=signed(h.bot.token, outsider.telegram_id))).status == 404
+    assert (await client.get(path + f"photo/{outsider.id}?match={matches[0]['id']}", headers=auth)).status == 404
+    assert (await client.get(path + f"photo/{b.id}?match=foo", headers=auth)).status == 404
+    assert (await client.get(matched_photo, headers=auth)).status == 200
+    matched_thumb = await client.get(matched_photo + "&size=thumb", headers=auth)
+    assert matched_thumb.status == 200
+    with Image.open(BytesIO(await matched_thumb.read())) as image:
+        assert image.size == (96, 96)
+    assert service.profiles.toggle_active(b.id) is False
+    assert (await client.get(liked_photo, headers=auth)).status == 404
+    assert (await client.get(matched_photo, headers=auth)).status == 200
+    assert service.profiles.toggle_active(b.id) is True
     await h.update(202, "/matches", username="current202")
     assert any("@current101" in (msg.caption or "") for msg in h.photos_sent())
     h.session.usernames[202] = None
@@ -175,6 +245,11 @@ async def test_cross_surface_match(web_bot, service, web_first):
     service.discovery.react(b.id, a.id, "block")
     assert (await client.get(contact, headers=auth)).status == 409
     assert await (await client.get(path + "matches", headers=auth)).json() == []
+    assert await (await client.get(path + "likes", headers=auth)).json() == []
+    assert (await client.get(matched_photo, headers=auth)).status == 404
+    assert (await client.get(matched_photo + "&size=thumb", headers=auth)).status == 404
+    assert (await client.get(liked_photo, headers=auth)).status == 404
+    assert (await client.get(liked_photo + "&size=thumb", headers=auth)).status == 404
 
 
 async def test_skip_undo_username_requirement_and_private_photo(web_bot, service, users):
@@ -183,6 +258,7 @@ async def test_skip_undo_username_requirement_and_private_photo(web_bot, service
     auth = signed(h.bot.token, 301)
     path = "/miniapp/api/"
     assert (await client.get(path + f"photo/{b.id}", headers=auth)).status == 404
+    assert (await client.get(path + f"photo/{b.id}?liked=1", headers=auth)).status == 404
     assert (await client.post(path + "react", json={"target": b.id, "kind": "skip"}, headers=auth)).status == 409
     assert (await client.get(path + "feed", headers=auth)).status == 200
     no_username = signed(h.bot.token, 301, has_username=False)
@@ -193,9 +269,33 @@ async def test_skip_undo_username_requirement_and_private_photo(web_bot, service
     assert (await client.get(path + "feed", headers=auth)).headers["X-Can-Undo"] == "1"
     restored = await (await client.post(path + "undo", headers=auth)).json()
     assert restored["undone"] and restored["card"]["id"] == b.id
-    assert (await client.get(photo, headers=auth)).content_type == "image/webp"
+    assert (await client.get(photo, headers=auth)).content_type == "image/png"
     service.discovery.react(a.id, b.id, "block")
     assert (await client.get(photo, headers=auth)).status == 404
+
+
+async def test_generated_portraits_are_stable_distinct_and_match_the_thumbnail(web_bot, users):
+    client, h = web_bot
+    a, b = users(401), users(402)
+    auth = signed(h.bot.token, 401)
+    path = "/miniapp/api/photo/"
+    assert a.photo_file_id is b.photo_file_id is None
+    assert (await client.get(path + str(b.id), headers=auth)).status == 404
+    assert (await client.get("/miniapp/api/feed", headers=auth)).status == 200
+
+    async def image_for(profile_id, query=""):
+        response = await client.get(path + str(profile_id) + query, headers=auth)
+        assert response.status == 200 and response.content_type == "image/png"
+        return await response.read()
+
+    own = await image_for(a.id)
+    peer = await image_for(b.id)
+    assert peer != own
+    assert await image_for(a.id) == own
+    thumb = await image_for(b.id, "?size=thumb")
+    with Image.open(BytesIO(peer)) as full, Image.open(BytesIO(thumb)) as small:
+        assert full.size == (288, 288) and small.size == (96, 96)
+        assert full.resize(small.size, Image.Resampling.NEAREST).tobytes() == small.tobytes()
 
 
 async def test_registration_consent_duplicate_and_photo(web_bot, service):

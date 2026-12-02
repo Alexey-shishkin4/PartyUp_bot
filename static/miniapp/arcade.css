@@ -1,0 +1,191 @@
+:root {
+  --frame: color-mix(in srgb, var(--accent-line) 78%, var(--line));
+  --frame-light: color-mix(in srgb, var(--accent-line) 46%, var(--ink));
+  --frame-inner: color-mix(in srgb, var(--accent-line) 24%, transparent);
+  --signal-glow: color-mix(in srgb, var(--arcade-signal) 30%, transparent);
+  --screen-dots: radial-gradient(circle, var(--frame-inner) .65px, transparent .85px) 0 0 / 4px 4px;
+  --pixel-display: "Segoe UI", system-ui, sans-serif;
+  --pixel-label: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.mast {
+  border-color: var(--frame);
+  background: linear-gradient(90deg, var(--panel-dark) 27%, transparent),
+    var(--screen-dots), linear-gradient(108deg, var(--panel-dark), var(--tint-strong));
+  box-shadow: 0 2px var(--frame-inner);
+}
+
+.wordmark {
+  font-family: var(--pixel-display);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: -.05em;
+  text-shadow: 0 2px var(--panel-dark);
+}
+
+.period { color: var(--mint); background: none; }
+.logo {
+  width: clamp(36px, 10vw, 44px);
+  height: auto;
+  flex: none;
+  margin-right: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 14px var(--signal-glow);
+}
+.demo { border-radius: 6px; corner-shape: bevel; border-color: var(--frame); }
+
+.heading {
+  position: relative;
+  isolation: isolate;
+  padding: 13px 9px 16px 0;
+  border-bottom: 1px solid var(--frame);
+  background: radial-gradient(ellipse at 77% 100%, var(--signal-glow), transparent 65%);
+}
+.heading::before, .heading::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.heading::before {
+  inset: auto 24% 3px auto;
+  width: clamp(40px, 12vw, 72px);
+  aspect-ratio: 1.4;
+  background: linear-gradient(180deg, var(--detail-light, var(--mint)), var(--arcade-signal));
+  clip-path: polygon(0 100%, 0 58%, 7% 58%, 7% 36%, 15% 36%, 15% 22%, 27% 22%,
+    27% 8%, 38% 8%, 38% 0, 62% 0, 62% 8%, 73% 8%, 73% 22%, 85% 22%,
+    85% 36%, 93% 36%, 93% 58%, 100% 58%, 100% 100%);
+  mask-image: linear-gradient(180deg, #000 35%, transparent 35% 41%, #000 41% 57%,
+    transparent 57% 65%, #000 65% 77%, transparent 77% 86%, #000 86%);
+  opacity: .55;
+}
+.heading::after {
+  inset: auto 0 0 41%;
+  height: 25px;
+  background: linear-gradient(90deg, transparent, var(--panel-dark) 22%),
+    var(--screen-dots), var(--panel-dark);
+  clip-path: polygon(0 100%, 0 78%, 8% 78%, 8% 59%, 14% 59%, 14% 75%, 21% 75%,
+    21% 46%, 28% 46%, 28% 20%, 35% 20%, 35% 65%, 43% 65%, 43% 56%, 49% 56%,
+    49% 30%, 57% 30%, 57% 71%, 65% 71%, 65% 43%, 71% 43%, 71% 8%, 75% 8%,
+    75% 43%, 79% 43%, 79% 67%, 87% 67%, 87% 36%, 94% 36%, 94% 69%, 100% 69%, 100% 100%);
+}
+.heading h1 {
+  font-family: var(--pixel-display);
+  font-size: clamp(27px, 4.8vw, 47px);
+  font-style: italic;
+  font-weight: 900;
+  line-height: 1.18;
+  letter-spacing: -.025em;
+  text-transform: uppercase;
+  text-shadow: 0 2px var(--panel-dark);
+}
+.heading h1 span { color: inherit; }
+.heading h1 span:last-child { color: var(--mint); }
+.heading .subtle { align-self: center; flex-shrink: 0; }
+.heading .subtle:enabled { text-shadow: 0 1px 3px var(--panel-dark), 0 0 6px var(--bg); }
+
+.player-card, #own-card, .panel, dialog, .segments, .profile-group,
+.matched-row, .liked-row, .achievement {
+  border-radius: 12px;
+  corner-shape: bevel;
+  border-color: var(--frame);
+  box-shadow: inset 0 0 0 2px var(--frame-inner);
+}
+.player-card, #own-card, .panel, dialog {
+  background: linear-gradient(140deg, var(--raised), var(--surface) 52%, var(--panel-dark)) padding-box,
+    linear-gradient(135deg, var(--frame-light), var(--frame) 55%, var(--arcade-signal)) border-box;
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--frame-inner), 0 4px 16px var(--signal-glow);
+}
+.profile-group, .matched-row, .liked-row, .achievement {
+  background: linear-gradient(110deg, var(--raised) 56%, transparent), var(--screen-dots), var(--panel-open);
+}
+.profile-group[open] { background: var(--panel-open); }
+.profile-group summary { border-radius: 10px; corner-shape: bevel; }
+
+.portrait {
+  background: radial-gradient(ellipse at 50% 14%, var(--portrait-top), transparent 68%),
+    var(--screen-dots), var(--portrait-base);
+}
+.portrait::after {
+  background: linear-gradient(0deg, #1d111aea 0%, #1d111aa3 20%, transparent 57%);
+}
+.portrait .pixel-avatar {
+  inset: 10px 0 auto;
+  height: calc(100% - clamp(70px, 12svh, 105px));
+  width: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+.pixel-avatar { image-rendering: pixelated; }
+.identity h2 { font-weight: 850; }
+.counter {
+  border: 1px solid var(--detail-light, #d2a995);
+  border-radius: 6px;
+  corner-shape: bevel;
+  background: #23171ee8;
+  color: var(--detail-light, #fff0db);
+}
+.info h3 {
+  font: 700 .73rem/1.4 var(--pixel-label);
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+
+button, .row-icon, .tag, .choice span, .purpose-choice span, .photo-picker .photo-pick,
+.liked-avatar, .photo-preview, .social-icon, .theme-swatch, .achievement-icon {
+  border-radius: 7px;
+  corner-shape: bevel;
+}
+button.primary {
+  background: linear-gradient(155deg, color-mix(in srgb, var(--mint) 82%, var(--ink)), var(--mint) 64%);
+  border-color: color-mix(in srgb, var(--mint) 72%, var(--ink));
+  box-shadow: inset 0 1px 0 var(--frame-light), 0 2px 0 var(--panel-dark), 0 0 13px var(--signal-glow);
+}
+.row-icon, .social-icon, .achievement-icon, .liked-avatar, .photo-preview {
+  border: 1px solid var(--tint-line);
+}
+.tag, .choice span {
+  background: var(--panel-dark);
+  letter-spacing: .006em;
+}
+.swipe-feedback { border-radius: 5px; corner-shape: bevel; }
+.swipe-like { color: var(--positive-ink); }
+
+nav { border-top-color: var(--frame); background: var(--nav); }
+nav > div { gap: 5px; }
+nav button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 5px;
+  background: var(--panel-dark);
+  color: var(--ink);
+  font-size: .72rem;
+  font-weight: 750;
+}
+nav button[aria-current] {
+  border-color: var(--frame-light);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--arcade-signal) 48%, var(--tint-strong)), var(--tint) 88%);
+  box-shadow: inset 0 0 0 1px var(--frame-inner), inset 0 -2px var(--arcade-signal), 0 0 13px var(--signal-glow);
+  color: var(--tint-ink);
+}
+.segments button[aria-pressed="true"] {
+  border-color: var(--frame);
+  background: linear-gradient(145deg, var(--tint-strong), var(--tint));
+  box-shadow: inset 0 0 0 1px var(--frame-inner);
+}
+
+.settings-head {
+  background: linear-gradient(90deg, var(--raised) 32%, transparent), var(--screen-dots), var(--tint-strong);
+  border-color: var(--frame);
+}
+.settings-head h2 { text-transform: uppercase; font-style: italic; font-weight: 850; }
+.swatch-dark { --swatch: linear-gradient(140deg, #321a22 48%, #c65d6d 49%, #f1b99b 96%); }
+.segment-count, .achievement-score, .achievement progress { border-radius: 3px; }
+
+@media (max-width: 650px) {
+  .mast-inner { height: 57px; }
+  .heading { margin-top: 8px; }
+  .heading .subtle { padding-inline: 7px; font-size: .84rem; }
+  .heading .subtle .icon { width: 16px; height: 16px; }
+}

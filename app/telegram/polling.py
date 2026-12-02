@@ -53,10 +53,10 @@ async def run_polling(bot, dispatcher, settings, discovery):
     if settings.enable_test_profiles:
         commands.append(BotCommand(command="test", description="Тестовые анкеты с фотографиями"))
     if settings.miniapp_url or settings.miniapp_debug:
-        commands.append(BotCommand(command="miniapp", description="Открыть PartyUp"))
+        commands.append(BotCommand(command="miniapp", description="Открыть AltTab"))
     await bot.set_my_commands(commands)
     menu_button = (
-        MenuButtonWebApp(text="Открыть PartyUp", web_app=WebAppInfo(url=settings.miniapp_url))
+        MenuButtonWebApp(text="Открыть AltTab", web_app=WebAppInfo(url=settings.miniapp_url))
         if settings.miniapp_url and not settings.miniapp_debug else MenuButtonCommands()
     )
     await bot.set_chat_menu_button(menu_button=menu_button)

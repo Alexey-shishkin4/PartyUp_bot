@@ -30,7 +30,7 @@ from app.persistence.models import User, UserGame
 from app.services.application import Services
 
 PUBLIC = {
-    "HTML": ("/miniapp", "text/html", b"<title>PartyUp"),
+    "HTML": ("/miniapp", "text/html", b"<title>AltTab"),
     "JS": ("/static/miniapp/live.js", "javascript", b"prepareTabs"),
     "Intro": ("/miniapp/intro?loop=1", "image/webp", b"RIFF"),
     "Avatar": ("/miniapp/avatar", "image/webp", b"RIFF"),

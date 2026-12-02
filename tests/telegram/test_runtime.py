@@ -36,8 +36,12 @@ async def test_invalid_configuration_stops_before_connecting(monkeypatch, token,
         await run(settings)
 
 
-@pytest.mark.parametrize("miniapp_url", ["", "https://party.example/miniapp"])
-async def test_entrypoint_registers_commands_and_runs_telegram_polling(postgres_url, monkeypatch, miniapp_url, unused_tcp_port):
+@pytest.mark.parametrize(("miniapp_url", "serve_miniapp"), [
+    ("", True), ("https://party.example/miniapp", True), ("https://party.example/miniapp", False),
+])
+async def test_entrypoint_registers_commands_and_runs_telegram_polling(
+    postgres_url, monkeypatch, miniapp_url, serve_miniapp, unused_tcp_port,
+):
     class Session(FakeSession):
         closed = False
 
@@ -79,6 +83,11 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(postgres_
     monkeypatch.setattr(telegram_dispatcher, "Bot", fake_bot)
     monkeypatch.setattr(Dispatcher, "start_polling", poll)
     monkeypatch.setattr(Settings, "db_url", property(lambda self: postgres_url))
+    if not serve_miniapp:
+        def unexpected_server(*args):
+            pytest.fail("An external Mini App must not start another local listener")
+
+        monkeypatch.setattr("app.main.miniapp_server", unexpected_server)
     await run(
         Settings(
             _env_file=None,
@@ -87,7 +96,8 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(postgres_
             enable_test_profiles=False,
             miniapp_url=miniapp_url,
             miniapp_port=unused_tcp_port,
-        )
+        ),
+        serve_miniapp=serve_miniapp,
     )
 
     assert session.closed
@@ -99,6 +109,7 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(postgres_
     commands = next(call.commands for call in session.calls if isinstance(call, SetMyCommands))
     assert "find" in {command.command for command in commands}
     assert "test" not in {command.command for command in commands}
+    assert ("miniapp" in {command.command for command in commands}) == bool(miniapp_url)
     db = Database(postgres_url)
     try:
         with db.session() as session:

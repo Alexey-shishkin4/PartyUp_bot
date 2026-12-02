@@ -19,7 +19,9 @@ from .config import RESOURCES, ROOT
 from .domain.errors import DomainError
 from .domain.profiles import ProfileInput
 from .domain.matching import steam_card_game_ids
+from .miniapp_avatar import pixel_avatar
 from .persistence.models import Event
+from .services.achievements import achievements_for
 from .services.fixture_catalog import fixture_definitions, fixture_photo
 from .telegram.contacts import current_username
 from .telegram.ui import MAX_PHOTO_SIZE, USERNAME_REQUIRED
@@ -27,17 +29,21 @@ from .telegram.ui import MAX_PHOTO_SIZE, USERNAME_REQUIRED
 STATIC = ROOT / "static/miniapp"
 DECK = ("mira", "nika", "mark", "asya", "artem", "sonya")
 PORTRAIT_SIZE = (760, 1080)
+AVATAR_THUMB_SIZE = (96, 96)
 
 
-def thumbnail(data):
+def thumbnail(data, *, square=False):
     with Image.open(BytesIO(data)) as source:
         if source.width * source.height > 36_000_000:
             raise ValueError("Photo dimensions exceed the thumbnail limit")
         source.draft("RGB", PORTRAIT_SIZE)
         image = ImageOps.exif_transpose(source).convert("RGB")
-        image.thumbnail(PORTRAIT_SIZE, Image.Resampling.LANCZOS)
+        if square:
+            image = ImageOps.fit(image, AVATAR_THUMB_SIZE, Image.Resampling.LANCZOS, centering=(.5, .38))
+        else:
+            image.thumbnail(PORTRAIT_SIZE, Image.Resampling.LANCZOS)
         result = BytesIO()
-        image.save(result, "WEBP", quality=86)
+        image.save(result, "WEBP", quality=81 if square else 86)
         return result.getvalue()
 
 
@@ -132,11 +138,14 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
     async def demo_deck(request):
         return web.json_response(deck())
 
+    async def demo_catalog(request):
+        return web.FileResponse(RESOURCES / "catalog.json")
+
     async def avatar(request):
         return web.FileResponse(STATIC / "avatar.webp", headers={"Content-Type": "image/webp"})
 
     async def brand_art(request):
-        return web.FileResponse(STATIC / "partyup.webp", headers={"Content-Type": "image/webp"})
+        return web.FileResponse(STATIC / "alttab.png", headers={"Content-Type": "image/png"})
 
     async def intro(request):
         return web.FileResponse(STATIC / "rose.webp", headers={
@@ -147,6 +156,7 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
     app.router.add_get("/miniapp/", page)
     app.router.add_get("/miniapp/demo", page)
     app.router.add_get("/miniapp/deck", demo_deck)
+    app.router.add_get("/miniapp/demo/catalog", demo_catalog)
     app.router.add_get("/miniapp/portrait/{slug}", portrait)
     app.router.add_get("/miniapp/avatar", avatar)
     app.router.add_get("/miniapp/art", brand_art)
@@ -157,6 +167,7 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
 
     profiles, discovery = services.profiles, services.discovery
     photo_cache = OrderedDict()
+    avatar_cache = OrderedDict()
 
     def viewer(request, *, allow_new=False):
         if debug:
@@ -189,13 +200,14 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
                                            "schedule_set", "games", "additional_games", "is_test", "has_photo", "photo_revision")}
 
     def profile_payload(user, account):
-        catalog = [{"id": g.app_id, "name": g.name} for g in profiles.catalog()]
+        catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in profiles.catalog()]
         if user is None:
             return {"registered": False, "name": account.first_name, "catalog": catalog}
         own = profiles.public_profile(user)
         return {**card(own), "registered": True, "purpose": user.purpose, "purpose_label": own["purpose_label"],
                 "game_ids": own["game_ids"], "active": user.active,
-                "steam_connected": own["steam_connected"], "catalog": catalog}
+                "use_default_avatar": own["use_default_avatar"], "steam_connected": own["steam_connected"],
+                "catalog": catalog}
 
     async def me(request):
         return web.json_response(profile_payload(*viewer(request, allow_new=True)))
@@ -214,6 +226,9 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
     def match_cards(user_id):
         return [{"id": m["id"], "profile": card(m["profile"])} for m in discovery.matches(user_id)]
 
+    def liked_cards(user_id):
+        return [card(row) for row in discovery.outgoing_likes(user_id)]
+
     def can_undo(user):
         return discovery.can_undo_skip(user.id, test_only=test_feed(user))
 
@@ -223,6 +238,7 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
             "profile": profile_payload(user, account),
             "feed": feed_cards(user) if user else [],
             "matches": match_cards(user.id) if user else [],
+            "likes": liked_cards(user.id) if user else [],
             "can_undo": can_undo(user) if user else False,
         })
 
@@ -259,7 +275,7 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
                 raise web.HTTPBadRequest(text="Можно загрузить фото до 10 МБ.")
             try:
                 msg = await bot.send_photo(user.telegram_id, BufferedInputFile(upload, filename="avatar"),
-                                           caption="Фото для твоей анкеты PartyUp")
+                                           caption="Фото для твоей анкеты AltTab")
             except (TelegramAPIError, TimeoutError):
                 raise web.HTTPBadRequest(text="Telegram не принял фото. Проверь доступ бота к чату и формат файла.") from None
             profiles.set_photo(user.id, msg.photo[-1].file_id)
@@ -309,6 +325,14 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
         user, _ = viewer(request)
         return web.json_response(match_cards(user.id))
 
+    async def likes(request):
+        user, _ = viewer(request)
+        return web.json_response(liked_cards(user.id))
+
+    async def achievements(request):
+        user, _ = viewer(request, allow_new=True)
+        return web.json_response(achievements_for(services.db, user.id if user else None))
+
     async def contact(request):
         user, _ = viewer(request)
         match_id = int(request.match_info["id"])
@@ -323,10 +347,29 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
     async def photo(request):
         user, _ = viewer(request)
         target_id = int(request.match_info["id"])
+        small = request.query.get("size") == "thumb"
+        match = request.query.get("match")
+        if match is not None and (len(match) > 10 or not match.isascii() or not match.isdecimal()):
+            raise web.HTTPNotFound()
+        cache = avatar_cache if small else photo_cache
+
+        def remember(key, image):
+            if len(image) <= 256 * 1024:
+                cache[key] = image
+                cache.move_to_end(key)
+                if len(cache) > (128 if small else 32):
+                    cache.popitem(last=False)
 
         def allowed():
             if target_id == user.id:
                 return True
+            if match is not None:
+                try:
+                    return discovery.match_peer(user.id, int(match)).id == target_id
+                except DomainError:
+                    return False
+            if request.query.get("liked") == "1":
+                return discovery.can_view_liked_profile(user.id, target_id)
             if request.query.get("prefetch") == "1":
                 return any(r["id"] == target_id for r in feed_cards(user, record_impressions=False))
             # Serve only previously shown cards that are still eligible for this viewer.
@@ -343,35 +386,35 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
         fixture = profiles.test_photo_file(target_id)
         if fixture:
             key = (fixture, fixture.stat().st_mtime_ns)
-            if key not in photo_cache:
-                photo_cache[key] = await to_thread(lambda: thumbnail(fixture.read_bytes()))
+            if key not in cache:
+                image = await to_thread(lambda: thumbnail(fixture.read_bytes(), square=small))
                 if not allowed():
                     raise web.HTTPNotFound()
-            photo_cache.move_to_end(key)
-            if len(photo_cache) > 32:
-                photo_cache.popitem(last=False)
-            return web.Response(body=photo_cache[key], content_type="image/webp")
+                remember(key, image)
+                return web.Response(body=image, content_type="image/webp")
+            cache.move_to_end(key)
+            return web.Response(body=cache[key], content_type="image/webp")
         file_id = profiles.photo_file(target_id)
         if file_id:
-            if file_id in photo_cache:
-                photo_cache.move_to_end(file_id)
-                return web.Response(body=photo_cache[file_id], content_type="image/webp")
+            if file_id in cache:
+                cache.move_to_end(file_id)
+                return web.Response(body=cache[file_id], content_type="image/webp")
             try:
-                result = await wait_for(bot.download(file_id, timeout=8), timeout=8)
-                if result is not None:
-                    image = await to_thread(thumbnail, result.read())
+                source = photo_cache.get(file_id) if small else None
+                if source is None:
+                    result = await wait_for(bot.download(file_id, timeout=8), timeout=8)
+                    source = result.read() if result is not None else None
+                if source:
+                    image = await to_thread(thumbnail, source, square=small)
                     if not allowed() or profiles.photo_file(target_id) != file_id:
                         raise web.HTTPNotFound()
-                    if len(image) <= 256 * 1024:
-                        photo_cache[file_id] = image
-                        photo_cache.move_to_end(file_id)
-                        if len(photo_cache) > 32:
-                            photo_cache.popitem(last=False)
+                    remember(file_id, image)
                     return web.Response(body=image, content_type="image/webp")
             except (TelegramAPIError, TimeoutError, Image.DecompressionBombError, OSError, ValueError):
                 pass
             raise web.HTTPServiceUnavailable(text="Фото пока недоступно.")
-        return await avatar(request)
+        image = await to_thread(pixel_avatar, target_id, small=small)
+        return web.Response(body=image, content_type="image/png")
 
     app.add_routes([
         web.get("/miniapp/api/bootstrap", bootstrap),
@@ -379,6 +422,8 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
         web.put("/miniapp/api/me/photo", update_photo), web.delete("/miniapp/api/me/photo", update_photo),
         web.get("/miniapp/api/feed", feed), web.post("/miniapp/api/react", react),
         web.post("/miniapp/api/undo", undo), web.get("/miniapp/api/matches", matches),
+        web.get("/miniapp/api/likes", likes),
+        web.get("/miniapp/api/achievements", achievements),
         web.get(r"/miniapp/api/contact/{id:[0-9]{1,10}}", contact),
         web.get(r"/miniapp/api/photo/{id:[0-9]{1,10}}", photo),
     ])
