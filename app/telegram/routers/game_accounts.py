@@ -16,6 +16,8 @@ NAMES = {
     "fortnite": "Fortnite",
     "faceit": "FACEIT · Counter-Strike 2",
     "deadlock": "Deadlock",
+    "xbox": "Xbox",
+    "psn": "PlayStation Network",
 }
 PROMPTS = {
     "pubg": "Пришли ник или Account ID PUBG. По умолчанию ищем в Steam. Для другой платформы укажи её "
@@ -23,6 +25,8 @@ PROMPTS = {
     "riot": "Пришли один Riot ID в формате <code>Имя#Тег</code>. По нему проверим League of Legends и Valorant.",
     "fortnite": "Пришли отображаемое имя Epic Games.",
     "faceit": "Пришли никнейм FACEIT, ссылку на профиль FACEIT или SteamID64.",
+    "xbox": "Пришли Gamertag Xbox. Если у имени есть суффикс <code>#1234</code>, добавь его.",
+    "psn": "Пришли свой <b>PSN Online ID</b> — имя, которое видно в профиле PlayStation.",
 }
 
 
@@ -94,8 +98,10 @@ class GameAccountFlow:
 
     async def show_account(self, message, state, name):
         await state.set_state(None)
-        rows = [[("Обновить", f"accounts:refresh:{name}"), ("Отключить", f"accounts:disconnect:{name}")]]
-        if name in PROMPTS:
+        rows = [[("Отключить", f"accounts:disconnect:{name}")]]
+        if name in self.accounts.fetchers:
+            rows[0].insert(0, ("Обновить", f"accounts:refresh:{name}"))
+        if name in PROMPTS and name in self.accounts.fetchers:
             rows.append([("Сменить аккаунт", f"accounts:change:{name}")])
         rows.append([("← Все привязки", "accounts:manage")])
         await message.answer(NAMES[name], reply_markup=buttons(rows))
@@ -152,7 +158,7 @@ class GameAccountFlow:
             if missing:
                 status += " Пока не удалось получить данные для " + ", ".join(missing) + "."
             await message.answer(status, reply_markup=buttons([[("Моя анкета", "edit:profile")]]))
-            await self.advance(message, state, user, data.get("account_after"))
+            await self.advance(message, state, self.profiles.user(user.id), data.get("account_after"))
 
         @router.callback_query(F.data.startswith("accounts:"))
         async def account_action(callback, state: FSMContext):
@@ -185,7 +191,7 @@ class GameAccountFlow:
                 await self.show_add(message, state, user)
             elif action == "manage" and name is None:
                 await self.show_manage(message, state, user)
-            elif name in self.accounts.fetchers:
+            elif name in self.accounts.fetchers or name in {"xbox", "psn"} and action in {"manage", "disconnect"}:
                 await self.selected_action(message, state, user, action, name)
 
         return router
@@ -200,7 +206,7 @@ class GameAccountFlow:
             await self.show_account(message, state, name)
         elif action == "disconnect" and row:
             self.accounts.disconnect(user, name)
-            await self.show_manage(message, state, user)
+            await self.show_manage(message, state, self.profiles.user(user.id))
         elif (action == "refresh" and row) or (action == "choose" and name == "deadlock" and user.steam_id):
             if not await self.attempt(message, state, name):
                 return

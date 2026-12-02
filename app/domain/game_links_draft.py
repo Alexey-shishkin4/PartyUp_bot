@@ -8,9 +8,11 @@ from app.domain.deadlock import DeadlockStats, rank_name
 from app.domain.faceit import FaceitStats
 from app.domain.fortnite import FortniteSnapshot, favorite_rank_mode
 from app.domain.games import FORTNITE_GAME_ID
+from app.domain.psn import PsnSnapshot
 from app.domain.pubg import PubgStats, profile_rank
 from app.domain.riot import RIOT_GAME_IDS, RiotGame, RiotId, RiotStats
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID
+from app.domain.xbox import XboxSnapshot
 
 Snapshot = TypeVar("Snapshot")
 
@@ -34,6 +36,8 @@ class GameLinksDraft(BaseModel):
     pubg: CheckedSnapshot[PubgStats] | None = None
     faceit: CheckedSnapshot[FaceitStats] | None = None
     deadlock: CheckedSnapshot[DeadlockStats] | None = None
+    xbox: XboxSnapshot | None = None
+    psn: PsnSnapshot | None = None
 
     @classmethod
     def from_state(cls, data):
@@ -41,7 +45,7 @@ class GameLinksDraft(BaseModel):
 
     @property
     def has_links(self):
-        return any((self.riot, self.fortnite, self.pubg, self.faceit, self.deadlock))
+        return any((self.riot, self.fortnite, self.pubg, self.faceit, self.deadlock, self.xbox, self.psn))
 
     def clear_steam_links(self, steam_id):
         self.deadlock = None

@@ -18,6 +18,8 @@ services:
   partyup:
     build: .
     env_file: .env
+    volumes:
+      - xbox-auth:/app/xbox-auth
     environment:
       <<: *postgres-environment
       POSTGRES_HOST: db
@@ -28,3 +30,4 @@ services:
     restart: unless-stopped
 volumes:
   postgres-data:
+  xbox-auth:

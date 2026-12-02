@@ -13,8 +13,10 @@ from .faceit import FaceitProfiles
 from .fixture_catalog import fixture_photo
 from .fortnite import FortniteProfiles
 from .game_labels import read_game_labels
+from .psn import PsnProfiles
 from .pubg import PubgProfiles
 from .riot import RiotProfiles
+from .xbox import XboxProfiles
 
 
 class ProfileService:
@@ -62,8 +64,10 @@ class ProfileService:
             if changes is not None:
                 if not user:
                     raise DomainError("Анкета недоступна")
-                allow_empty = "game_ids" not in changes or any(
-                    entry.effective_minutes or entry.recent_minutes for entry in user.games
+                allow_empty = (
+                    "game_ids" not in changes or user.game_account("xbox") is not None
+                    or user.game_account("psn") is not None
+                    or any(entry.effective_minutes or entry.recent_minutes for entry in user.games)
                 )
                 profile = ProfileInput.model_validate(
                     {**self.public_profile(user, linked_games={}), **changes},
@@ -83,6 +87,10 @@ class ProfileService:
             if steam_profile is not None:
                 self.steam.store(session, user, steam_profile)
             if creating and game_links_draft is not None:
+                if game_links_draft.xbox is not None:
+                    XboxProfiles.store(session, user, game_links_draft.xbox)
+                if game_links_draft.psn is not None:
+                    PsnProfiles.store(session, user, game_links_draft.psn)
                 if game_links_draft.riot is not None:
                     riot = game_links_draft.riot
                     RiotProfiles.store(session, user, riot.identity, riot.snapshots, checked_at=riot.checked_at)
@@ -202,7 +210,14 @@ class ProfileService:
                 entry = entries.get(app_id)
                 if entry and app_id not in visible and (entry.effective_minutes or entry.recent_minutes):
                     visible[app_id] = entry.game.name
+        visible_names = set(visible.values()) | {
+            name for app_id, (name, _) in linked_games.items() if isinstance(app_id, int)
+        }
         for app_id, (name, rank) in linked_games.items():
+            if isinstance(app_id, tuple):
+                if name in visible_names:
+                    continue
+                visible_names.add(name)
             visible[app_id] = f"{name} ({rank})" if rank else name
         return {
             "id": user.id,

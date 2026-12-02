@@ -1,13 +1,17 @@
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import func, select
 
 from app.domain.deadlock import DeadlockStats
 from app.domain.faceit import FaceitLookup, FaceitStats
 from app.domain.fortnite import Activity, EpicAccount, FortniteSnapshot, Playtime, Rank
+from app.domain.psn import PsnSnapshot, PsnTitleData
 from app.domain.pubg import PubgAccount, PubgPlaytime, PubgRanking, PubgStats
 from app.domain.riot import LEAGUE_SOLO, VALORANT_RANKED_ACTS, RiotGame, RiotId, RiotStats
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID, PublicProfile
-from app.persistence.models import GameAccount, GameStats, utcnow
+from app.domain.xbox import XboxSnapshot, XboxTitleData
+from app.persistence.models import GameAccount, GameStats, PsnTitle, utcnow
 from tests.telegram.harness import Harness
 
 STEAM_ID = "76561198000000001"
@@ -20,6 +24,63 @@ async def reach_game_source(harness):
     await harness.update(1, callback="form:timezone:Asia/Novosibirsk")
     await harness.update(1, callback="form:bio:-")
     await harness.update(1, callback="photo:default")
+
+
+async def test_psn_draft_publish_refresh_and_disconnect(service):
+    calls = []
+
+    async def fetch(online_id, *, account_id=None):
+        calls.append((online_id, account_id))
+        now = utcnow()
+        return PsnSnapshot("1234", "PlayerPS", now if account_id else now - timedelta(minutes=20), [
+            PsnTitleData("PPSA00001", "Astro Bot", "ps5_native_game", now, None if account_id else 3670),
+            PsnTitleData("PPSA00002", "Gran Turismo", "ps5_native_game", now, None),
+        ])
+
+    harness = Harness(service, psn=fetch)
+    try:
+        await reach_game_source(harness)
+        await harness.update(1, callback="draftgame:psn")
+        await harness.update(1, "PlayerPS")
+        assert "Astro Bot" in harness.photos_sent()[-1].caption
+        await harness.update(1, callback="review:publish", username="player")
+        user = service.profiles.user_by_telegram(1)
+        account = user.game_account("psn")
+        assert account.external_account_id == "1234"
+        assert user.game_account("psn").display_name == "PlayerPS"
+        assert "Astro Bot" in service.profiles.public_profile(user)["games"]
+        await harness.update(1, callback="accounts:refresh:psn")
+        assert calls == [("PlayerPS", None), ("PlayerPS", "1234")]
+        with service.db.session() as session:
+            assert session.get(PsnTitle, (account.id, "PPSA00001")).playtime_seconds == 3670
+            assert session.get(PsnTitle, (account.id, "PPSA00002")).playtime_seconds is None
+        await harness.update(1, callback="accounts:disconnect:psn")
+        assert service.profiles.user_by_telegram(1).game_account("psn") is None
+        with service.db.session() as session:
+            assert session.get(PsnTitle, (account.id, "PPSA00001")) is None
+    finally:
+        await harness.bot.session.close()
+
+
+async def test_xbox_can_be_connected_by_gamertag_before_publication(service):
+    calls = []
+
+    async def fetch(gamertag):
+        calls.append(gamertag)
+        now = utcnow()
+        return XboxSnapshot("123", gamertag, now, [XboxTitleData(1, "Halo", ["XboxOne"], now)])
+
+    harness = Harness(service, xbox=fetch)
+    await reach_game_source(harness)
+    await harness.update(1, callback="draftgame:xbox")
+    await harness.update(1, "Player#1234")
+    assert calls == ["Player#1234"]
+    assert "Halo" in harness.photos_sent()[-1].caption
+    await harness.update(1, callback="review:publish", username="player")
+    user = service.profiles.user_by_telegram(1)
+    assert service.xbox.get(user.id).external_account_id == "123"
+    assert "Halo" in service.profiles.public_profile(user)["games"]
+    await harness.bot.session.close()
 
 
 async def test_steam_link_automatically_saves_ranks_then_offers_pubg_and_one_riot_id(service, users):

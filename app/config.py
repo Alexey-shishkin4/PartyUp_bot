@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     pubg_api_requests_per_minute: int = Field(default=10, ge=1)
     faceit_api_key: SecretStr = SecretStr("")
     wok_api_key: SecretStr = SecretStr("")
+    xbox_client_id: str = ""
+    xbox_client_secret: SecretStr = SecretStr("")
+    xbox_redirect_uri: str = "http://localhost/auth/callback"
+    xbox_token_file: Path = ROOT / "xbox-auth" / "tokens.json"
+    psn_npsso: SecretStr = SecretStr("")
     admin_ids: str = ""
     developer_ids: str = ""
     enable_test_profiles: bool = False

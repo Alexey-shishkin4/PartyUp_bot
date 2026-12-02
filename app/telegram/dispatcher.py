@@ -26,6 +26,8 @@ def build_bot(
     fetch_pubg_profile=None,
     fetch_faceit_profile=None,
     fetch_deadlock_profile=None,
+    fetch_xbox_profile=None,
+    fetch_psn_profile=None,
 ):
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     bot.session.middleware.register(log_telegram_request)
@@ -36,7 +38,8 @@ def build_bot(
         services.profiles,
         GameAccounts(
             services, fortnite=fetch_fortnite_profile, riot=fetch_riot_profile,
-            pubg=fetch_pubg_profile, faceit=fetch_faceit_profile, deadlock=fetch_deadlock_profile,
+            pubg=fetch_pubg_profile, faceit=fetch_faceit_profile, deadlock=fetch_deadlock_profile, xbox=fetch_xbox_profile,
+            psn=fetch_psn_profile,
         ),
     )
 
