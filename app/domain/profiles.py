@@ -3,6 +3,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
+PURPOSES = {"friends": "Друзья и тиммейты", "romance": "Отношения", "both": "Общение и отношения"}
+
 
 class ProfileInput(BaseModel):
     name: str = Field(min_length=2, max_length=40)
@@ -54,5 +56,4 @@ class ProfileInput(BaseModel):
         return self
 
 
-PURPOSES = {"friends": "Друзья и тиммейты", "romance": "Отношения", "both": "Общение и отношения"}
 PHOTO_UNCHANGED = object()

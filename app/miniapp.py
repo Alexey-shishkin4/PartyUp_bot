@@ -4,6 +4,7 @@ import time
 from asyncio import to_thread, wait_for
 from collections import OrderedDict
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from functools import lru_cache
 from io import BytesIO
 
@@ -17,7 +18,9 @@ from sqlalchemy import select
 
 from .config import RESOURCES, ROOT
 from .domain.errors import DomainError
+from .domain.game_links_draft import GameLinksDraft
 from .domain.profiles import ProfileInput
+from .domain.registration_games import ReportedPlaytime
 from .domain.matching import steam_card_game_ids
 from .miniapp_avatar import pixel_avatar
 from .persistence.models import Event
@@ -109,7 +112,9 @@ async def headers(request, handler):
     return response
 
 
-def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id=None):
+def create_web_app(
+    services=None, bot=None, *, debug=None, test_feed_telegram_id=None, fetch_steam_profile=None, accounts=None,
+):
     @web.middleware
     async def local_only(request, handler):
         if request.remote != "127.0.0.1" or request.headers.get("Host") != f"127.0.0.1:{debug.miniapp_port}":
@@ -168,6 +173,20 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
     profiles, discovery = services.profiles, services.discovery
     photo_cache = OrderedDict()
     avatar_cache = OrderedDict()
+    registration_imports = OrderedDict()
+    registration_attempts = OrderedDict()
+    importing_accounts = set()
+    providers = tuple(name for name in (accounts.draft_providers if accounts else ()) if name != "deadlock")
+    if fetch_steam_profile:
+        providers = ("steam", *providers)
+
+    def registration_payload(telegram_id):
+        created_at, steam, links = registration_imports.get(telegram_id, (0, None, None))
+        if time.monotonic() - created_at >= 3600:
+            steam, links = None, None
+        games = profiles.registration_games(asdict(steam) if steam else None, links) if steam or links else []
+        linked = [name for name in providers if (steam if name == "steam" else links and getattr(links, name))]
+        return {"providers": providers, "found": games, "linked": linked}, steam, links
 
     def viewer(request, *, allow_new=False):
         if debug:
@@ -202,7 +221,8 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
     def profile_payload(user, account):
         catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in profiles.catalog()]
         if user is None:
-            return {"registered": False, "name": account.first_name, "catalog": catalog}
+            registration, _, _ = registration_payload(account.id)
+            return {"registered": False, "name": account.first_name, "catalog": catalog, **registration}
         own = profiles.public_profile(user)
         return {**card(own), "registered": True, "purpose": user.purpose, "purpose_label": own["purpose_label"],
                 "game_ids": own["game_ids"], "active": user.active,
@@ -211,6 +231,46 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
 
     async def me(request):
         return web.json_response(profile_payload(*viewer(request, allow_new=True)))
+
+    async def import_registration_account(request):
+        user, account = viewer(request, allow_new=True)
+        provider = request.match_info["provider"]
+        if user or provider not in providers:
+            raise web.HTTPNotFound()
+        data = await body(request)
+        identity = data.get("identity")
+        if not isinstance(identity, str) or not 1 <= len(identity.strip()) <= 250:
+            raise web.HTTPBadRequest(text="Укажи ссылку или имя аккаунта.")
+        now = time.monotonic()
+        attempt = (account.id, provider)
+        if account.id in importing_accounts or now < registration_attempts.get(attempt, 0):
+            raise web.HTTPTooManyRequests(text="Предыдущая проверка ещё идёт или только что завершилась.")
+        if len(importing_accounts) >= 16:
+            raise web.HTTPServiceUnavailable(text="Слишком много проверок. Попробуй чуть позже.")
+        importing_accounts.add(account.id)
+        try:
+            _, steam, prior_links = registration_payload(account.id)
+            links = prior_links.model_copy(deep=True) if prior_links else GameLinksDraft()
+            if provider == "steam":
+                previous = steam
+                steam = await fetch_steam_profile(identity)
+                if previous and previous.steam_id != steam.steam_id:
+                    links.clear_steam_links(previous.steam_id)
+                missing = await accounts.sync_draft_steam(links, steam) if accounts else []
+            else:
+                missing = await accounts.link_draft(links, provider, accounts.parse_identity(provider, identity))
+            registration_imports[account.id] = (time.monotonic(), steam, links)
+            registration_imports.move_to_end(account.id)
+            if len(registration_imports) > 256:
+                registration_imports.popitem(last=False)
+            registration, _, _ = registration_payload(account.id)
+            return web.json_response({**registration, "missing": missing})
+        finally:
+            importing_accounts.remove(account.id)
+            registration_attempts[attempt] = time.monotonic() + 8
+            registration_attempts.move_to_end(attempt)
+            if len(registration_attempts) > 512:
+                registration_attempts.popitem(last=False)
 
     def test_feed(user):
         return user.telegram_id == test_feed_telegram_id
@@ -253,12 +313,29 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
             raise web.HTTPBadRequest(text="Открой Mini App заново. Условия обмена контактами обновились.")
         if creating and data.pop("consent", False) is not True:
             raise web.HTTPBadRequest(text="Подтверди публикацию анкеты.")
+        reported_playtime = data.pop("reported_playtime", {}) if creating else {}
+        linked = data.pop("linked", []) if creating else []
         if data.keys() - {"name", "age", "timezone", "purpose", "bio", "game_ids"}:
             raise web.HTTPBadRequest(text="Неизвестное поле анкеты.")
         if creating:
-            profile = ProfileInput.model_validate(data)
+            if account.id in importing_accounts:
+                raise web.HTTPConflict(text="Дождись завершения импорта игр.")
+            profile = ProfileInput.model_validate(data, context={"allow_empty_games": True})
+            selected = {str(game_id) for game_id in profile.game_ids}
+            if not isinstance(reported_playtime, dict) or reported_playtime.keys() - selected:
+                raise web.HTTPBadRequest(text="Проверь часы выбранных игр.")
+            if not all(isinstance(value, dict) for value in reported_playtime.values()):
+                raise web.HTTPBadRequest(text="Проверь часы выбранных игр.")
+            for value in reported_playtime.values():
+                ReportedPlaytime.model_validate(value)
+            registration, steam, links = registration_payload(account.id)
+            if linked and linked != registration["linked"]:
+                raise web.HTTPConflict(text="Данные импорта изменились. Обнови анкету и проверь аккаунты.")
             profiles.save_profile(account.id, profile, username=account.username, share_username=True,
-                                  photo_file_id=None, use_default_avatar=True, schedule_set=False, create_only=True)
+                                  photo_file_id=None, use_default_avatar=True, schedule_set=False, create_only=True,
+                                  allow_empty_games=True, steam_profile=steam, game_links_draft=links,
+                                  reported_playtime=reported_playtime)
+            registration_imports.pop(account.id, None)
         else:
             profiles.save_profile(user.telegram_id, None, username=account.username, changes=data)
         return web.json_response({"saved": True})
@@ -419,6 +496,7 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
     app.add_routes([
         web.get("/miniapp/api/bootstrap", bootstrap),
         web.get("/miniapp/api/me", me), web.put("/miniapp/api/me", edit), web.post("/miniapp/api/me", edit),
+        web.post("/miniapp/api/registration/{provider}", import_registration_account),
         web.put("/miniapp/api/me/photo", update_photo), web.delete("/miniapp/api/me/photo", update_photo),
         web.get("/miniapp/api/feed", feed), web.post("/miniapp/api/react", react),
         web.post("/miniapp/api/undo", undo), web.get("/miniapp/api/matches", matches),
@@ -431,14 +509,17 @@ def create_web_app(services=None, bot=None, *, debug=None, test_feed_telegram_id
 
 
 @asynccontextmanager
-async def miniapp_server(settings, services, bot):
+async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, accounts=None):
     if not settings.miniapp_url and not settings.miniapp_debug:
         yield
         return
     debug = settings if settings.miniapp_debug else None
     test_id = settings.miniapp_test_feed_telegram_id
     runner = web.AppRunner(
-        create_web_app(services, bot, debug=debug, test_feed_telegram_id=test_id if test_id in settings.developers else None),
+        create_web_app(
+            services, bot, debug=debug, test_feed_telegram_id=test_id if test_id in settings.developers else None,
+            fetch_steam_profile=fetch_steam_profile, accounts=accounts,
+        ),
         access_log=None,
     )
     await runner.setup()

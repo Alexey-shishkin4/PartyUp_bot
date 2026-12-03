@@ -6,6 +6,8 @@ from app.domain.errors import DomainError
 from app.domain.matching import compatible, score
 from app.persistence.models import Block, Event, Game, Match, Reaction, Report, User, UserGame, utcnow
 
+from .game_labels import read_game_labels
+
 
 class DiscoveryService:
     def __init__(self, db, lock, profiles, *, include_test_profiles):
@@ -129,7 +131,7 @@ class DiscoveryService:
                 return any(test_only or compatible(actor, candidate) for candidate in candidates)
             ranked = [
                 dict(
-                    profile=self.profiles.public_profile(candidate),
+                    candidate=candidate,
                     **score(actor, candidate),
                     same_game_now=focus is not None and self.current_game(candidate) == focus,
                 )
@@ -141,12 +143,15 @@ class DiscoveryService:
                     not row["same_game_now"],
                     -row["score"],
                     -row["components"]["time"],
-                    row["profile"]["id"],
+                    row["candidate"].id,
                 )
             )
-            if record_impressions:
-                shown = limit if impression_limit is None else min(impression_limit, limit)
-                for position, row in enumerate(ranked[:shown]):
+            result = ranked[:limit]
+            labels = read_game_labels(session, [row["candidate"].id for row in result])
+            for position, row in enumerate(result):
+                candidate = row.pop("candidate")
+                row["profile"] = self.profiles.public_profile(candidate, linked_games=labels[candidate.id])
+                if record_impressions and (impression_limit is None or position < impression_limit):
                     session.add(
                         Event(
                             actor_id=actor_id,
@@ -160,7 +165,7 @@ class DiscoveryService:
                             },
                         )
                     )
-            return ranked[:limit]
+            return result
 
     def reset_test_reactions(self, user_id):
         with self.lock, self.db.session.begin() as session:
@@ -314,8 +319,12 @@ class DiscoveryService:
                     and not peer.banned
                     and not self.blocked(session, user_id, peer_id)
                 ):
-                    result.append({"id": row.id, "profile": self.profiles.public_profile(peer)})
-            return result
+                    result.append((row.id, peer))
+            labels = read_game_labels(session, [peer.id for _, peer in result])
+            return [
+                {"id": match_id, "profile": self.profiles.public_profile(peer, linked_games=labels[peer.id])}
+                for match_id, peer in result
+            ]
 
     @staticmethod
     def _liked_users(user_id):
@@ -355,7 +364,3 @@ class DiscoveryService:
                 ):
                     return peer
         raise DomainError("Совпадение недоступно или пользователь заблокирован")
-
-    def record(self, actor_id: int, target_id: int, kind: str, details=None):
-        with self.db.session.begin() as session:
-            session.add(Event(actor_id=actor_id, target_id=target_id, kind=kind, details=details or {}))

@@ -7,3 +7,6 @@ __pycache__
 .pytest_cache
 .ruff_cache
 tests
+xbox-test
+psn-test
+xbox-auth

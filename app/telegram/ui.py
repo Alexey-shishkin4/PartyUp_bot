@@ -19,7 +19,7 @@ def menu():
         keyboard=[
             [KeyboardButton(text="🔎 Найти своих"), KeyboardButton(text="💜 Совпадения")],
             [KeyboardButton(text="👤 Моя анкета"), KeyboardButton(text="🎮 Steam")],
-            [KeyboardButton(text="🎮 Хочу сыграть сейчас")],
+            [KeyboardButton(text="🎮 Хочу сыграть сейчас"), KeyboardButton(text="➕ Добавить игры")],
         ],
         resize_keyboard=True,
     )

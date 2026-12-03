@@ -1,18 +1,26 @@
 import asyncio
 import logging
+import sys
 from contextlib import nullcontext
 from functools import partial
 
 import httpx
-from aiogram.exceptions import TelegramAPIError, TelegramUnauthorizedError
+from aiogram.exceptions import ClientDecodeError, TelegramAPIError, TelegramUnauthorizedError
 from aiogram.utils.token import TokenValidationError, validate_token
 
 from app.config import Settings
+from app.integrations.deadlock import DeadlockClient
+from app.integrations.faceit import FaceitClient
 from app.miniapp import miniapp_server
 from app.integrations.fortnite import FortniteClient
 from app.integrations.opendota import OpenDotaClient
+from app.integrations.psn import PsnClient
+from app.integrations.pubg import PubgClient
+from app.integrations.riot import RiotClient
 from app.integrations.steam import SteamClient
 from app.integrations.steam_public import PublicSteamParser
+from app.integrations.xbox import XboxClient
+from app.integrations.xbox_auth import XboxAuth
 from app.persistence.database import Database
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
@@ -49,16 +57,48 @@ async def run(settings: Settings, *, serve_miniapp=True):
                 fortnite_api_key=settings.fortnite_api_key.get_secret_value(),
                 daily_limit=settings.api_fortnite_daily_limit,
             )
-            bot, dispatcher = build_bot(services, settings, fetch_steam_profile, fortnite.fetch)
+            riot = RiotClient(
+                client,
+                ugi_key=settings.ugi_api_key.get_secret_value(),
+                henrik_key=settings.henrikdev_api_key.get_secret_value(),
+                riot_key=settings.riot_api_key.get_secret_value(),
+            )
+            pubg = PubgClient(
+                client, settings.pubg_api_key.get_secret_value(),
+                requests_per_minute=settings.pubg_api_requests_per_minute,
+            )
+            faceit = FaceitClient(
+                client, settings.faceit_api_key.get_secret_value(),
+                wok_api_key=settings.wok_api_key.get_secret_value(),
+            )
+            deadlock = DeadlockClient(client, settings.deadlock_api_key.get_secret_value())
+            xbox_ready = (
+                settings.xbox_client_id and settings.xbox_client_secret.get_secret_value()
+                and settings.xbox_token_file.is_file()
+            )
+            xbox = XboxClient(client, XboxAuth(client, settings)) if xbox_ready else None
+            npsso = settings.psn_npsso.get_secret_value().strip()
+            psn = PsnClient(npsso) if npsso else None
+            bot, dispatcher = build_bot(
+                services, settings, fetch_steam_profile, fortnite.fetch, riot.fetch,
+                fetch_pubg_profile=pubg.fetch,
+                fetch_faceit_profile=faceit.fetch,
+                fetch_deadlock_profile=deadlock.fetch,
+                fetch_xbox_profile=xbox.fetch if xbox else None,
+                fetch_psn_profile=psn.fetch if psn else None,
+            )
             try:
                 me = await bot.me()
                 log.info("PartyUp запущен как @%s", me.username)
-                server = miniapp_server(settings, services, bot) if serve_miniapp else nullcontext()
+                server = miniapp_server(
+                    settings, services, bot, fetch_steam_profile=fetch_steam_profile,
+                    accounts=dispatcher["registration_accounts"],
+                ) if serve_miniapp else nullcontext()
                 async with server:
                     await run_polling(bot, dispatcher, settings, services.discovery)
             except TelegramUnauthorizedError:
                 raise SystemExit("Telegram отклонил BOT_TOKEN. Проверьте токен в @BotFather.") from None
-            except TelegramAPIError as error:
+            except (TelegramAPIError, ClientDecodeError) as error:
                 raise SystemExit(f"Не удалось запустить Telegram polling ({type(error).__name__}).") from None
             finally:
                 await bot.session.close()
@@ -67,7 +107,7 @@ async def run(settings: Settings, *, serve_miniapp=True):
 
 
 def main(*, serve_miniapp=True):
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s", stream=sys.stdout)
     # HTTP request URLs can include the Steam API key.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)

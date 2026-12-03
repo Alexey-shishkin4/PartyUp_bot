@@ -81,7 +81,15 @@ class FakeSession(BaseSession):
 
 
 class Harness:
-    def __init__(self, service, public_steam=None, developer_ids="", admin_ids="", steam=None, fortnite=None):
+    def __init__(
+        self, service, public_steam=None, developer_ids="", admin_ids="", steam=None, fortnite=None, riot=None,
+        *,
+        pubg=None,
+        faceit=None,
+        deadlock=None,
+        xbox=None,
+        psn=None,
+    ):
         settings = Settings(
             _env_file=None,
             bot_token="123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
@@ -97,7 +105,14 @@ class Harness:
                 return await public_steam.fetch(value)
             raise DomainError("Парсер Steam временно недоступен")
 
-        self.bot, self.dp = build_bot(service, settings, fetch_profile, fortnite)
+        self.bot, self.dp = build_bot(
+            service, settings, fetch_profile, fortnite, riot,
+            fetch_pubg_profile=pubg,
+            fetch_faceit_profile=faceit,
+            fetch_deadlock_profile=deadlock,
+            fetch_xbox_profile=xbox,
+            fetch_psn_profile=psn,
+        )
         self.session = FakeSession()
         self.bot.session = self.session
         self.counter = 0
@@ -161,7 +176,7 @@ def photo_sizes(file_id="photo-original", file_size=200000):
     ]
 
 
-async def register(harness, telegram=1, with_photo=False):
+async def reach_registration_avatar(harness, telegram=1):
     await harness.update(telegram, "/start")
     assert "Имя или ник" in harness.sent()[-1].text
     await harness.update(telegram, "Алекс")
@@ -176,6 +191,10 @@ async def register(harness, telegram=1, with_photo=False):
         button.text for row in harness.sent()[-1].reply_markup.inline_keyboard for button in row
     ]
     assert avatar_options[:2] == ["Загрузить фото", "Выбрать стандартное"]
+
+
+async def register(harness, telegram=1, with_photo=False):
+    await reach_registration_avatar(harness, telegram)
     if with_photo:
         await harness.update(telegram, callback="photo:upload")
         await harness.update(telegram, photos=photo_sizes())
@@ -184,5 +203,14 @@ async def register(harness, telegram=1, with_photo=False):
     await harness.update(telegram, callback="registration:manual")
     await harness.update(telegram, callback="game:105600")
     await harness.update(telegram, callback="game:save")
+    await skip_playtime(harness, telegram)
     assert "Опубликовать" in str(harness.photos_sent()[-1].reply_markup)
     await harness.update(telegram, callback="review:publish", username="alex")
+
+
+async def skip_playtime(harness, telegram=1):
+    markup = harness.sent()[-1].reply_markup
+    button = next(button for row in markup.inline_keyboard for button in row
+                  if button.callback_data and button.callback_data.endswith(":skip")
+                  and button.callback_data.startswith("playtime:"))
+    await harness.update(telegram, callback=button.callback_data)

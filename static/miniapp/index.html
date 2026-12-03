@@ -183,9 +183,18 @@
             <label class="purpose-choice"><input type="radio" name="purpose" value="romance"><span>Отношения</span></label>
           </fieldset>
         </details>
+        <section id="registration-accounts" class="profile-group profile-fields" hidden>
+          <strong>Игровые аккаунты</strong>
+          <div class="tags" id="linked-accounts"></div>
+          <label>Платформа<select id="registration-provider"></select></label>
+          <label id="registration-identity-label"><span>Профиль</span><input id="registration-identity" maxlength="250" autocomplete="off"></label>
+          <button type="button" id="import-registration-account">Подключить</button>
+          <small class="hint" id="registration-import-status" role="status"></small>
+        </section>
         <details class="profile-group" id="games-group" open>
           <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#pad"/></svg></span><strong>Игры</strong><span class="row-value" id="games-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
           <div class="profile-fields">
+            <section id="registration-found" hidden><strong>Посмотри, какие игры мы нашли</strong><ul id="found-games"></ul></section>
             <label for="game-search">Найти игру</label>
             <input id="game-search" type="search" placeholder="Название или сокращение" autocomplete="off" aria-controls="choices">
             <div id="choices" class="tags" role="group" aria-label="Выбор игр"></div>
@@ -200,9 +209,17 @@
             <div id="zone-options" role="listbox" aria-label="Часовые пояса" hidden></div>
           </div></div>
         </details>
+        <section id="registration-playtime" class="profile-group profile-fields" hidden>
+          <strong>Сколько ты играл?</strong>
+          <div id="playtime-entries" class="profile-fields"></div>
+        </section>
         <label id="consent-line" hidden><span><input id="consent" type="checkbox"> Мне есть 18 лет. Соглашаюсь на публикацию анкеты, обработку данных для подбора и показ моего @username при взаимном лайке. Подробнее в /privacy.</span></label>
         <p id="demo-storage" class="hint">Эта анкета хранится только в этом браузере.</p>
-        <div class="profile-save"><button id="save-profile" class="primary" type="submit">Сохранить анкету</button></div>
+        <div class="profile-save">
+          <button id="registration-back" type="button" hidden>Назад</button>
+          <button id="registration-skip" type="button" hidden>Пропустить</button>
+          <button id="save-profile" class="primary" type="submit">Сохранить анкету</button>
+        </div>
       </form>
     </section>
     <p class="status" id="status" role="status"></p>

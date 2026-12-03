@@ -11,11 +11,15 @@ from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 from sqlalchemy import func, select
 
+from app.domain.psn import PsnSnapshot, PsnTitleData
+from app.domain.steam import PublicProfile
+from app.domain.xbox import XboxSnapshot, XboxTitleData
 from app.miniapp import create_web_app
 from app.miniapp import miniapp_server
-from app.persistence.models import Event, Match, Reaction, UserAchievement
+from app.persistence.models import Event, Match, Reaction, UserAchievement, utcnow
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
+from app.services.game_accounts import GameAccounts
 from tests.telegram.harness import Harness, register
 
 
@@ -35,6 +39,54 @@ async def web_bot(service):
     async with TestClient(TestServer(create_web_app(service, harness.bot))) as client:
         yield client, harness
     await harness.bot.session.close()
+
+
+async def test_registration_combines_launchers_and_saves_reported_playtime(service):
+    now = utcnow()
+
+    async def steam(url):
+        return PublicProfile("76561198000000001", url, [
+            {"appid": 570, "name": "Dota 2", "playtime_forever": 7200},
+            {"appid": 1245620, "name": "ELDEN RING", "playtime_forever": 1200},
+        ], "library", dota_rank_tier=61, dota_rank_checked=True)
+
+    async def psn(name):
+        return PsnSnapshot("22", name, now, [
+            PsnTitleData("ELDEN", "Elden Ring", None, now, 720000),
+            PsnTitleData("ASTRO", "Astro Bot", None, now, None),
+        ])
+
+    async def xbox(name):
+        return XboxSnapshot("33", name, now, [XboxTitleData(1, "Halo", ["XboxOne"], now, 9000)])
+
+    harness = Harness(service)
+    accounts = GameAccounts(service, psn=psn, xbox=xbox)
+    async with harness.bot.context(), TestClient(TestServer(
+        create_web_app(service, harness.bot, fetch_steam_profile=steam, accounts=accounts),
+    )) as client:
+        auth = signed(harness.bot.token, 801)
+        path = "/miniapp/api/"
+        for provider, identity in (("steam", "https://steamcommunity.com/id/test"),
+                                   ("psn", "PlayerPS"), ("xbox", "Player#1234")):
+            response = await client.post(path + "registration/" + provider, headers=auth, json={"identity": identity})
+            assert response.status == 200
+        found = (await response.json())["found"]
+        assert [(row["name"], row["minutes"], row["rank"]) for row in found] == [
+            ("ELDEN RING", 12000, None), ("Halo", 9000, None), ("Dota 2", 7200, "Властелин I"),
+            ("Astro Bot", None, None),
+        ]
+        halo_id = found[1]["id"]
+        payload = {"name": "Игрок", "age": 25, "bio": "", "game_ids": [halo_id, 1245620],
+                   "consent": True, "linked": ["steam", "xbox", "psn"],
+                   "reported_playtime": {str(halo_id): {"level": "high"}, "1245620": {"hours": 350}}}
+        assert (await client.post(path + "me", headers=auth, json=payload)).status == 200
+        user = service.profiles.user_by_telegram(801)
+        assert {account.platform for account in user.accounts} == {"steam", "psn", "xbox"}
+        games = {row.app_id: row for row in user.games}
+        assert games[1245620].minutes == 1200 and games[1245620].reported_hours == 350
+        assert games[halo_id].selected and games[halo_id].playtime_level == "high"
+        skipped = {**payload, "game_ids": [], "reported_playtime": {}, "linked": []}
+        assert (await client.post(path + "me", headers=signed(harness.bot.token, 802), json=skipped)).status == 200
 
 
 async def test_demo_and_auth(web_bot, users):

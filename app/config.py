@@ -29,9 +29,22 @@ class Settings(BaseSettings):
                 raise ValueError("MINIAPP_URL должен быть публичным HTTPS-адресом Mini App")
         return value
     steam_api_key: str = ""
+    deadlock_api_key: SecretStr = SecretStr("")
     api_fortnite_key: SecretStr = SecretStr("")
     api_fortnite_daily_limit: int = Field(default=10_000, ge=1)
     fortnite_api_key: SecretStr = SecretStr("")
+    ugi_api_key: SecretStr = SecretStr("")
+    henrikdev_api_key: SecretStr = SecretStr("")
+    riot_api_key: SecretStr = SecretStr("")
+    pubg_api_key: SecretStr = SecretStr("")
+    pubg_api_requests_per_minute: int = Field(default=10, ge=1)
+    faceit_api_key: SecretStr = SecretStr("")
+    wok_api_key: SecretStr = SecretStr("")
+    xbox_client_id: str = ""
+    xbox_client_secret: SecretStr = SecretStr("")
+    xbox_redirect_uri: str = "http://localhost/auth/callback"
+    xbox_token_file: Path = ROOT / "xbox-auth" / "tokens.json"
+    psn_npsso: SecretStr = SecretStr("")
     admin_ids: str = ""
     developer_ids: str = ""
     enable_test_profiles: bool = False

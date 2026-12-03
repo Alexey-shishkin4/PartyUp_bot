@@ -4,10 +4,14 @@ from html import escape
 from aiogram.types import FSInputFile
 from pydantic import ValidationError
 
-from app.domain.dota import DOTA_APP_ID, dota_game_name
+from app.domain.dota import DOTA_APP_ID, dota_game_name, dota_rank_name
 from app.domain.errors import DomainError
+from app.domain.game_links_draft import GameLinksDraft
 from app.domain.matching import CARD_GAME_LIMIT, steam_card_game_ids
-from app.domain.profiles import PHOTO_UNCHANGED, PURPOSES, ProfileInput
+from app.domain.profiles import PURPOSES, ProfileInput
+from app.domain.psn import psn_highlights
+from app.domain.registration_games import PLAYTIME_LEVELS
+from app.domain.xbox import xbox_highlights
 from app.persistence.models import Game
 
 from .cards import DEFAULT_AVATAR, profile_text
@@ -53,7 +57,6 @@ STEPS = [
 ]
 FIELD_STEPS = {field: (prompt, choices) for field, prompt, choices in STEPS}
 REGISTRATION_FIELDS = ("name", "age", "timezone", "bio")
-PREVIOUS_REGISTRATION_FIELDS = ("name", "age", "purpose", "timezone", "hours")
 EDIT_FIELDS = (
     (("Имя", "name"), ("Возраст", "age")),
     (("Цель знакомства", "purpose"), ("Описание", "bio")),
@@ -63,44 +66,23 @@ EDIT_FIELDS = (
 )
 
 
-def registration_fields(data):
-    if data.get("new_registration"):
-        return REGISTRATION_FIELDS
-    if data.get("short_registration"):
-        return PREVIOUS_REGISTRATION_FIELDS
-    return tuple(item[0] for item in STEPS)
-
-
 class ProfileForm:
-    def __init__(self, profiles, cards):
+    def __init__(self, profiles, cards, draft_providers):
         self.profiles = profiles
         self.cards = cards
+        self.draft_providers = draft_providers
 
     async def prompt(self, message, state):
         data = await state.get_data()
         index = data["step_index"]
-        fields = registration_fields(data)
-        if index >= len(fields) and data.get("new_registration"):
+        if index >= len(REGISTRATION_FIELDS):
             await self.prompt_registration_avatar(message, state)
-            return
-        if index >= len(fields) and data.get("short_registration"):
-            await self.show_game_source(message, state)
-            return
-        if index >= len(fields):
-            await state.update_data(photo_flow="registration")
-            await state.set_state(Form.photo)
-            await message.answer(
-                f"<b>{len(STEPS) + 1}/{len(STEPS) + 2}</b> · Добавь фото анкеты.\n"
-                "Отправь одну фотографию обычным фото через скрепку Telegram. "
-                "Она будет видна людям в подборке. Можно продолжить без нового фото.",
-                reply_markup=buttons([[("Продолжить без нового фото", "photo:keep")]]),
-            )
             return
         await self.show_field(
             message,
             state,
-            fields[index],
-            prefix=f"<b>{index + 1}/{len(fields) + 1}</b> · ",
+            REGISTRATION_FIELDS[index],
+            prefix=f"<b>{index + 1}/{len(REGISTRATION_FIELDS) + 1}</b> · ",
             back="form:back" if index > 0 else None,
         )
 
@@ -120,8 +102,12 @@ class ProfileForm:
     async def consume_step(self, message, state, sender, value, expected_field=None):
         data = await state.get_data()
         index = data.get("step_index", 0)
-        fields = registration_fields(data)
-        field = data.get("edit_field") or fields[index]
+        field = data.get("edit_field")
+        if field is None:
+            if not data.get("new_registration") or index >= len(REGISTRATION_FIELDS):
+                await message.answer("Открой регистрацию через /start.")
+                return
+            field = REGISTRATION_FIELDS[index]
         if expected_field is not None and expected_field != field:
             await message.answer("Эта кнопка относится к предыдущему шагу.")
             return
@@ -191,83 +177,151 @@ class ProfileForm:
         await state.update_data(form=form, step_index=index + 1)
         await self.prompt(message, state)
 
-    def registration_catalog(self, data):
+    def found_games(self, data):
+        return self.profiles.registration_games(data.get("draft_steam"), GameLinksDraft.from_state(data))
+
+    def registration_catalog(self, data, found=None):
         catalog = {game.app_id: game for game in self.profiles.catalog()}
         for row in (data.get("draft_steam") or {}).get("games", []):
             app_id = row["appid"]
             if app_id not in catalog:
                 catalog[app_id] = Game(app_id=app_id, name=row.get("name", f"Steam {app_id}"), aliases=[])
+        for game in self.found_games(data) if found is None else found:
+            if game["id"] not in catalog:
+                catalog[game["id"]] = Game(app_id=game["id"], name=game["name"], aliases=[])
         return catalog
 
     async def show_game_source(self, message, state):
+        data = await state.get_data()
+        links = GameLinksDraft.from_state(data)
         await state.set_state(Form.game_source)
+        rows = [
+            [("✓ Steam" if data.get("draft_steam") else "🎮 Подключить Steam", "registration:steam")],
+        ]
+        rows.extend(self.draft_link_rows(links))
+        rows.extend([[("Перейти к играм", "registration:manual")], [("← Назад", "form:back")]])
         await message.answer(
-            "Подключи Steam, чтобы бот сам выбрал игры для анкеты и учёл всю доступную библиотеку в подборе.",
-            reply_markup=buttons(
-                [
-                    [("🎮 Подключить Steam", "registration:steam")],
-                    [("Выбрать игры из списка", "registration:manual")],
-                    [("← Назад", "form:back")],
-                ]
-            ),
+            "Подключи игровые аккаунты, чтобы найти твои игры, часы и ранги. Можно сразу перейти к выбору игр.",
+            reply_markup=buttons(rows),
         )
 
-    async def show_games(self, message, state, query=""):
+    def draft_link_rows(self, links):
+        names = {
+            "riot": "Riot", "fortnite": "Fortnite", "pubg": "PUBG", "faceit": "FACEIT",
+            "deadlock": "Deadlock", "xbox": "Xbox", "psn": "PlayStation Network",
+        }
+        options = [
+            (f"✓ {names[name]}" if getattr(links, name) else f"Подключить {names[name]}", f"draftgame:{name}")
+            for name in self.draft_providers
+        ]
+        return [options[index:index + 2] for index in range(0, len(options), 2)]
+
+    async def open_registration_games(self, message, state):
         data = await state.get_data()
         selected = data.get("selected", [])
-        catalog = self.registration_catalog(data)
+        found = self.found_games(data)
+        catalog = self.registration_catalog(data, found)
+        suggested = [game["id"] for game in found[:5]]
+        auto = set(data.get("auto_selected_games", []))
+        ignored = set(data.get("ignored_suggestions", []))
+        manual = [game_id for game_id in selected if game_id in catalog and game_id not in auto]
+        added = [game_id for game_id in suggested if game_id not in ignored and game_id not in manual]
+        added = added[:10 - len(manual)]
+        await state.update_data(
+            selected=[*added, *manual], auto_selected_games=added, game_query="",
+        )
+        await state.set_state(Form.games)
+        await self.show_games(message, state, "")
+
+    async def show_games(self, message, state, query=None):
+        data = await state.get_data()
+        if query is not None:
+            await state.update_data(game_query=query)
+        else:
+            query = data.get("game_query", "")
+        selected = data.get("selected", [])
+        registration = data.get("games_flow") != "edit"
+        found = self.found_games(data) if registration else []
+        catalog = self.registration_catalog(data, found)
         query = query.casefold()
         games = sorted(catalog.values(), key=lambda game: (game.app_id not in selected, game.name.casefold()))
         games = [
             game for game in games if any(query in text.casefold() for text in [game.name, *game.aliases])
         ][:12]
-        registration = data.get("games_flow") != "edit"
         rows = [
             [(f"{'✓ ' if game.app_id in selected else ''}{game.name[:60]}", f"game:{game.app_id}")]
             for game in games
         ]
-        rows.append([("Посмотреть анкету" if registration else "Сохранить игры", "game:save")])
-        if data.get("short_registration"):
-            rows.append([("← Назад", "review:open" if data.get("reviewed") else "registration:source")])
-        elif not registration:
+        rows.append([("Далее" if registration else "Сохранить игры", "game:save")])
+        if registration:
+            rows.append([("Пропустить выбор игр", "registration:skip")])
+            rows.append([("← К аккаунтам", "registration:source")])
+            if data.get("reviewed"):
+                rows.append([("← К предпросмотру", "review:open")])
+        else:
             rows.append([("← К настройкам", "edit:menu")])
         names = [catalog[app_id].name[:55] for app_id in selected if app_id in catalog]
+        summary = ""
+        if registration and not query:
+            if found:
+                summary = "<b>Посмотри, какие игры мы нашли</b>\n"
+                for game in found[:5]:
+                    time = f" · {game['minutes'] / 60:.1f} ч" if game["minutes"] is not None else " · часы неизвестны"
+                    rank = f" · {escape(game['rank'])}" if game["rank"] else ""
+                    summary += f"• {escape(game['name'])}{time}{rank}\n"
+                summary += "\n"
+            else:
+                summary = "Пока нет найденных игр.\n\n"
         await message.answer(
-            f"Выбрано {len(selected)}/10: {escape(', '.join(names)) or 'пока ничего'}\n"
-            "Выбери актуальные игры кнопками или отправь название для поиска.",
+            summary + f"Выбрано {len(selected)}/10: {escape(', '.join(names)) or 'пока ничего'}\n"
+            "Отметь свои игры кнопками или отправь название для поиска."
+            + ("\nПо этому запросу игр нет." if query and not games else ""),
+            reply_markup=buttons(rows),
+        )
+
+    async def show_playtime(self, message, state):
+        data = await state.get_data()
+        selected = data.get("selected", [])
+        index = data.get("playtime_index", 0)
+        if index >= len(selected):
+            await self.review_profile(message, state)
+            return
+        game_id = selected[index]
+        name = self.registration_catalog(data)[game_id].name
+        imported = next((game["minutes"] for game in self.found_games(data) if game["id"] == game_id), None)
+        hint = f"\nПо данным аккаунтов: {imported / 60:.1f} ч." if imported is not None else ""
+        rows = [[(label, f"playtime:{game_id}:{level}") for level, label in PLAYTIME_LEVELS.items()]]
+        rows.extend([
+            [("Пропустить игру", f"playtime:{game_id}:next")],
+            [("Пропустить весь шаг", f"playtime:{game_id}:skip"), ("← К играм", f"playtime:{game_id}:back")],
+        ])
+        await state.set_state(Form.playtime)
+        await message.answer(
+            f"<b>{escape(name)} · {index + 1}/{len(selected)}</b>{hint}\n"
+            "Сколько ты играл? Выбери оценку или отправь точное число часов.",
             reply_markup=buttons(rows),
         )
 
     async def prompt_registration_steam(self, message):
         await message.answer(
             "Пришли ссылку на свой профиль steamcommunity.com. Получим доступные игры и часы для подбора, "
-            "а для Dota 2 проверим публичную статистику в OpenDota.",
-            reply_markup=buttons([[("← К выбору способа", "registration:source")]]),
+            "а для игр с наигрышем проверим доступные ранги.",
+            reply_markup=buttons([[("← Назад", "registration:source"), ("Пропустить", "registration:skip")]]),
         )
 
-    async def finish_photo(self, message, state, file_id=PHOTO_UNCHANGED, *, use_default_avatar=False):
+    async def finish_photo(self, message, state, file_id, *, use_default_avatar=False):
         data = await state.get_data()
         if data.get("photo_flow") in {"registration", "review"}:
-            if file_id is not PHOTO_UNCHANGED:
-                await state.update_data(draft_photo_file_id=file_id, draft_default_avatar=use_default_avatar)
+            await state.update_data(draft_photo_file_id=file_id, draft_default_avatar=use_default_avatar)
             if data.get("photo_flow") == "review":
                 await self.review_profile(message, state)
-                return
-            if data.get("new_registration"):
+            else:
                 await self.show_game_source(message, state)
-                return
-            await state.set_state(Form.games)
-            await message.answer(
-                "Выбери от 1 до 10 актуальных игр. Напиши название для поиска или выбирай кнопками. Steam можно подключить после сохранения."
-            )
-            await self.show_games(message, state)
         else:
             await state.clear()
             text = (
                 "Стандартный аватар установлен."
                 if use_default_avatar
-                else "Вернулись в меню."
-                if file_id is PHOTO_UNCHANGED
                 else "Фото удалено из анкеты."
                 if file_id is None
                 else "Фото сохранено."
@@ -293,20 +347,24 @@ class ProfileForm:
         dota = played.get(DOTA_APP_ID, (DOTA_APP_ID, 0, 0))
         if steam.get("dota_match_minutes") and dota[1] == 0:
             played[DOTA_APP_ID] = (DOTA_APP_ID, steam["dota_match_minutes"], dota[2])
-        return steam_card_game_ids(played.values())
+        games = steam_card_game_ids(played.values())
+        if DOTA_APP_ID not in games and dota_rank_name(steam.get("dota_rank_tier")):
+            games.append(DOTA_APP_ID)
+        return games
 
-    def draft_profile(self, data):
+    def draft_profile(self, data, links):
         highlights = self.draft_steam_highlights(data)
         draft = ProfileInput.model_validate(
             {**data["form"], "game_ids": data.get("selected", [])},
-            context={"allow_empty_games": bool(highlights)},
+            context={"allow_empty_games": bool(highlights) or links.has_links or data.get("skip_games", False)},
         )
         return draft, highlights
 
     async def review_profile(self, message, state):
         data = await state.get_data()
+        links = GameLinksDraft.from_state(data)
         try:
-            draft, highlights = self.draft_profile(data)
+            draft, highlights = self.draft_profile(data, links)
         except (KeyError, ValidationError):
             await message.answer("Выбери хотя бы одну игру, чтобы посмотреть анкету.")
             await state.set_state(Form.games)
@@ -315,11 +373,19 @@ class ProfileForm:
         catalog = self.registration_catalog(data)
         game_ids = highlights or sorted(draft.game_ids)[:CARD_GAME_LIMIT]
         rank = (data.get("draft_steam") or {}).get("dota_rank_tier")
-        games = [
-            dota_game_name(app_id, catalog[app_id].name, rank) for app_id in game_ids if app_id in catalog
-        ]
-        profile = {**draft.model_dump(), "games": games, "purpose_label": PURPOSES[draft.purpose]}
-        profile["additional_games"] = [catalog[i].name for i in sorted(draft.game_ids) if i in catalog and i not in game_ids]
+        games = {
+            app_id: dota_game_name(app_id, catalog[app_id].name, rank) for app_id in game_ids if app_id in catalog
+        }
+        for app_id, game_rank in links.game_ranks().items():
+            name = catalog[app_id].name
+            games[app_id] = f"{name} ({game_rank})" if game_rank else name
+        xbox_games = xbox_highlights(links.xbox.titles) if links.xbox is not None else []
+        psn_games = psn_highlights(links.psn.titles) if links.psn is not None else []
+        profile = {
+            **draft.model_dump(), "purpose_label": PURPOSES[draft.purpose],
+            "games": list(dict.fromkeys([*games.values(), *xbox_games, *psn_games])),
+            "additional_games": [catalog[i].name for i in draft.game_ids if i in catalog and i not in games],
+        }
         wanted = {value: label for label, value in FIELD_STEPS["looking_for"][1]}[draft.looking_for]
         language = {value: label for label, value in FIELD_STEPS["language"][1]}[draft.language]
         filters = f"Кого показывать: {wanted.lower()} · {draft.age_min}–{draft.age_max} лет · {language}"
@@ -329,8 +395,9 @@ class ProfileForm:
             [("Опубликовать анкету", "review:publish")],
             [("Изменить", "review:fields"), ("Фото", "review:photo"), ("Описание", "review:bio")],
         ]
-        if data.get("draft_steam"):
-            rows.append([("Изменить ссылку Steam", "registration:steam")])
+        rows.extend(self.draft_link_rows(links))
+        steam_label = "Изменить ссылку Steam" if data.get("draft_steam") else "Подключить Steam"
+        rows.append([(steam_label, "registration:steam")])
         photo = (
             FSInputFile(DEFAULT_AVATAR)
             if data.get("draft_default_avatar")
@@ -372,6 +439,6 @@ class ProfileForm:
             profile,
             profile_text(profile) + "\n\n/pause — пауза · /delete — удалить",
             reply_markup=buttons(
-                [[("Изменить анкету", "edit:menu")], [("Фото", "edit:photo"), ("Игры", "edit:games")]]
+                [[("Изменить анкету", "edit:menu")], [("Фото", "edit:photo"), ("Добавить игры", "accounts:open")]]
             ),
         )

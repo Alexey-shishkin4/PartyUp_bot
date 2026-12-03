@@ -1,14 +1,28 @@
+from dataclasses import asdict
 from hashlib import sha256
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import object_session
 
-from app.domain.dota import dota_game_name
+from app.domain.dota import DOTA_APP_ID
 from app.domain.errors import DomainError
+from app.domain.game_links_draft import GameLinksDraft
 from app.domain.matching import CARD_GAME_LIMIT, steam_card_game_ids
 from app.domain.profiles import PHOTO_UNCHANGED, PURPOSES, ProfileInput
+from app.domain.registration_games import CONSOLE_GAME_ID_BASE, ReportedPlaytime, registration_games
+from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID
 from app.persistence.models import FSMRecord, Game, User, UserGame, utcnow
 
-from .fixture_catalog import fixture_definitions, fixture_photo
+from .deadlock import DeadlockProfiles
+from .faceit import FaceitProfiles
+from .fixture_catalog import fixture_photo
+from .fortnite import FortniteProfiles
+from .game_labels import read_game_labels
+from .psn import PsnProfiles
+from .pubg import PubgProfiles
+from .riot import RiotProfiles
+from .xbox import XboxProfiles
 
 
 class ProfileService:
@@ -39,8 +53,11 @@ class ProfileService:
         share_username=None,
         changes=None,
         steam_profile=None,
+        game_links_draft=None,
+        reported_playtime=None,
         use_default_avatar=False,
         schedule_set=None,
+        allow_empty_games=False,
         test_library=(),
         create_only=False,
     ):
@@ -57,11 +74,15 @@ class ProfileService:
             if changes is not None:
                 if not user:
                     raise DomainError("Анкета недоступна")
-                allow_empty = "game_ids" not in changes or any(
-                    entry.effective_minutes or entry.recent_minutes for entry in user.games
+                allow_empty = (
+                    "game_ids" not in changes or user.game_account("xbox") is not None
+                    or user.game_account("psn") is not None
+                    or not any(entry.selected for entry in user.games)
+                    or any(entry.effective_minutes or entry.recent_minutes for entry in user.games)
                 )
                 profile = ProfileInput.model_validate(
-                    {**self.public_profile(user), **changes}, context={"allow_empty_games": allow_empty}
+                    {**self.public_profile(user, linked_games={}), **changes},
+                    context={"allow_empty_games": allow_empty},
                 )
             if profile is None:
                 raise DomainError("Нет данных анкеты")
@@ -76,14 +97,48 @@ class ProfileService:
                     setattr(user, key, value)
             if steam_profile is not None:
                 self.steam.store(session, user, steam_profile)
+            if creating and game_links_draft is not None:
+                if game_links_draft.xbox is not None:
+                    XboxProfiles.store(session, user, game_links_draft.xbox)
+                if game_links_draft.psn is not None:
+                    PsnProfiles.store(session, user, game_links_draft.psn)
+                if game_links_draft.riot is not None:
+                    riot = game_links_draft.riot
+                    RiotProfiles.store(session, user, riot.identity, riot.snapshots, checked_at=riot.checked_at)
+                if game_links_draft.fortnite is not None:
+                    FortniteProfiles.store(session, user, game_links_draft.fortnite)
+                if game_links_draft.pubg is not None:
+                    pubg = game_links_draft.pubg
+                    PubgProfiles.store(session, user, pubg.data, checked_at=pubg.checked_at)
+                if game_links_draft.faceit is not None:
+                    faceit = game_links_draft.faceit
+                    FaceitProfiles.store(session, user, faceit.data, checked_at=faceit.checked_at)
+                if game_links_draft.deadlock is not None:
+                    steam = user.game_account("steam")
+                    if steam is None:
+                        raise DomainError("Подключи Steam, чтобы сохранить Deadlock.")
+                    deadlock = game_links_draft.deadlock
+                    DeadlockProfiles.store(session, steam, deadlock.data, checked_at=deadlock.checked_at)
             if creating and test_profile and test_library:
                 self.steam.store_games(session, user, test_library, complete=True)
             if (
                 creating
+                and not allow_empty_games
                 and not profile.game_ids
+                and not (game_links_draft and game_links_draft.has_links)
                 and not any(entry.effective_minutes or entry.recent_minutes for entry in user.games)
             ):
                 raise DomainError("Выбери хотя бы одну игру или загрузи наигранные часы из Steam")
+            if creating and game_links_draft and (game_links_draft.xbox or game_links_draft.psn):
+                catalog = list(session.scalars(select(Game)))
+                found = registration_games(catalog, asdict(steam_profile) if steam_profile else {}, game_links_draft)
+                console_games = [
+                    {"app_id": row["id"], "slug": f"console-{abs(row['id'])}", "name": row["name"],
+                     "genres": [], "aliases": []}
+                    for row in found if row["id"] <= -CONSOLE_GAME_ID_BASE and row["id"] in profile.game_ids
+                ]
+                if console_games:
+                    session.execute(insert(Game).values(console_games).on_conflict_do_nothing())
             games = list(session.scalars(select(Game.app_id).where(Game.app_id.in_(profile.game_ids))))
             if len(games) != len(profile.game_ids):
                 raise DomainError("Одна из выбранных игр отсутствует в каталоге")
@@ -100,11 +155,20 @@ class ProfileService:
             user.last_active = utcnow()
             for entry in user.games:
                 entry.selected = entry.app_id in profile.game_ids
-            existing = {entry.app_id for entry in user.games}
+            existing = {entry.app_id: entry for entry in user.games}
             for app_id in profile.game_ids:
-                if app_id not in existing:
-                    user.games.append(UserGame(app_id=app_id, selected=True))
+                entry = existing.get(app_id)
+                if entry is None:
+                    entry = UserGame(app_id=app_id, selected=True)
+                    user.games.append(entry)
+                if reported_playtime is not None:
+                    playtime = ReportedPlaytime.model_validate(reported_playtime.get(str(app_id), {}))
+                    entry.reported_hours = playtime.hours
+                    entry.playtime_level = playtime.level
             return user.id
+
+    def registration_games(self, steam, links=None):
+        return registration_games(self.catalog(), steam or {}, links or GameLinksDraft())
 
     def update_telegram_account(self, telegram_id, username, *, share_username=None):
         with self.db.session.begin() as session:
@@ -154,11 +218,14 @@ class ProfileService:
             if user and user.is_test and not user.test_photo_override:
                 user.photo_file_id = file_id
 
-    @staticmethod
-    def public_profile(user: User):
-        test_info = None
-        if user.is_test:
-            test_info = fixture_definitions().get(user.telegram_id)
+    def public_profile(self, user: User, *, linked_games=None):
+        if linked_games is None:
+            session = object_session(user)
+            if session is not None:
+                linked_games = read_game_labels(session, [user.id])[user.id]
+            else:
+                with self.db.session() as session:
+                    linked_games = read_game_labels(session, [user.id])[user.id]
         selected = sorted((entry for entry in user.games if entry.selected), key=lambda entry: entry.app_id)
         imported = [entry for entry in user.games if entry.imported]
         automatic = [entry for entry in user.games if entry.imported or entry.dota_match_minutes]
@@ -167,15 +234,26 @@ class ProfileService:
         )
         entries = {entry.app_id: entry for entry in user.games}
         card_games = [entries[app_id] for app_id in highlights] or selected[:CARD_GAME_LIMIT]
-        visible = [dota_game_name(entry.app_id, entry.game.name, user.dota_rank_tier) for entry in card_games]
+        visible = {entry.app_id: entry.game.name for entry in card_games}
+        if user.steam_id:
+            for app_id in (DOTA_APP_ID, CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID):
+                entry = entries.get(app_id)
+                if entry and app_id not in visible and (entry.effective_minutes or entry.recent_minutes):
+                    visible[app_id] = entry.game.name
+        visible_names = set(visible.values()) | {
+            name for app_id, (name, _) in linked_games.items() if isinstance(app_id, int)
+        } | {entry.game.name for entry in selected}
+        for app_id, (name, rank) in linked_games.items():
+            if isinstance(app_id, tuple):
+                if name in visible_names:
+                    continue
+                visible_names.add(name)
+            visible[app_id] = f"{name} ({rank})" if rank else name
         return {
             "id": user.id,
             "name": user.name,
             "age": user.age,
             "is_test": user.is_test,
-            "photo_source_url": test_info.get("pin_url")
-            if test_info and not user.test_photo_override
-            else None,
             "gender": user.gender,
             "looking_for": user.looking_for,
             "age_min": user.age_min,
@@ -189,19 +267,16 @@ class ProfileService:
             "bio": user.bio,
             "language": user.language,
             "active": user.active,
-            "has_photo": bool(
-                user.photo_file_id or user.use_default_avatar or (test_info and not user.test_photo_override)
-            ),
             "use_default_avatar": user.use_default_avatar,
+            "has_photo": bool(user.photo_file_id or user.use_default_avatar or (user.is_test and not user.test_photo_override and fixture_photo(user.telegram_id))),
             "photo_revision": sha256(user.photo_file_id.encode()).hexdigest()[:16] if user.photo_file_id else None,
             "steam_connected": bool(user.steam_id),
             "steam_import_status": user.steam_import_status,
             "steam_game_count": len(imported),
             "dota_match_estimate": any(item.dota_match_minutes and not item.minutes for item in automatic),
-            "selected_games": [entry.game.name for entry in selected],
             "game_ids": [entry.app_id for entry in selected],
-            "games": visible,
-            "additional_games": [e.game.name for e in selected if e not in card_games],
+            "games": list(visible.values()),
+            "additional_games": [entry.game.name for entry in selected if entry.app_id not in visible],
             "games_count": len(visible),
         }
 

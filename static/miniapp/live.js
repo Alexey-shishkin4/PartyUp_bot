@@ -10,6 +10,13 @@ let current;
 let busy = false;
 const trail = [];
 let profileMode = "card";
+let registrationStep = 0;
+const accountLabels = {
+  steam: ["Steam", "Ссылка на профиль Steam"], xbox: ["Xbox", "Gamertag"],
+  psn: ["PlayStation Network", "PSN Online ID"], riot: ["Riot", "Riot ID (Имя#Тег)"],
+  fortnite: ["Fortnite", "Ник Epic Games"], pubg: ["PUBG", "Ник PUBG или платформа и ник"],
+  faceit: ["FACEIT", "Ник или ссылка на профиль FACEIT"],
+};
 let ownProfile;
 const photos = new WeakMap();
 const contacts = new Map();
@@ -50,7 +57,8 @@ async function api(path, method = "GET", data) {
 }
 
 function backButton() {
-  const inner = trail.length > 0 || profileMode === "edit" || Boolean(openDialog());
+  const inner = trail.length > 0 || profileMode === "edit" ||
+    (profileMode === "create" && registrationStep > 0) || Boolean(openDialog());
   if (localDebug) el("go-back").hidden = !inner;
   el("go-back").textContent = inner ? "← Назад" : "← В чат";
   if (tg?.isVersionAtLeast("6.1")) {
@@ -62,6 +70,7 @@ function goBack() {
   if (busy) return;
   if (openDialog()) openDialog().close();
   else if (tab === "profile" && profileMode === "edit") navigate("profile", false);
+  else if (profileMode === "create" && registrationStep > 0) el("registration-back").click();
   else if (trail.length) navigate(trail.pop(), false);
   else tg?.close();
 }
@@ -319,6 +328,79 @@ function updateDraftPhoto() {
   el("file-name").textContent = file?.name || "JPEG или PNG · до 10 МБ";
 }
 
+function selectedGames() {
+  return [...el("choices").querySelectorAll(":checked")];
+}
+
+function registrationPicker(profile, selected) {
+  const found = profile.found || [];
+  const catalog = new Map(profile.catalog.map(game => [game.id, game]));
+  for (const game of found) {
+    if (!catalog.has(game.id)) catalog.set(game.id, game);
+  }
+  renderGamePicker([...catalog.values()], selected);
+  el("registration-found").hidden = !found.length;
+  el("found-games").replaceChildren(...found.slice(0, 5).map(game => {
+    const time = game.minutes == null ? "часы неизвестны" : `${(game.minutes / 60).toLocaleString("ru", {maximumFractionDigits: 1})} ч`;
+    return node("li", [game.name, time, game.rank].filter(Boolean).join(" · "));
+  }));
+  el("linked-accounts").replaceChildren(...(profile.linked || []).map(name => node("span", `✓ ${accountLabels[name][0]}`, "tag")));
+}
+
+function showRegistrationStep(step) {
+  registrationStep = step;
+  for (const id of ["about-group", "zone-group", "purpose-group", "avatar-tools"]) el(id).hidden = step !== 0;
+  el("registration-accounts").hidden = step !== 0 || !ownProfile.providers?.length;
+  el("games-group").hidden = step !== 1;
+  el("registration-playtime").hidden = step !== 2;
+  el("consent-line").hidden = step !== 3;
+  el("consent").required = step === 3;
+  el("registration-back").hidden = step === 0;
+  el("registration-skip").hidden = step !== 1 && step !== 2;
+  el("registration-skip").textContent = step === 1 ? "Пропустить игры" : "Пропустить часы";
+  el("profile-title").textContent = ["Создать анкету", "Твои игры", "Наигрыш", "Публикация анкеты"][step];
+  el("save-profile").textContent = step === 3 ? "Опубликовать анкету" : "Далее";
+  if (step === 1) el("games-group").open = true;
+  if (step === 2) playtimeFields();
+  el("status").textContent = "";
+  window.scrollTo(0, 0);
+  backButton();
+}
+
+function playtimeFields() {
+  const previous = new Map([...el("playtime-entries").children].map(row => [row.dataset.game, row]));
+  el("playtime-entries").replaceChildren(...selectedGames().map(input => {
+    if (previous.has(input.value)) return previous.get(input.value);
+    const group = node("fieldset", "", "profile-fields");
+    group.dataset.game = input.value;
+    group.append(node("legend", input.nextElementSibling.textContent));
+    const choices = node("div", "", "tags");
+    for (const [level, title] of [["low", "Мало"], ["medium", "Средне"], ["high", "Много"]]) {
+      const option = node("label", "", "choice");
+      const radio = document.createElement("input");
+      Object.assign(radio, {type: "radio", value: level, name: "playtime-" + input.value});
+      option.append(radio, node("span", title));
+      choices.append(option);
+    }
+    const label = node("label", "Точное число часов");
+    const hours = document.createElement("input");
+    Object.assign(hours, {type: "number", min: 0, max: 1000000, step: 1, inputMode: "numeric"});
+    label.append(hours);
+    group.append(choices, label);
+    return group;
+  }));
+}
+
+function reportedPlaytime() {
+  const result = {};
+  for (const group of el("playtime-entries").children) {
+    const level = group.querySelector(":checked")?.value;
+    const hours = group.querySelector("input[type=number]").value;
+    if (level || hours !== "") result[group.dataset.game] = {level, hours: hours === "" ? undefined : Number(hours)};
+  }
+  return result;
+}
+
 function editor(profile) {
   profileMode = profile.registered ? "edit" : "create";
   el("own-card").hidden = true;
@@ -332,11 +414,26 @@ function editor(profile) {
   el("avatar-file").value = "";
   updateDraftPhoto();
   el("age").value = profile.age || "";
+  el("age").required = !profile.registered;
+  el("nickname").minLength = 2;
   el("zone").value = profile.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Moscow";
   el("purpose").querySelector(`input[value="${profile.purpose || "both"}"]`).checked = true;
   el("nickname").value = profile.name;
   el("about").value = profile.bio || "";
-  renderGamePicker(profile.catalog, profile.game_ids || []);
+  if (profile.registered) {
+    for (const id of ["about-group", "zone-group", "purpose-group", "avatar-tools", "games-group"]) el(id).hidden = false;
+    for (const id of ["registration-accounts", "registration-found", "registration-playtime",
+      "registration-back", "registration-skip"]) el(id).hidden = true;
+    renderGamePicker(profile.catalog, profile.game_ids || []);
+  } else {
+    const provider = el("registration-provider");
+    provider.replaceChildren(...(profile.providers || []).map(name => new Option(accountLabels[name][0], name)));
+    provider.onchange();
+    el("registration-import-status").textContent = "";
+    el("playtime-entries").replaceChildren();
+    registrationPicker(profile, (profile.found || []).slice(0, 5).map(game => game.id));
+    showRegistrationStep(0);
+  }
   el("editor").querySelectorAll("details").forEach(group => {
     group.open = !profile.registered && ["about-group", "games-group", "zone-group"].includes(group.id);
   });
@@ -468,6 +565,48 @@ el("undo-button").textContent = "Вернуть пропуск";
 el("undo-button").disabled = false;
 el("undo-button").hidden = true;
 el("editor").addEventListener("input", event => { if (event.target.id !== "game-search") updateEditorSummaries(); });
+el("registration-provider").onchange = () => {
+  const provider = el("registration-provider").value;
+  el("registration-identity-label").firstElementChild.textContent = accountLabels[provider]?.[1] || "Профиль";
+  el("registration-identity").value = "";
+};
+el("registration-identity").onkeydown = event => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  el("import-registration-account").click();
+};
+el("import-registration-account").onclick = () => action(async () => {
+  const provider = el("registration-provider").value;
+  const identity = el("registration-identity").value.trim();
+  const status = el("registration-import-status");
+  status.textContent = "Проверяем профиль…";
+  try {
+    const result = await api("registration/" + provider, "POST", {identity});
+    const previousTop = new Set((ownProfile.found || []).slice(0, 5).map(game => game.id));
+    const checked = new Set(selectedGames().map(input => Number(input.value)));
+    const manual = [...checked].filter(id => !previousTop.has(id));
+    const available = new Set([...ownProfile.catalog, ...result.found].map(game => game.id));
+    const top = result.found.slice(0, 5).filter(game => !previousTop.has(game.id) || checked.has(game.id));
+    Object.assign(ownProfile, result);
+    registrationPicker(ownProfile, [...new Set([...manual.filter(id => available.has(id)), ...top.map(game => game.id)])].slice(0, 10));
+    updateEditorSummaries();
+    el("registration-identity").value = "";
+    status.textContent = result.missing.length ? "Часть статистики недоступна." : "Аккаунт добавлен.";
+  } catch (error) {
+    status.textContent = error.message;
+  }
+});
+el("registration-back").onclick = () => showRegistrationStep(
+  registrationStep === 3 && !selectedGames().length ? 1 : registrationStep - 1
+);
+el("registration-skip").onclick = () => {
+  if (registrationStep === 1) {
+    for (const input of selectedGames()) input.checked = false;
+    updateEditorSummaries();
+  }
+  el("playtime-entries").replaceChildren();
+  showRegistrationStep(3);
+};
 el("editor").addEventListener("invalid", event => {
   const group = event.target.closest("details");
   if (group) group.open = true;
@@ -496,13 +635,22 @@ el("undo-button").onclick = () => action(async () => {
 });
 el("editor").onsubmit = event => {
   event.preventDefault();
+  if (busy) return;
+  if (profileMode === "create" && registrationStep < 3) {
+    if (registrationStep === 1 && selectedGames().length > 10) {
+      el("status").textContent = "Выбери до 10 игр.";
+      return;
+    }
+    showRegistrationStep(registrationStep === 1 && !selectedGames().length ? 3 : registrationStep + 1);
+    return;
+  }
   action(async () => {
     const creating = profileMode === "create";
-    const ids = [...el("choices").querySelectorAll(":checked")].map(input => Number(input.value));
-    if (ids.length > 10 || (creating && !ids.length)) {
+    const ids = selectedGames().map(input => Number(input.value));
+    if (ids.length > 10) {
       el("games-group").open = true;
       el("game-search").focus();
-      throw new Error("Выбери от 1 до 10 игр.");
+      throw new Error("Выбери до 10 игр.");
     }
     const file = el("avatar-file").files[0];
     if (file && (file.size > 10 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(file.type))) {
@@ -511,7 +659,8 @@ el("editor").onsubmit = event => {
     await api("me", creating ? "POST" : "PUT", {
       name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
       timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value, game_ids: ids,
-      ...(creating ? {consent: el("consent").checked} : {})
+      ...(creating ? {consent: el("consent").checked, linked: ownProfile.linked || [],
+        reported_playtime: reportedPlaytime()} : {})
     });
     let message = creating ? "Анкета опубликована." : "Анкета сохранена.";
     if (file) {
