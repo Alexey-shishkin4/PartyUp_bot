@@ -7,6 +7,7 @@ from .discovery import DiscoveryService
 from .faceit import FaceitProfiles
 from .fortnite import FortniteProfiles
 from .moderation import ModerationService
+from .party_search import PartyFinder
 from .profiles import ProfileService
 from .psn import PsnProfiles
 from .pubg import PubgProfiles
@@ -33,3 +34,4 @@ class Services:
             db, self.lock, self.profiles, include_test_profiles=include_test_profiles
         )
         self.moderation = ModerationService(db, self.lock)
+        self.party = PartyFinder(db, self.lock)

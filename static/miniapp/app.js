@@ -131,6 +131,10 @@ function navigate(tab) {
     else button.removeAttribute("aria-current");
   }
   if (tab === "profile") renderEditor();
+  if (tab === "party") {
+    byId("party-unregistered").textContent = "Открой AltTab в Telegram, чтобы найти тиммейтов.";
+    byId("party-unregistered").hidden = false;
+  }
   byId("status").textContent = "";
   syncBackButton();
   window.scrollTo(0, 0);

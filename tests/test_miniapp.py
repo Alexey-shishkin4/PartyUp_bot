@@ -20,6 +20,7 @@ from app.persistence.models import Event, Match, Reaction, UserAchievement, utcn
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
 from app.services.game_accounts import GameAccounts
+from app.telegram.party_notices import send_party_notices
 from tests.telegram.harness import Harness, register
 
 
@@ -39,6 +40,56 @@ async def web_bot(service):
     async with TestClient(TestServer(create_web_app(service, harness.bot))) as client:
         yield client, harness
     await harness.bot.session.close()
+
+
+async def test_party_search_shared_with_bot_and_contacts_survive_closure(web_bot, service, users):
+    client, h = web_bot
+    first, second, outsider = users(601), users(602), users(603)
+    path = "/miniapp/api/party"
+    await h.update(first.telegram_id, "/plusone")
+    await h.update(first.telegram_id, callback="party:new")
+    await h.update(first.telegram_id, callback="party:game:730")
+    await h.update(first.telegram_id, callback="party:size:1")
+    await h.update(first.telegram_id, callback="party:size:3")
+    await h.update(first.telegram_id, callback="party:description")
+    await h.update(first.telegram_id, "Без рейтинга")
+    await h.update(first.telegram_id, callback="party:start", username="party601")
+    assert "Ищем вам тиммейтов" in h.sent()[-1].text
+
+    a, b, c = (signed(h.bot.token, user.telegram_id) for user in (first, second, outsider))
+    payload = {"game_id": 730, "sizes": [2], "description": "Вечерняя игра"}
+    assert (await client.post(path, headers=b, json=payload)).status == 409
+    payload["consent"] = True
+    assert (await client.post(path, headers=b, json=payload)).status == 201
+    assert (await client.post(path, headers=b, json=payload)).status == 409
+    state = await (await client.get(path, headers=b)).json()
+    search = state["searches"][0]
+    match = search["matches"][0]
+    assert match["contact"] is None and match["sizes"] == [1, 3] and match["description"] == "Без рейтинга"
+    assert [notice["kind"] for notice in state["notices"]] == ["match"]
+    assert await (await client.get(f"{path}/notices", headers=b)).json() == {"unread": 1, "notices": state["notices"]}
+    pair = match["id"]
+    image = f"/miniapp/api/photo/{first.id}?party={pair}&size=thumb"
+    assert (await client.get(image, headers=c)).status == 404
+    assert (await client.get(image, headers=b)).status == 200
+    assert (await client.post(f"{path}/choose/{pair}", headers=c)).status == 409
+    await send_party_notices(h.bot, service.party)
+    assert sorted(message.chat_id for message in h.sent() if "Найден тиммейт" in message.text) == [601, 602]
+    assert (await client.post(f"{path}/seen", headers=b, json={"ids": [state["notices"][0]["id"]]})).status == 200
+    assert await (await client.get(f"{path}/notices", headers=b)).json() == {"unread": 0, "notices": []}
+    for _ in range(2):
+        reply = await client.post(f"{path}/choose/{pair}", headers=b)
+        assert (await reply.json())["contact"]["url"] == "https://t.me/party601"
+    assert (await client.post(f"{path}/stop/{search['id']}", headers=b)).status == 200
+    after = await (await client.get(path, headers=a)).json()
+    assert after["searches"][0]["active"] and not after["searches"][0]["matches"]
+    assert after["contacts"][0]["contact"]["url"] == "https://t.me/player602"
+    assert [notice["kind"] for notice in after["notices"]] == ["contact"]
+    assert not (await (await client.get(path, headers=b)).json())["searches"]
+    assert (await client.get(image, headers=b)).status == 404
+    await send_party_notices(h.bot, service.party)
+    await send_party_notices(h.bot, service.party)
+    assert sorted(message.chat_id for message in h.sent() if "Открыт Telegram-контакт" in message.text) == [601, 602]
 
 
 async def test_registration_combines_launchers_and_saves_reported_playtime(service):

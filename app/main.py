@@ -95,7 +95,7 @@ async def run(settings: Settings, *, serve_miniapp=True):
                     accounts=dispatcher["registration_accounts"],
                 ) if serve_miniapp else nullcontext()
                 async with server:
-                    await run_polling(bot, dispatcher, settings, services.discovery)
+                    await run_polling(bot, dispatcher, settings, services.discovery, party=services.party)
             except TelegramUnauthorizedError:
                 raise SystemExit("Telegram отклонил BOT_TOKEN. Проверьте токен в @BotFather.") from None
             except (TelegramAPIError, ClientDecodeError) as error:

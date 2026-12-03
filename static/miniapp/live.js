@@ -69,6 +69,7 @@ function backButton() {
 function goBack() {
   if (busy) return;
   if (openDialog()) openDialog().close();
+  else if (tab === "party" && partySearch.closePicker(true)) return;
   else if (tab === "profile" && profileMode === "edit") navigate("profile", false);
   else if (profileMode === "create" && registrationStep > 0) el("registration-back").click();
   else if (trail.length) navigate(trail.pop(), false);
@@ -473,9 +474,16 @@ function navigate(next, remember = true) {
   }
   el("status").textContent = "";
   if (tab === "profile") showProfileCard();
+  if (tab === "party") partySearch.refresh(true);
+  else partySearch.closePicker();
   backButton();
   window.scrollTo(0, 0);
 }
+
+const partySearch = bindPartySearch(api, () => tab === "party", () => {
+  openDialog()?.close();
+  navigate("party");
+});
 
 async function action(task) {
   if (busy) return;
@@ -543,6 +551,7 @@ async function start() {
     tabs.forEach(button => { button.disabled = false; });
     if (!localDebug) el("go-back").hidden = false;
     navigate(ownProfile.registered ? "feed" : "profile", false);
+    partySearch.start();
   } catch (e) {
     el("startup-animation").hidden = true;
     el("startup-spinner").hidden = true;

@@ -4,6 +4,8 @@ import logging
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 
+from .party_notices import party_notifications
+
 log = logging.getLogger(__name__)
 
 
@@ -32,10 +34,11 @@ async def profile_alerts(bot, discovery):
         await deliver_profile_alerts(bot, discovery)
 
 
-async def run_polling(bot, dispatcher, settings, discovery):
+async def run_polling(bot, dispatcher, settings, discovery, *, party=None):
     commands = [
         BotCommand(command="find", description="Найти своих"),
         BotCommand(command="play", description="Найти компанию для игры сейчас"),
+        BotCommand(command="plusone", description="+1 · Быстрый поиск тиммейтов"),
         BotCommand(command="profile", description="Моя анкета"),
         BotCommand(command="photo", description="Добавить или изменить фото анкеты"),
         BotCommand(command="matches", description="Взаимные симпатии"),
@@ -67,11 +70,14 @@ async def run_polling(bot, dispatcher, settings, discovery):
             )
         except TelegramAPIError:
             log.warning("Could not set private developer command menu")
-    alerts_task = asyncio.create_task(profile_alerts(bot, discovery))
+    tasks = [asyncio.create_task(profile_alerts(bot, discovery))]
+    if party is not None:
+        tasks.append(asyncio.create_task(party_notifications(bot, party)))
     try:
         await dispatcher.start_polling(
             bot, close_bot_session=False, allowed_updates=dispatcher.resolve_used_update_types()
         )
     finally:
-        alerts_task.cancel()
-        await asyncio.gather(alerts_task, return_exceptions=True)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

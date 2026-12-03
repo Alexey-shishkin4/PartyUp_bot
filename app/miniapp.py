@@ -410,6 +410,43 @@ def create_web_app(
         user, _ = viewer(request, allow_new=True)
         return web.json_response(achievements_for(services.db, user.id if user else None))
 
+    async def party_state(request):
+        user, _ = viewer(request, allow_new=True)
+        state = services.party.state(user.id) if user else {"searches": [], "contacts": []}
+        return web.json_response({
+            "registered": user is not None, **state,
+            "games": services.party.games(user.id) if user else [],
+            "notices": services.party.notices(user.id) if user else [],
+        })
+
+    async def party_unread(request):
+        user, _ = viewer(request, allow_new=True)
+        notices = services.party.notices(user.id) if user else []
+        return web.json_response({"unread": len(notices), "notices": notices})
+
+    async def party_start(request):
+        user, account = viewer(request)
+        data = await body(request)
+        search_id = services.party.start(
+            user.id, data.get("game_id"), data.get("sizes"), data.get("description", ""),
+            data.get("consent"), account.username,
+        )
+        return web.json_response({"id": search_id}, status=201)
+
+    async def party_change(request):
+        user, _ = viewer(request)
+        ident = int(request.match_info["id"])
+        if request.match_info["action"] == "choose":
+            return web.json_response({"contact": services.party.choose(user.id, ident)})
+        services.party.finish_or_extend(user.id, ident, extend=request.match_info["action"] == "extend")
+        return web.json_response({"ok": True})
+
+    async def party_seen(request):
+        user, _ = viewer(request)
+        data = await body(request)
+        services.party.seen(user.id, data.get("ids"))
+        return web.json_response({"ok": True})
+
     async def contact(request):
         user, _ = viewer(request)
         match_id = int(request.match_info["id"])
@@ -426,7 +463,10 @@ def create_web_app(
         target_id = int(request.match_info["id"])
         small = request.query.get("size") == "thumb"
         match = request.query.get("match")
+        party = request.query.get("party")
         if match is not None and (len(match) > 10 or not match.isascii() or not match.isdecimal()):
+            raise web.HTTPNotFound()
+        if party is not None and (len(party) > 10 or not party.isascii() or not party.isdecimal()):
             raise web.HTTPNotFound()
         cache = avatar_cache if small else photo_cache
 
@@ -440,6 +480,8 @@ def create_web_app(
         def allowed():
             if target_id == user.id:
                 return True
+            if party is not None:
+                return services.party.can_view_photo(user.id, int(party), target_id)
             if match is not None:
                 try:
                     return discovery.match_peer(user.id, int(match)).id == target_id
@@ -502,6 +544,10 @@ def create_web_app(
         web.post("/miniapp/api/undo", undo), web.get("/miniapp/api/matches", matches),
         web.get("/miniapp/api/likes", likes),
         web.get("/miniapp/api/achievements", achievements),
+        web.get("/miniapp/api/party", party_state), web.post("/miniapp/api/party", party_start),
+        web.get("/miniapp/api/party/notices", party_unread),
+        web.post("/miniapp/api/party/seen", party_seen),
+        web.post(r"/miniapp/api/party/{action:choose|stop|extend}/{id:[0-9]{1,10}}", party_change),
         web.get(r"/miniapp/api/contact/{id:[0-9]{1,10}}", contact),
         web.get(r"/miniapp/api/photo/{id:[0-9]{1,10}}", photo),
     ])

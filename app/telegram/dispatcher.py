@@ -14,6 +14,7 @@ from .routers.discovery import build_discovery_router
 from .routers.fallback import build_fallback_router
 from .routers.game_accounts import GameAccountFlow
 from .routers.moderation import build_moderation_router
+from .routers.party_search import build_party_router
 from .routers.profiles import build_profile_router
 from .routers.steam import build_steam_router
 from .storage import DatabaseStorage
@@ -51,6 +52,7 @@ def build_bot(
         build_developer_router(services, settings, cards.send, profile_text, menu),
         build_common_router(services.profiles, settings),
         build_moderation_router(services.moderation, settings),
+        build_party_router(services.party, services.profiles, cards),
         build_profile_router(services.profiles, cards, fetch_steam_profile, game_flow),
         build_steam_router(services.profiles, services.steam, fetch_steam_profile, game_flow),
         build_discovery_router(services.profiles, services.discovery, cards, feed_view),

@@ -21,6 +21,8 @@
   <script defer src="/static/miniapp/zone-picker.js"></script>
   <script defer src="/static/miniapp/game-picker.js"></script>
   <script defer src="/static/miniapp/edition-date.js"></script>
+  <script defer src="/static/miniapp/party-picker.js"></script>
+  <script defer src="/static/miniapp/party-search.js"></script>
   <script defer src="/static/miniapp/{{entry}}.js"></script>
 </head>
 <body data-local-debug="{{local_debug}}">
@@ -222,10 +224,64 @@
         </div>
       </form>
     </section>
+    <section id="party" hidden aria-labelledby="party-title">
+      <div class="heading"><h1 id="party-title">+1 · Поиск тиммейтов</h1></div>
+      <p id="party-unregistered" class="panel" hidden>Создай анкету, чтобы начать поиск.</p>
+      <form id="party-form" class="panel party-form" hidden>
+        <div class="party-field">
+          <label id="party-game-label" for="party-game-trigger">Игра <span class="party-required" aria-hidden="true">*</span></label>
+          <div class="party-picker" id="party-picker">
+            <input id="party-game" type="hidden">
+            <button id="party-game-trigger" class="party-game-trigger" type="button" aria-expanded="false"
+                    aria-controls="party-game-panel" aria-labelledby="party-game-label party-game-value">
+              <span class="party-game-glyph" aria-hidden="true"><svg class="icon"><use href="#deck-icon"/></svg></span>
+              <span id="party-game-value">Выбери игру</span>
+              <svg class="icon party-chevron" aria-hidden="true"><use href="#chevron"/></svg>
+            </button>
+            <div id="party-game-panel" class="party-game-panel" hidden>
+              <input id="party-game-filter" type="search" role="combobox" aria-label="Найти игру"
+                     aria-autocomplete="list" aria-controls="party-game-list" aria-expanded="true"
+                     placeholder="Найти игру" autocomplete="off">
+              <div id="party-game-list" class="party-game-list" role="listbox" aria-label="Игры"></div>
+              <p id="party-game-empty" class="hint" hidden>Такой игры в списке нет.</p>
+            </div>
+          </div>
+        </div>
+        <fieldset>
+          <legend>Сколько игроков ищешь? <span class="party-required" aria-hidden="true">*</span></legend>
+          <div class="party-sizes">
+            <label class="choice"><input type="checkbox" name="party-size" value="1"><span>+1</span></label>
+            <label class="choice"><input type="checkbox" name="party-size" value="2"><span>+2</span></label>
+            <label class="choice"><input type="checkbox" name="party-size" value="3"><span>+3</span></label>
+            <label class="choice"><input type="checkbox" name="party-size" value="4"><span>+4</span></label>
+          </div>
+        </fieldset>
+        <label for="party-description">Описание <span class="hint">(необязательно)</span></label>
+        <textarea id="party-description" rows="3" maxlength="200"></textarea>
+        <article id="party-preview" class="party-preview" aria-label="Предпросмотр заявки" hidden>
+          <p class="party-preview-label">Твоя заявка</p>
+          <div class="party-preview-head"><h2 id="party-preview-game"></h2><p id="party-preview-sizes"></p></div>
+          <div id="party-preview-stats" class="party-stat-list" hidden></div>
+          <p id="party-preview-description" class="party-description" hidden></p>
+        </article>
+        <label class="party-consent"><input id="party-consent" type="checkbox" required>
+          Согласен на обмен Telegram-контактами, если один из нас выберет другого
+        </label>
+        <div class="party-submit">
+          <button id="party-submit" class="primary" type="submit" aria-describedby="party-missing" disabled>Начать поиск на 60 минут</button>
+          <p id="party-missing" class="hint">Выбери игру, количество игроков и подтверди согласие.</p>
+        </div>
+      </form>
+      <div id="party-active"></div>
+      <div id="party-contacts"></div>
+      <p id="party-status" class="status" role="status"></p>
+    </section>
     <p class="status" id="status" role="status"></p>
   </main>
+  <ul id="party-notices" class="party-notices" aria-live="polite" aria-label="Уведомления +1" hidden></ul>
   <nav aria-label="Разделы"><div>
     <button data-tab="feed" aria-current="page"><svg class="icon"><use href="#deck-icon"/></svg>Подбор</button>
+    <button data-tab="party"><strong class="party-tab-icon" aria-hidden="true">+</strong>+1<span id="party-count" class="segment-count" hidden></span></button>
     <button data-tab="matches"><svg class="icon"><use href="#heart"/></svg>Взаимности<span id="count" hidden></span></button>
     <button data-tab="profile"><svg class="icon"><use href="#person"/></svg>Анкета</button>
   </div></nav>

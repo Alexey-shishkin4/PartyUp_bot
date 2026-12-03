@@ -1,0 +1,7392 @@
+{
+  "player": {
+    "nameOnPlatform": "Beaulo",
+    "platformType": "uplay"
+  },
+  "filters": {
+    "seasonYear": "all",
+    "modes": "all"
+  },
+  "fullStats": {
+    "operators": [
+      {
+        "kd": 1.52,
+        "aces": 9,
+        "side": "Attacker",
+        "wins": 1205,
+        "kills": 2324,
+        "deaths": 1532,
+        "losses": 969,
+        "assists": 465,
+        "kills1K": 628,
+        "kills2K": 413,
+        "kills3K": 191,
+        "kills4K": 58,
+        "kills5K": 13,
+        "clutches": 27,
+        "operator": "Ash",
+        "headshots": 1495,
+        "teamKills": 7,
+        "matchesWon": 1181,
+        "timePlayed": "580h",
+        "winPercent": 55.43,
+        "firstBloods": 284,
+        "firstDeaths": 174,
+        "matchesLost": 528,
+        "clutchesLost": 92,
+        "killsPerGame": 1.36,
+        "roundsPlayed": 2174,
+        "timePlayedMs": 2088741897,
+        "killsPerRound": 1.07,
+        "matchesPlayed": 1713,
+        "deathsPerRound": 0.7,
+        "assistsPerRound": 0.21,
+        "headshotPercent": 64.33,
+        "matchWinPercent": 68.94,
+        "headshotsPerRound": 0.69
+      },
+      {
+        "kd": 1.29,
+        "aces": 3,
+        "side": "Attacker",
+        "wins": 701,
+        "kills": 1318,
+        "deaths": 1018,
+        "losses": 634,
+        "assists": 308,
+        "kills1K": 394,
+        "kills2K": 213,
+        "kills3K": 93,
+        "kills4K": 41,
+        "kills5K": 11,
+        "clutches": 11,
+        "operator": "Buck",
+        "headshots": 767,
+        "teamKills": 7,
+        "matchesWon": 727,
+        "timePlayed": "213h",
+        "winPercent": 52.51,
+        "firstBloods": 89,
+        "firstDeaths": 71,
+        "matchesLost": 370,
+        "clutchesLost": 27,
+        "killsPerGame": 1.2,
+        "roundsPlayed": 1335,
+        "timePlayedMs": 766981008,
+        "killsPerRound": 0.99,
+        "matchesPlayed": 1097,
+        "deathsPerRound": 0.76,
+        "assistsPerRound": 0.23,
+        "headshotPercent": 58.19,
+        "matchWinPercent": 66.27,
+        "headshotsPerRound": 0.57
+      },
+      {
+        "kd": 1.76,
+        "aces": 4,
+        "side": "Defender",
+        "wins": 829,
+        "kills": 1431,
+        "deaths": 812,
+        "losses": 437,
+        "assists": 317,
+        "kills1K": 380,
+        "kills2K": 253,
+        "kills3K": 118,
+        "kills4K": 39,
+        "kills5K": 7,
+        "clutches": 24,
+        "operator": "Solis",
+        "headshots": 1080,
+        "teamKills": 3,
+        "matchesWon": 664,
+        "timePlayed": "371h",
+        "winPercent": 65.48,
+        "firstBloods": 167,
+        "firstDeaths": 108,
+        "matchesLost": 276,
+        "clutchesLost": 45,
+        "killsPerGame": 1.52,
+        "roundsPlayed": 1266,
+        "timePlayedMs": 1336350637,
+        "killsPerRound": 1.13,
+        "matchesPlayed": 944,
+        "deathsPerRound": 0.64,
+        "assistsPerRound": 0.25,
+        "headshotPercent": 75.47,
+        "matchWinPercent": 70.34,
+        "headshotsPerRound": 0.85
+      },
+      {
+        "kd": 1.63,
+        "aces": 4,
+        "side": "Defender",
+        "wins": 744,
+        "kills": 1319,
+        "deaths": 811,
+        "losses": 435,
+        "assists": 319,
+        "kills1K": 359,
+        "kills2K": 221,
+        "kills3K": 94,
+        "kills4K": 44,
+        "kills5K": 12,
+        "clutches": 5,
+        "operator": "Mozzie",
+        "headshots": 997,
+        "teamKills": 3,
+        "matchesWon": 618,
+        "timePlayed": "87h",
+        "winPercent": 63.1,
+        "firstBloods": 38,
+        "firstDeaths": 20,
+        "matchesLost": 279,
+        "clutchesLost": 11,
+        "killsPerGame": 1.47,
+        "roundsPlayed": 1179,
+        "timePlayedMs": 313549247,
+        "killsPerRound": 1.12,
+        "matchesPlayed": 897,
+        "deathsPerRound": 0.69,
+        "assistsPerRound": 0.27,
+        "headshotPercent": 75.59,
+        "matchWinPercent": 68.9,
+        "headshotsPerRound": 0.85
+      },
+      {
+        "kd": 1.44,
+        "aces": 5,
+        "side": "Defender",
+        "wins": 707,
+        "kills": 1124,
+        "deaths": 779,
+        "losses": 422,
+        "assists": 279,
+        "kills1K": 353,
+        "kills2K": 209,
+        "kills3K": 84,
+        "kills4K": 19,
+        "kills5K": 5,
+        "clutches": 17,
+        "operator": "Vigil",
+        "headshots": 517,
+        "teamKills": 3,
+        "matchesWon": 596,
+        "timePlayed": "371h",
+        "winPercent": 62.62,
+        "firstBloods": 201,
+        "firstDeaths": 133,
+        "matchesLost": 300,
+        "clutchesLost": 53,
+        "killsPerGame": 1.25,
+        "roundsPlayed": 1129,
+        "timePlayedMs": 1335847805,
+        "killsPerRound": 1,
+        "matchesPlayed": 900,
+        "deathsPerRound": 0.69,
+        "assistsPerRound": 0.25,
+        "headshotPercent": 46,
+        "matchWinPercent": 66.22,
+        "headshotsPerRound": 0.46
+      },
+      {
+        "kd": 2.04,
+        "aces": 7,
+        "side": "Defender",
+        "wins": 668,
+        "kills": 1257,
+        "deaths": 615,
+        "losses": 357,
+        "assists": 287,
+        "kills1K": 322,
+        "kills2K": 211,
+        "kills3K": 114,
+        "kills4K": 34,
+        "kills5K": 7,
+        "clutches": 25,
+        "operator": "Aruni",
+        "headshots": 731,
+        "teamKills": 1,
+        "matchesWon": 561,
+        "timePlayed": "340h",
+        "winPercent": 65.17,
+        "firstBloods": 214,
+        "firstDeaths": 85,
+        "matchesLost": 275,
+        "clutchesLost": 49,
+        "killsPerGame": 1.5,
+        "roundsPlayed": 1025,
+        "timePlayedMs": 1226998813,
+        "killsPerRound": 1.23,
+        "matchesPlayed": 839,
+        "deathsPerRound": 0.6,
+        "assistsPerRound": 0.28,
+        "headshotPercent": 58.15,
+        "matchWinPercent": 66.87,
+        "headshotsPerRound": 0.71
+      },
+      {
+        "kd": 1.53,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 647,
+        "kills": 1006,
+        "deaths": 656,
+        "losses": 332,
+        "assists": 285,
+        "kills1K": 287,
+        "kills2K": 182,
+        "kills3K": 80,
+        "kills4K": 26,
+        "kills5K": 2,
+        "clutches": 13,
+        "operator": "Azami ",
+        "headshots": 710,
+        "teamKills": 8,
+        "matchesWon": 556,
+        "timePlayed": "234h",
+        "winPercent": 66.09,
+        "firstBloods": 100,
+        "firstDeaths": 65,
+        "matchesLost": 278,
+        "clutchesLost": 26,
+        "killsPerGame": 1.2,
+        "roundsPlayed": 979,
+        "timePlayedMs": 845885636,
+        "killsPerRound": 1.03,
+        "matchesPlayed": 835,
+        "deathsPerRound": 0.67,
+        "assistsPerRound": 0.29,
+        "headshotPercent": 70.58,
+        "matchWinPercent": 66.59,
+        "headshotsPerRound": 0.73
+      },
+      {
+        "kd": 1.28,
+        "aces": 1,
+        "side": "Attacker",
+        "wins": 428,
+        "kills": 789,
+        "deaths": 616,
+        "losses": 429,
+        "assists": 193,
+        "kills1K": 259,
+        "kills2K": 151,
+        "kills3K": 57,
+        "kills4K": 13,
+        "kills5K": 1,
+        "clutches": 12,
+        "operator": "Deimos",
+        "headshots": 360,
+        "teamKills": 2,
+        "matchesWon": 419,
+        "timePlayed": "309h",
+        "winPercent": 49.94,
+        "firstBloods": 109,
+        "firstDeaths": 97,
+        "matchesLost": 285,
+        "clutchesLost": 73,
+        "killsPerGame": 1.12,
+        "roundsPlayed": 857,
+        "timePlayedMs": 1115425947,
+        "killsPerRound": 0.92,
+        "matchesPlayed": 707,
+        "deathsPerRound": 0.72,
+        "assistsPerRound": 0.23,
+        "headshotPercent": 45.63,
+        "matchWinPercent": 59.26,
+        "headshotsPerRound": 0.42
+      },
+      {
+        "kd": 1.46,
+        "aces": 4,
+        "side": "Attacker",
+        "wins": 401,
+        "kills": 785,
+        "deaths": 537,
+        "losses": 355,
+        "assists": 158,
+        "kills1K": 240,
+        "kills2K": 133,
+        "kills3K": 57,
+        "kills4K": 22,
+        "kills5K": 4,
+        "clutches": 14,
+        "operator": "Dokkaebi",
+        "headshots": 502,
+        "teamKills": 3,
+        "matchesWon": 428,
+        "timePlayed": "243h",
+        "winPercent": 53.04,
+        "firstBloods": 116,
+        "firstDeaths": 77,
+        "matchesLost": 211,
+        "clutchesLost": 58,
+        "killsPerGame": 1.22,
+        "roundsPlayed": 756,
+        "timePlayedMs": 876039283,
+        "killsPerRound": 1.04,
+        "matchesPlayed": 641,
+        "deathsPerRound": 0.71,
+        "assistsPerRound": 0.21,
+        "headshotPercent": 63.95,
+        "matchWinPercent": 66.77,
+        "headshotsPerRound": 0.66
+      },
+      {
+        "kd": 1.64,
+        "aces": 3,
+        "side": "Defender",
+        "wins": 467,
+        "kills": 762,
+        "deaths": 465,
+        "losses": 246,
+        "assists": 178,
+        "kills1K": 234,
+        "kills2K": 113,
+        "kills3K": 62,
+        "kills4K": 24,
+        "kills5K": 4,
+        "clutches": 14,
+        "operator": "Goyo",
+        "headshots": 552,
+        "teamKills": 4,
+        "matchesWon": 393,
+        "timePlayed": "220h",
+        "winPercent": 65.5,
+        "firstBloods": 107,
+        "firstDeaths": 70,
+        "matchesLost": 198,
+        "clutchesLost": 14,
+        "killsPerGame": 1.29,
+        "roundsPlayed": 713,
+        "timePlayedMs": 794048189,
+        "killsPerRound": 1.07,
+        "matchesPlayed": 591,
+        "deathsPerRound": 0.65,
+        "assistsPerRound": 0.25,
+        "headshotPercent": 72.44,
+        "matchWinPercent": 66.5,
+        "headshotsPerRound": 0.77
+      },
+      {
+        "kd": 1.59,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 463,
+        "kills": 712,
+        "deaths": 448,
+        "losses": 216,
+        "assists": 191,
+        "kills1K": 196,
+        "kills2K": 124,
+        "kills3K": 62,
+        "kills4K": 18,
+        "kills5K": 2,
+        "clutches": 1,
+        "operator": "Warden",
+        "headshots": 530,
+        "teamKills": 6,
+        "matchesWon": 377,
+        "timePlayed": "90h",
+        "winPercent": 68.19,
+        "firstBloods": 32,
+        "firstDeaths": 26,
+        "matchesLost": 216,
+        "clutchesLost": 9,
+        "killsPerGame": 1.2,
+        "roundsPlayed": 679,
+        "timePlayedMs": 327257547,
+        "killsPerRound": 1.05,
+        "matchesPlayed": 593,
+        "deathsPerRound": 0.66,
+        "assistsPerRound": 0.28,
+        "headshotPercent": 74.44,
+        "matchWinPercent": 63.58,
+        "headshotsPerRound": 0.78
+      },
+      {
+        "kd": 1.65,
+        "aces": 2,
+        "side": "Attacker",
+        "wins": 367,
+        "kills": 703,
+        "deaths": 427,
+        "losses": 306,
+        "assists": 117,
+        "kills1K": 205,
+        "kills2K": 124,
+        "kills3K": 43,
+        "kills4K": 24,
+        "kills5K": 5,
+        "clutches": 13,
+        "operator": "Ace",
+        "headshots": 453,
+        "teamKills": 9,
+        "matchesWon": 321,
+        "timePlayed": "165h",
+        "winPercent": 54.53,
+        "firstBloods": 50,
+        "firstDeaths": 24,
+        "matchesLost": 217,
+        "clutchesLost": 35,
+        "killsPerGame": 1.31,
+        "roundsPlayed": 673,
+        "timePlayedMs": 595203960,
+        "killsPerRound": 1.04,
+        "matchesPlayed": 538,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.17,
+        "headshotPercent": 64.44,
+        "matchWinPercent": 59.67,
+        "headshotsPerRound": 0.67
+      },
+      {
+        "kd": 1.65,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 400,
+        "kills": 698,
+        "deaths": 422,
+        "losses": 231,
+        "assists": 185,
+        "kills1K": 193,
+        "kills2K": 102,
+        "kills3K": 59,
+        "kills4K": 26,
+        "kills5K": 4,
+        "clutches": 8,
+        "operator": "Doc",
+        "headshots": 584,
+        "teamKills": 4,
+        "matchesWon": 322,
+        "timePlayed": "146h",
+        "winPercent": 63.39,
+        "firstBloods": 72,
+        "firstDeaths": 37,
+        "matchesLost": 205,
+        "clutchesLost": 13,
+        "killsPerGame": 1.32,
+        "roundsPlayed": 631,
+        "timePlayedMs": 526881087,
+        "killsPerRound": 1.11,
+        "matchesPlayed": 528,
+        "deathsPerRound": 0.67,
+        "assistsPerRound": 0.29,
+        "headshotPercent": 83.67,
+        "matchWinPercent": 60.98,
+        "headshotsPerRound": 0.93
+      },
+      {
+        "kd": 1.73,
+        "aces": 2,
+        "side": "Attacker",
+        "wins": 362,
+        "kills": 688,
+        "deaths": 397,
+        "losses": 267,
+        "assists": 126,
+        "kills1K": 186,
+        "kills2K": 122,
+        "kills3K": 48,
+        "kills4K": 26,
+        "kills5K": 2,
+        "clutches": 19,
+        "operator": "Hibana",
+        "headshots": 425,
+        "teamKills": 0,
+        "matchesWon": 336,
+        "timePlayed": "216h",
+        "winPercent": 57.55,
+        "firstBloods": 78,
+        "firstDeaths": 40,
+        "matchesLost": 202,
+        "clutchesLost": 59,
+        "killsPerGame": 1.28,
+        "roundsPlayed": 629,
+        "timePlayedMs": 778477920,
+        "killsPerRound": 1.09,
+        "matchesPlayed": 539,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.2,
+        "headshotPercent": 61.77,
+        "matchWinPercent": 62.34,
+        "headshotsPerRound": 0.68
+      },
+      {
+        "kd": 1.8,
+        "aces": 3,
+        "side": "Defender",
+        "wins": 431,
+        "kills": 707,
+        "deaths": 393,
+        "losses": 194,
+        "assists": 240,
+        "kills1K": 203,
+        "kills2K": 111,
+        "kills3K": 58,
+        "kills4K": 22,
+        "kills5K": 4,
+        "clutches": 18,
+        "operator": "Lesion",
+        "headshots": 511,
+        "teamKills": 1,
+        "matchesWon": 395,
+        "timePlayed": "179h",
+        "winPercent": 68.96,
+        "firstBloods": 68,
+        "firstDeaths": 31,
+        "matchesLost": 148,
+        "clutchesLost": 15,
+        "killsPerGame": 1.3,
+        "roundsPlayed": 625,
+        "timePlayedMs": 645477075,
+        "killsPerRound": 1.13,
+        "matchesPlayed": 544,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.38,
+        "headshotPercent": 72.28,
+        "matchWinPercent": 72.61,
+        "headshotsPerRound": 0.82
+      },
+      {
+        "kd": 1.62,
+        "aces": 3,
+        "side": "Defender",
+        "wins": 397,
+        "kills": 666,
+        "deaths": 410,
+        "losses": 202,
+        "assists": 151,
+        "kills1K": 179,
+        "kills2K": 104,
+        "kills3K": 57,
+        "kills4K": 22,
+        "kills5K": 4,
+        "clutches": 3,
+        "operator": "Oryx",
+        "headshots": 467,
+        "teamKills": 3,
+        "matchesWon": 327,
+        "timePlayed": "72h",
+        "winPercent": 66.28,
+        "firstBloods": 37,
+        "firstDeaths": 25,
+        "matchesLost": 155,
+        "clutchesLost": 7,
+        "killsPerGame": 1.38,
+        "roundsPlayed": 599,
+        "timePlayedMs": 260190789,
+        "killsPerRound": 1.11,
+        "matchesPlayed": 483,
+        "deathsPerRound": 0.68,
+        "assistsPerRound": 0.25,
+        "headshotPercent": 70.12,
+        "matchWinPercent": 67.7,
+        "headshotsPerRound": 0.78
+      },
+      {
+        "kd": 1.36,
+        "aces": 1,
+        "side": "Attacker",
+        "wins": 322,
+        "kills": 574,
+        "deaths": 423,
+        "losses": 268,
+        "assists": 123,
+        "kills1K": 164,
+        "kills2K": 102,
+        "kills3K": 49,
+        "kills4K": 11,
+        "kills5K": 3,
+        "clutches": 1,
+        "operator": "Iana",
+        "headshots": 299,
+        "teamKills": 3,
+        "matchesWon": 304,
+        "timePlayed": "24h",
+        "winPercent": 54.58,
+        "firstBloods": 5,
+        "firstDeaths": 3,
+        "matchesLost": 148,
+        "clutchesLost": 5,
+        "killsPerGame": 1.27,
+        "roundsPlayed": 590,
+        "timePlayedMs": 88359425,
+        "killsPerRound": 0.97,
+        "matchesPlayed": 452,
+        "deathsPerRound": 0.72,
+        "assistsPerRound": 0.21,
+        "headshotPercent": 52.09,
+        "matchWinPercent": 67.26,
+        "headshotsPerRound": 0.51
+      },
+      {
+        "kd": 1.36,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 313,
+        "kills": 579,
+        "deaths": 425,
+        "losses": 274,
+        "assists": 120,
+        "kills1K": 160,
+        "kills2K": 121,
+        "kills3K": 33,
+        "kills4K": 18,
+        "kills5K": 1,
+        "clutches": 3,
+        "operator": "Sledge",
+        "headshots": 338,
+        "teamKills": 2,
+        "matchesWon": 367,
+        "timePlayed": "130h",
+        "winPercent": 53.32,
+        "firstBloods": 57,
+        "firstDeaths": 59,
+        "matchesLost": 170,
+        "clutchesLost": 16,
+        "killsPerGame": 1.07,
+        "roundsPlayed": 587,
+        "timePlayedMs": 468559679,
+        "killsPerRound": 0.99,
+        "matchesPlayed": 539,
+        "deathsPerRound": 0.72,
+        "assistsPerRound": 0.2,
+        "headshotPercent": 58.38,
+        "matchWinPercent": 68.09,
+        "headshotsPerRound": 0.58
+      },
+      {
+        "kd": 1.42,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 311,
+        "kills": 567,
+        "deaths": 398,
+        "losses": 255,
+        "assists": 131,
+        "kills1K": 181,
+        "kills2K": 106,
+        "kills3K": 40,
+        "kills4K": 12,
+        "kills5K": 1,
+        "clutches": 8,
+        "operator": "Lion",
+        "headshots": 294,
+        "teamKills": 3,
+        "matchesWon": 328,
+        "timePlayed": "182h",
+        "winPercent": 54.95,
+        "firstBloods": 95,
+        "firstDeaths": 54,
+        "matchesLost": 174,
+        "clutchesLost": 31,
+        "killsPerGame": 1.13,
+        "roundsPlayed": 566,
+        "timePlayedMs": 658772443,
+        "killsPerRound": 1,
+        "matchesPlayed": 503,
+        "deathsPerRound": 0.7,
+        "assistsPerRound": 0.23,
+        "headshotPercent": 51.85,
+        "matchWinPercent": 65.21,
+        "headshotsPerRound": 0.52
+      },
+      {
+        "kd": 1.29,
+        "aces": 3,
+        "side": "Attacker",
+        "wins": 298,
+        "kills": 500,
+        "deaths": 388,
+        "losses": 261,
+        "assists": 105,
+        "kills1K": 154,
+        "kills2K": 77,
+        "kills3K": 43,
+        "kills4K": 12,
+        "kills5K": 3,
+        "clutches": 8,
+        "operator": "Twitch",
+        "headshots": 312,
+        "teamKills": 7,
+        "matchesWon": 330,
+        "timePlayed": "159h",
+        "winPercent": 53.31,
+        "firstBloods": 30,
+        "firstDeaths": 26,
+        "matchesLost": 150,
+        "clutchesLost": 36,
+        "killsPerGame": 1.04,
+        "roundsPlayed": 559,
+        "timePlayedMs": 574127764,
+        "killsPerRound": 0.89,
+        "matchesPlayed": 480,
+        "deathsPerRound": 0.69,
+        "assistsPerRound": 0.19,
+        "headshotPercent": 62.4,
+        "matchWinPercent": 68.75,
+        "headshotsPerRound": 0.56
+      },
+      {
+        "kd": 1.59,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 362,
+        "kills": 578,
+        "deaths": 364,
+        "losses": 180,
+        "assists": 151,
+        "kills1K": 159,
+        "kills2K": 95,
+        "kills3K": 45,
+        "kills4K": 21,
+        "kills5K": 2,
+        "clutches": 2,
+        "operator": "Alibi",
+        "headshots": 432,
+        "teamKills": 1,
+        "matchesWon": 331,
+        "timePlayed": "89h",
+        "winPercent": 66.79,
+        "firstBloods": 32,
+        "firstDeaths": 17,
+        "matchesLost": 126,
+        "clutchesLost": 11,
+        "killsPerGame": 1.26,
+        "roundsPlayed": 542,
+        "timePlayedMs": 322525279,
+        "killsPerRound": 1.07,
+        "matchesPlayed": 457,
+        "deathsPerRound": 0.67,
+        "assistsPerRound": 0.28,
+        "headshotPercent": 74.74,
+        "matchWinPercent": 72.43,
+        "headshotsPerRound": 0.8
+      },
+      {
+        "kd": 1.67,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 278,
+        "kills": 448,
+        "deaths": 269,
+        "losses": 139,
+        "assists": 108,
+        "kills1K": 124,
+        "kills2K": 87,
+        "kills3K": 35,
+        "kills4K": 10,
+        "kills5K": 1,
+        "clutches": 6,
+        "operator": "Valkyrie",
+        "headshots": 317,
+        "teamKills": 2,
+        "matchesWon": 270,
+        "timePlayed": "125h",
+        "winPercent": 66.67,
+        "firstBloods": 61,
+        "firstDeaths": 28,
+        "matchesLost": 108,
+        "clutchesLost": 13,
+        "killsPerGame": 1.19,
+        "roundsPlayed": 417,
+        "timePlayedMs": 451482780,
+        "killsPerRound": 1.07,
+        "matchesPlayed": 378,
+        "deathsPerRound": 0.65,
+        "assistsPerRound": 0.26,
+        "headshotPercent": 70.76,
+        "matchWinPercent": 71.43,
+        "headshotsPerRound": 0.76
+      },
+      {
+        "kd": 1.47,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 231,
+        "kills": 351,
+        "deaths": 238,
+        "losses": 141,
+        "assists": 130,
+        "kills1K": 116,
+        "kills2K": 57,
+        "kills3K": 31,
+        "kills4K": 7,
+        "kills5K": 0,
+        "clutches": 1,
+        "operator": "Smoke",
+        "headshots": 191,
+        "teamKills": 1,
+        "matchesWon": 184,
+        "timePlayed": "105h",
+        "winPercent": 62.1,
+        "firstBloods": 27,
+        "firstDeaths": 21,
+        "matchesLost": 118,
+        "clutchesLost": 12,
+        "killsPerGame": 1.16,
+        "roundsPlayed": 372,
+        "timePlayedMs": 378418251,
+        "killsPerRound": 0.94,
+        "matchesPlayed": 303,
+        "deathsPerRound": 0.64,
+        "assistsPerRound": 0.35,
+        "headshotPercent": 54.42,
+        "matchWinPercent": 60.73,
+        "headshotsPerRound": 0.51
+      },
+      {
+        "kd": 1.33,
+        "aces": 1,
+        "side": "Attacker",
+        "wins": 187,
+        "kills": 351,
+        "deaths": 264,
+        "losses": 173,
+        "assists": 76,
+        "kills1K": 99,
+        "kills2K": 65,
+        "kills3K": 28,
+        "kills4K": 7,
+        "kills5K": 2,
+        "clutches": 2,
+        "operator": "Finka",
+        "headshots": 220,
+        "teamKills": 2,
+        "matchesWon": 219,
+        "timePlayed": "90h",
+        "winPercent": 51.94,
+        "firstBloods": 23,
+        "firstDeaths": 18,
+        "matchesLost": 110,
+        "clutchesLost": 19,
+        "killsPerGame": 1.07,
+        "roundsPlayed": 360,
+        "timePlayedMs": 327319808,
+        "killsPerRound": 0.98,
+        "matchesPlayed": 329,
+        "deathsPerRound": 0.73,
+        "assistsPerRound": 0.21,
+        "headshotPercent": 62.68,
+        "matchWinPercent": 66.57,
+        "headshotsPerRound": 0.61
+      },
+      {
+        "kd": 2.06,
+        "aces": 2,
+        "side": "Defender",
+        "wins": 254,
+        "kills": 395,
+        "deaths": 192,
+        "losses": 102,
+        "assists": 96,
+        "kills1K": 99,
+        "kills2K": 81,
+        "kills3K": 32,
+        "kills4K": 7,
+        "kills5K": 2,
+        "clutches": 6,
+        "operator": "Melusi",
+        "headshots": 302,
+        "teamKills": 2,
+        "matchesWon": 211,
+        "timePlayed": "130h",
+        "winPercent": 71.35,
+        "firstBloods": 40,
+        "firstDeaths": 26,
+        "matchesLost": 102,
+        "clutchesLost": 14,
+        "killsPerGame": 1.26,
+        "roundsPlayed": 356,
+        "timePlayedMs": 468031152,
+        "killsPerRound": 1.11,
+        "matchesPlayed": 314,
+        "deathsPerRound": 0.54,
+        "assistsPerRound": 0.27,
+        "headshotPercent": 76.46,
+        "matchWinPercent": 67.2,
+        "headshotsPerRound": 0.85
+      },
+      {
+        "kd": 1.72,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 190,
+        "kills": 356,
+        "deaths": 207,
+        "losses": 137,
+        "assists": 68,
+        "kills1K": 105,
+        "kills2K": 57,
+        "kills3K": 32,
+        "kills4K": 9,
+        "kills5K": 1,
+        "clutches": 5,
+        "operator": "IQ",
+        "headshots": 222,
+        "teamKills": 5,
+        "matchesWon": 190,
+        "timePlayed": "91h",
+        "winPercent": 58.1,
+        "firstBloods": 22,
+        "firstDeaths": 18,
+        "matchesLost": 108,
+        "clutchesLost": 12,
+        "killsPerGame": 1.19,
+        "roundsPlayed": 327,
+        "timePlayedMs": 328532514,
+        "killsPerRound": 1.09,
+        "matchesPlayed": 300,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.21,
+        "headshotPercent": 62.36,
+        "matchWinPercent": 63.33,
+        "headshotsPerRound": 0.68
+      },
+      {
+        "kd": 1.18,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 168,
+        "kills": 278,
+        "deaths": 236,
+        "losses": 151,
+        "assists": 66,
+        "kills1K": 109,
+        "kills2K": 41,
+        "kills3K": 21,
+        "kills4K": 6,
+        "kills5K": 0,
+        "clutches": 2,
+        "operator": "Grim",
+        "headshots": 158,
+        "teamKills": 4,
+        "matchesWon": 175,
+        "timePlayed": "92h",
+        "winPercent": 52.66,
+        "firstBloods": 12,
+        "firstDeaths": 16,
+        "matchesLost": 113,
+        "clutchesLost": 19,
+        "killsPerGame": 0.97,
+        "roundsPlayed": 319,
+        "timePlayedMs": 331982594,
+        "killsPerRound": 0.87,
+        "matchesPlayed": 288,
+        "deathsPerRound": 0.74,
+        "assistsPerRound": 0.21,
+        "headshotPercent": 56.83,
+        "matchWinPercent": 60.76,
+        "headshotsPerRound": 0.5
+      },
+      {
+        "kd": 1.53,
+        "aces": 2,
+        "side": "Defender",
+        "wins": 210,
+        "kills": 314,
+        "deaths": 205,
+        "losses": 108,
+        "assists": 81,
+        "kills1K": 96,
+        "kills2K": 62,
+        "kills3K": 21,
+        "kills4K": 5,
+        "kills5K": 2,
+        "clutches": 6,
+        "operator": "Tubarão",
+        "headshots": 178,
+        "teamKills": 3,
+        "matchesWon": 188,
+        "timePlayed": "123h",
+        "winPercent": 66.04,
+        "firstBloods": 53,
+        "firstDeaths": 30,
+        "matchesLost": 94,
+        "clutchesLost": 11,
+        "killsPerGame": 1.11,
+        "roundsPlayed": 318,
+        "timePlayedMs": 443377232,
+        "killsPerRound": 0.99,
+        "matchesPlayed": 282,
+        "deathsPerRound": 0.64,
+        "assistsPerRound": 0.25,
+        "headshotPercent": 56.69,
+        "matchWinPercent": 66.67,
+        "headshotsPerRound": 0.56
+      },
+      {
+        "kd": 1.64,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 206,
+        "kills": 337,
+        "deaths": 205,
+        "losses": 110,
+        "assists": 103,
+        "kills1K": 106,
+        "kills2K": 50,
+        "kills3K": 27,
+        "kills4K": 10,
+        "kills5K": 2,
+        "clutches": 3,
+        "operator": "Frost",
+        "headshots": 212,
+        "teamKills": 1,
+        "matchesWon": 183,
+        "timePlayed": "69h",
+        "winPercent": 65.19,
+        "firstBloods": 27,
+        "firstDeaths": 16,
+        "matchesLost": 106,
+        "clutchesLost": 9,
+        "killsPerGame": 1.17,
+        "roundsPlayed": 316,
+        "timePlayedMs": 249800376,
+        "killsPerRound": 1.07,
+        "matchesPlayed": 289,
+        "deathsPerRound": 0.65,
+        "assistsPerRound": 0.33,
+        "headshotPercent": 62.91,
+        "matchWinPercent": 63.32,
+        "headshotsPerRound": 0.67
+      },
+      {
+        "kd": 1.42,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 151,
+        "kills": 310,
+        "deaths": 218,
+        "losses": 158,
+        "assists": 42,
+        "kills1K": 85,
+        "kills2K": 68,
+        "kills3K": 27,
+        "kills4K": 2,
+        "kills5K": 0,
+        "clutches": 4,
+        "operator": "Solid Snake",
+        "headshots": 202,
+        "teamKills": 1,
+        "matchesWon": 168,
+        "timePlayed": "111h",
+        "winPercent": 48.87,
+        "firstBloods": 57,
+        "firstDeaths": 31,
+        "matchesLost": 92,
+        "clutchesLost": 25,
+        "killsPerGame": 1.19,
+        "roundsPlayed": 309,
+        "timePlayedMs": 401422813,
+        "killsPerRound": 1,
+        "matchesPlayed": 261,
+        "deathsPerRound": 0.71,
+        "assistsPerRound": 0.14,
+        "headshotPercent": 65.16,
+        "matchWinPercent": 64.37,
+        "headshotsPerRound": 0.65
+      },
+      {
+        "kd": 1.6,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 189,
+        "kills": 298,
+        "deaths": 186,
+        "losses": 104,
+        "assists": 81,
+        "kills1K": 72,
+        "kills2K": 52,
+        "kills3K": 25,
+        "kills4K": 9,
+        "kills5K": 2,
+        "clutches": 3,
+        "operator": "Bandit",
+        "headshots": 183,
+        "teamKills": 2,
+        "matchesWon": 160,
+        "timePlayed": "86h",
+        "winPercent": 64.51,
+        "firstBloods": 37,
+        "firstDeaths": 29,
+        "matchesLost": 91,
+        "clutchesLost": 12,
+        "killsPerGame": 1.19,
+        "roundsPlayed": 293,
+        "timePlayedMs": 312260599,
+        "killsPerRound": 1.02,
+        "matchesPlayed": 251,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.28,
+        "headshotPercent": 61.41,
+        "matchWinPercent": 63.75,
+        "headshotsPerRound": 0.62
+      },
+      {
+        "kd": 1.25,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 131,
+        "kills": 258,
+        "deaths": 207,
+        "losses": 157,
+        "assists": 63,
+        "kills1K": 88,
+        "kills2K": 47,
+        "kills3K": 20,
+        "kills4K": 4,
+        "kills5K": 0,
+        "clutches": 5,
+        "operator": "Thermite",
+        "headshots": 158,
+        "teamKills": 1,
+        "matchesWon": 157,
+        "timePlayed": "86h",
+        "winPercent": 45.49,
+        "firstBloods": 22,
+        "firstDeaths": 10,
+        "matchesLost": 92,
+        "clutchesLost": 22,
+        "killsPerGame": 1.04,
+        "roundsPlayed": 288,
+        "timePlayedMs": 310850252,
+        "killsPerRound": 0.9,
+        "matchesPlayed": 249,
+        "deathsPerRound": 0.72,
+        "assistsPerRound": 0.22,
+        "headshotPercent": 61.24,
+        "matchWinPercent": 63.05,
+        "headshotsPerRound": 0.55
+      },
+      {
+        "kd": 1.17,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 148,
+        "kills": 266,
+        "deaths": 228,
+        "losses": 140,
+        "assists": 69,
+        "kills1K": 88,
+        "kills2K": 48,
+        "kills3K": 22,
+        "kills4K": 4,
+        "kills5K": 0,
+        "clutches": 1,
+        "operator": "Amaru",
+        "headshots": 133,
+        "teamKills": 1,
+        "matchesWon": 193,
+        "timePlayed": "47h",
+        "winPercent": 51.39,
+        "firstBloods": 21,
+        "firstDeaths": 13,
+        "matchesLost": 73,
+        "clutchesLost": 3,
+        "killsPerGame": 1,
+        "roundsPlayed": 288,
+        "timePlayedMs": 171473489,
+        "killsPerRound": 0.92,
+        "matchesPlayed": 266,
+        "deathsPerRound": 0.79,
+        "assistsPerRound": 0.24,
+        "headshotPercent": 50,
+        "matchWinPercent": 72.56,
+        "headshotsPerRound": 0.46
+      },
+      {
+        "kd": 1.73,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 179,
+        "kills": 307,
+        "deaths": 177,
+        "losses": 98,
+        "assists": 74,
+        "kills1K": 87,
+        "kills2K": 56,
+        "kills3K": 28,
+        "kills4K": 6,
+        "kills5K": 0,
+        "clutches": 6,
+        "operator": "Kaid",
+        "headshots": 135,
+        "teamKills": 3,
+        "matchesWon": 162,
+        "timePlayed": "90h",
+        "winPercent": 64.62,
+        "firstBloods": 28,
+        "firstDeaths": 13,
+        "matchesLost": 89,
+        "clutchesLost": 9,
+        "killsPerGame": 1.22,
+        "roundsPlayed": 277,
+        "timePlayedMs": 324011449,
+        "killsPerRound": 1.11,
+        "matchesPlayed": 251,
+        "deathsPerRound": 0.64,
+        "assistsPerRound": 0.27,
+        "headshotPercent": 43.97,
+        "matchWinPercent": 64.54,
+        "headshotsPerRound": 0.49
+      },
+      {
+        "kd": 1.4,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 177,
+        "kills": 273,
+        "deaths": 195,
+        "losses": 99,
+        "assists": 95,
+        "kills1K": 74,
+        "kills2K": 64,
+        "kills3K": 18,
+        "kills4K": 3,
+        "kills5K": 1,
+        "clutches": 0,
+        "operator": "Thorn",
+        "headshots": 168,
+        "teamKills": 2,
+        "matchesWon": 135,
+        "timePlayed": "57h",
+        "winPercent": 64.13,
+        "firstBloods": 21,
+        "firstDeaths": 16,
+        "matchesLost": 88,
+        "clutchesLost": 4,
+        "killsPerGame": 1.22,
+        "roundsPlayed": 276,
+        "timePlayedMs": 205999127,
+        "killsPerRound": 0.99,
+        "matchesPlayed": 223,
+        "deathsPerRound": 0.71,
+        "assistsPerRound": 0.34,
+        "headshotPercent": 61.54,
+        "matchWinPercent": 60.54,
+        "headshotsPerRound": 0.61
+      },
+      {
+        "kd": 1.74,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 143,
+        "kills": 299,
+        "deaths": 172,
+        "losses": 118,
+        "assists": 40,
+        "kills1K": 83,
+        "kills2K": 51,
+        "kills3K": 22,
+        "kills4K": 12,
+        "kills5K": 0,
+        "clutches": 4,
+        "operator": "Maverick",
+        "headshots": 184,
+        "teamKills": 0,
+        "matchesWon": 160,
+        "timePlayed": "96h",
+        "winPercent": 54.79,
+        "firstBloods": 31,
+        "firstDeaths": 16,
+        "matchesLost": 86,
+        "clutchesLost": 17,
+        "killsPerGame": 1.22,
+        "roundsPlayed": 261,
+        "timePlayedMs": 346523490,
+        "killsPerRound": 1.15,
+        "matchesPlayed": 246,
+        "deathsPerRound": 0.66,
+        "assistsPerRound": 0.15,
+        "headshotPercent": 61.54,
+        "matchWinPercent": 65.04,
+        "headshotsPerRound": 0.7
+      },
+      {
+        "kd": 1.37,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 154,
+        "kills": 204,
+        "deaths": 149,
+        "losses": 80,
+        "assists": 74,
+        "kills1K": 83,
+        "kills2K": 34,
+        "kills3K": 15,
+        "kills4K": 2,
+        "kills5K": 0,
+        "clutches": 2,
+        "operator": "Ela",
+        "headshots": 158,
+        "teamKills": 0,
+        "matchesWon": 145,
+        "timePlayed": "71h",
+        "winPercent": 65.81,
+        "firstBloods": 29,
+        "firstDeaths": 22,
+        "matchesLost": 55,
+        "clutchesLost": 12,
+        "killsPerGame": 1.02,
+        "roundsPlayed": 234,
+        "timePlayedMs": 256985915,
+        "killsPerRound": 0.87,
+        "matchesPlayed": 200,
+        "deathsPerRound": 0.64,
+        "assistsPerRound": 0.32,
+        "headshotPercent": 77.45,
+        "matchWinPercent": 72.5,
+        "headshotsPerRound": 0.68
+      },
+      {
+        "kd": 1.39,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 140,
+        "kills": 217,
+        "deaths": 156,
+        "losses": 92,
+        "assists": 57,
+        "kills1K": 75,
+        "kills2K": 44,
+        "kills3K": 14,
+        "kills4K": 3,
+        "kills5K": 0,
+        "clutches": 5,
+        "operator": "Castle",
+        "headshots": 133,
+        "teamKills": 0,
+        "matchesWon": 134,
+        "timePlayed": "81h",
+        "winPercent": 60.34,
+        "firstBloods": 29,
+        "firstDeaths": 17,
+        "matchesLost": 68,
+        "clutchesLost": 13,
+        "killsPerGame": 1.07,
+        "roundsPlayed": 232,
+        "timePlayedMs": 294617749,
+        "killsPerRound": 0.94,
+        "matchesPlayed": 202,
+        "deathsPerRound": 0.67,
+        "assistsPerRound": 0.25,
+        "headshotPercent": 61.29,
+        "matchWinPercent": 66.34,
+        "headshotsPerRound": 0.57
+      },
+      {
+        "kd": 1.49,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 116,
+        "kills": 231,
+        "deaths": 155,
+        "losses": 114,
+        "assists": 74,
+        "kills1K": 60,
+        "kills2K": 43,
+        "kills3K": 23,
+        "kills4K": 4,
+        "kills5K": 0,
+        "clutches": 5,
+        "operator": "Capitão",
+        "headshots": 125,
+        "teamKills": 2,
+        "matchesWon": 135,
+        "timePlayed": "71h",
+        "winPercent": 50.43,
+        "firstBloods": 13,
+        "firstDeaths": 10,
+        "matchesLost": 87,
+        "clutchesLost": 10,
+        "killsPerGame": 1.04,
+        "roundsPlayed": 230,
+        "timePlayedMs": 257953415,
+        "killsPerRound": 1,
+        "matchesPlayed": 222,
+        "deathsPerRound": 0.67,
+        "assistsPerRound": 0.32,
+        "headshotPercent": 54.11,
+        "matchWinPercent": 60.81,
+        "headshotsPerRound": 0.54
+      },
+      {
+        "kd": 1.52,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 113,
+        "kills": 221,
+        "deaths": 145,
+        "losses": 113,
+        "assists": 43,
+        "kills1K": 65,
+        "kills2K": 38,
+        "kills3K": 21,
+        "kills4K": 3,
+        "kills5K": 1,
+        "clutches": 6,
+        "operator": "Brava",
+        "headshots": 127,
+        "teamKills": 3,
+        "matchesWon": 136,
+        "timePlayed": "62h",
+        "winPercent": 50,
+        "firstBloods": 6,
+        "firstDeaths": 5,
+        "matchesLost": 63,
+        "clutchesLost": 18,
+        "killsPerGame": 1.11,
+        "roundsPlayed": 226,
+        "timePlayedMs": 226694615,
+        "killsPerRound": 0.98,
+        "matchesPlayed": 200,
+        "deathsPerRound": 0.64,
+        "assistsPerRound": 0.19,
+        "headshotPercent": 57.47,
+        "matchWinPercent": 68,
+        "headshotsPerRound": 0.56
+      },
+      {
+        "kd": 1.84,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 136,
+        "kills": 239,
+        "deaths": 130,
+        "losses": 89,
+        "assists": 49,
+        "kills1K": 66,
+        "kills2K": 41,
+        "kills3K": 22,
+        "kills4K": 5,
+        "kills5K": 1,
+        "clutches": 2,
+        "operator": "Mira",
+        "headshots": 181,
+        "teamKills": 1,
+        "matchesWon": 108,
+        "timePlayed": "67h",
+        "winPercent": 60.44,
+        "firstBloods": 20,
+        "firstDeaths": 6,
+        "matchesLost": 83,
+        "clutchesLost": 9,
+        "killsPerGame": 1.25,
+        "roundsPlayed": 225,
+        "timePlayedMs": 242049109,
+        "killsPerRound": 1.06,
+        "matchesPlayed": 191,
+        "deathsPerRound": 0.58,
+        "assistsPerRound": 0.22,
+        "headshotPercent": 75.73,
+        "matchWinPercent": 56.54,
+        "headshotsPerRound": 0.8
+      },
+      {
+        "kd": 1.43,
+        "aces": 1,
+        "side": "Attacker",
+        "wins": 117,
+        "kills": 215,
+        "deaths": 150,
+        "losses": 105,
+        "assists": 41,
+        "kills1K": 61,
+        "kills2K": 36,
+        "kills3K": 19,
+        "kills4K": 5,
+        "kills5K": 1,
+        "clutches": 2,
+        "operator": "Flores",
+        "headshots": 151,
+        "teamKills": 2,
+        "matchesWon": 138,
+        "timePlayed": "83h",
+        "winPercent": 52.7,
+        "firstBloods": 21,
+        "firstDeaths": 16,
+        "matchesLost": 73,
+        "clutchesLost": 16,
+        "killsPerGame": 1.01,
+        "roundsPlayed": 222,
+        "timePlayedMs": 302374894,
+        "killsPerRound": 0.97,
+        "matchesPlayed": 212,
+        "deathsPerRound": 0.68,
+        "assistsPerRound": 0.18,
+        "headshotPercent": 70.23,
+        "matchWinPercent": 65.09,
+        "headshotsPerRound": 0.68
+      },
+      {
+        "kd": 1.42,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 134,
+        "kills": 218,
+        "deaths": 154,
+        "losses": 85,
+        "assists": 57,
+        "kills1K": 72,
+        "kills2K": 31,
+        "kills3K": 21,
+        "kills4K": 4,
+        "kills5K": 1,
+        "clutches": 1,
+        "operator": "Tachanka",
+        "headshots": 134,
+        "teamKills": 0,
+        "matchesWon": 98,
+        "timePlayed": "23h",
+        "winPercent": 61.19,
+        "firstBloods": 4,
+        "firstDeaths": 4,
+        "matchesLost": 56,
+        "clutchesLost": 2,
+        "killsPerGame": 1.41,
+        "roundsPlayed": 219,
+        "timePlayedMs": 86269499,
+        "killsPerRound": 1,
+        "matchesPlayed": 155,
+        "deathsPerRound": 0.7,
+        "assistsPerRound": 0.26,
+        "headshotPercent": 61.47,
+        "matchWinPercent": 63.23,
+        "headshotsPerRound": 0.61
+      },
+      {
+        "kd": 1.17,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 104,
+        "kills": 183,
+        "deaths": 156,
+        "losses": 106,
+        "assists": 47,
+        "kills1K": 65,
+        "kills2K": 30,
+        "kills3K": 15,
+        "kills4K": 2,
+        "kills5K": 1,
+        "clutches": 2,
+        "operator": "Zofia",
+        "headshots": 101,
+        "teamKills": 1,
+        "matchesWon": 120,
+        "timePlayed": "41h",
+        "winPercent": 49.52,
+        "firstBloods": 13,
+        "firstDeaths": 9,
+        "matchesLost": 64,
+        "clutchesLost": 11,
+        "killsPerGame": 0.99,
+        "roundsPlayed": 210,
+        "timePlayedMs": 149119143,
+        "killsPerRound": 0.87,
+        "matchesPlayed": 184,
+        "deathsPerRound": 0.74,
+        "assistsPerRound": 0.22,
+        "headshotPercent": 55.19,
+        "matchWinPercent": 65.22,
+        "headshotsPerRound": 0.48
+      },
+      {
+        "kd": 1.64,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 132,
+        "kills": 207,
+        "deaths": 126,
+        "losses": 76,
+        "assists": 33,
+        "kills1K": 68,
+        "kills2K": 36,
+        "kills3K": 13,
+        "kills4K": 7,
+        "kills5K": 0,
+        "clutches": 6,
+        "operator": "Mute",
+        "headshots": 118,
+        "teamKills": 3,
+        "matchesWon": 123,
+        "timePlayed": "79h",
+        "winPercent": 63.46,
+        "firstBloods": 24,
+        "firstDeaths": 21,
+        "matchesLost": 63,
+        "clutchesLost": 13,
+        "killsPerGame": 1.11,
+        "roundsPlayed": 208,
+        "timePlayedMs": 285004289,
+        "killsPerRound": 1,
+        "matchesPlayed": 186,
+        "deathsPerRound": 0.61,
+        "assistsPerRound": 0.16,
+        "headshotPercent": 57,
+        "matchWinPercent": 66.13,
+        "headshotsPerRound": 0.57
+      },
+      {
+        "kd": 1.73,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 103,
+        "kills": 221,
+        "deaths": 128,
+        "losses": 93,
+        "assists": 46,
+        "kills1K": 68,
+        "kills2K": 34,
+        "kills3K": 19,
+        "kills4K": 7,
+        "kills5K": 0,
+        "clutches": 4,
+        "operator": "Ram",
+        "headshots": 141,
+        "teamKills": 2,
+        "matchesWon": 119,
+        "timePlayed": "71h",
+        "winPercent": 52.55,
+        "firstBloods": 21,
+        "firstDeaths": 15,
+        "matchesLost": 64,
+        "clutchesLost": 19,
+        "killsPerGame": 1.2,
+        "roundsPlayed": 196,
+        "timePlayedMs": 258897668,
+        "killsPerRound": 1.13,
+        "matchesPlayed": 184,
+        "deathsPerRound": 0.65,
+        "assistsPerRound": 0.23,
+        "headshotPercent": 63.8,
+        "matchWinPercent": 64.67,
+        "headshotsPerRound": 0.72
+      },
+      {
+        "kd": 1.48,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 99,
+        "kills": 192,
+        "deaths": 130,
+        "losses": 92,
+        "assists": 35,
+        "kills1K": 58,
+        "kills2K": 40,
+        "kills3K": 11,
+        "kills4K": 5,
+        "kills5K": 0,
+        "clutches": 3,
+        "operator": "Thatcher",
+        "headshots": 114,
+        "teamKills": 3,
+        "matchesWon": 100,
+        "timePlayed": "61h",
+        "winPercent": 51.83,
+        "firstBloods": 23,
+        "firstDeaths": 12,
+        "matchesLost": 77,
+        "clutchesLost": 18,
+        "killsPerGame": 1.08,
+        "roundsPlayed": 191,
+        "timePlayedMs": 221988496,
+        "killsPerRound": 1.01,
+        "matchesPlayed": 177,
+        "deathsPerRound": 0.68,
+        "assistsPerRound": 0.18,
+        "headshotPercent": 59.38,
+        "matchWinPercent": 56.5,
+        "headshotsPerRound": 0.6
+      },
+      {
+        "kd": 1.57,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 130,
+        "kills": 188,
+        "deaths": 120,
+        "losses": 60,
+        "assists": 59,
+        "kills1K": 60,
+        "kills2K": 30,
+        "kills3K": 17,
+        "kills4K": 3,
+        "kills5K": 1,
+        "clutches": 2,
+        "operator": "Wamai",
+        "headshots": 130,
+        "teamKills": 2,
+        "matchesWon": 109,
+        "timePlayed": "57h",
+        "winPercent": 68.42,
+        "firstBloods": 20,
+        "firstDeaths": 13,
+        "matchesLost": 60,
+        "clutchesLost": 5,
+        "killsPerGame": 1.11,
+        "roundsPlayed": 190,
+        "timePlayedMs": 206296149,
+        "killsPerRound": 0.99,
+        "matchesPlayed": 169,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.31,
+        "headshotPercent": 69.15,
+        "matchWinPercent": 64.5,
+        "headshotsPerRound": 0.68
+      },
+      {
+        "kd": 1.29,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 95,
+        "kills": 164,
+        "deaths": 127,
+        "losses": 81,
+        "assists": 41,
+        "kills1K": 64,
+        "kills2K": 28,
+        "kills3K": 9,
+        "kills4K": 3,
+        "kills5K": 1,
+        "clutches": 1,
+        "operator": "Zero",
+        "headshots": 80,
+        "teamKills": 0,
+        "matchesWon": 97,
+        "timePlayed": "23h",
+        "winPercent": 53.98,
+        "firstBloods": 4,
+        "firstDeaths": 3,
+        "matchesLost": 52,
+        "clutchesLost": 4,
+        "killsPerGame": 1.1,
+        "roundsPlayed": 176,
+        "timePlayedMs": 83943557,
+        "killsPerRound": 0.93,
+        "matchesPlayed": 149,
+        "deathsPerRound": 0.72,
+        "assistsPerRound": 0.23,
+        "headshotPercent": 48.78,
+        "matchWinPercent": 65.1,
+        "headshotsPerRound": 0.45
+      },
+      {
+        "kd": 1.05,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 81,
+        "kills": 139,
+        "deaths": 132,
+        "losses": 93,
+        "assists": 30,
+        "kills1K": 48,
+        "kills2K": 26,
+        "kills3K": 9,
+        "kills4K": 3,
+        "kills5K": 0,
+        "clutches": 2,
+        "operator": "Sens",
+        "headshots": 87,
+        "teamKills": 3,
+        "matchesWon": 107,
+        "timePlayed": "44h",
+        "winPercent": 46.55,
+        "firstBloods": 14,
+        "firstDeaths": 11,
+        "matchesLost": 56,
+        "clutchesLost": 9,
+        "killsPerGame": 0.85,
+        "roundsPlayed": 174,
+        "timePlayedMs": 161841367,
+        "killsPerRound": 0.8,
+        "matchesPlayed": 164,
+        "deathsPerRound": 0.76,
+        "assistsPerRound": 0.17,
+        "headshotPercent": 62.59,
+        "matchWinPercent": 65.24,
+        "headshotsPerRound": 0.5
+      },
+      {
+        "kd": 1.48,
+        "aces": 1,
+        "side": "Attacker",
+        "wins": 94,
+        "kills": 173,
+        "deaths": 117,
+        "losses": 75,
+        "assists": 41,
+        "kills1K": 49,
+        "kills2K": 37,
+        "kills3K": 7,
+        "kills4K": 6,
+        "kills5K": 1,
+        "clutches": 5,
+        "operator": "Striker",
+        "headshots": 102,
+        "teamKills": 2,
+        "matchesWon": 91,
+        "timePlayed": "73h",
+        "winPercent": 55.62,
+        "firstBloods": 29,
+        "firstDeaths": 13,
+        "matchesLost": 69,
+        "clutchesLost": 15,
+        "killsPerGame": 1.08,
+        "roundsPlayed": 169,
+        "timePlayedMs": 265773372,
+        "killsPerRound": 1.02,
+        "matchesPlayed": 160,
+        "deathsPerRound": 0.69,
+        "assistsPerRound": 0.24,
+        "headshotPercent": 58.96,
+        "matchWinPercent": 56.88,
+        "headshotsPerRound": 0.6
+      },
+      {
+        "kd": 1.19,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 86,
+        "kills": 148,
+        "deaths": 124,
+        "losses": 83,
+        "assists": 33,
+        "kills1K": 48,
+        "kills2K": 27,
+        "kills3K": 10,
+        "kills4K": 4,
+        "kills5K": 0,
+        "clutches": 1,
+        "operator": "Glaz",
+        "headshots": 77,
+        "teamKills": 0,
+        "matchesWon": 112,
+        "timePlayed": "44h",
+        "winPercent": 50.89,
+        "firstBloods": 23,
+        "firstDeaths": 8,
+        "matchesLost": 38,
+        "clutchesLost": 5,
+        "killsPerGame": 0.99,
+        "roundsPlayed": 169,
+        "timePlayedMs": 160180242,
+        "killsPerRound": 0.88,
+        "matchesPlayed": 150,
+        "deathsPerRound": 0.73,
+        "assistsPerRound": 0.2,
+        "headshotPercent": 52.03,
+        "matchWinPercent": 74.67,
+        "headshotsPerRound": 0.46
+      },
+      {
+        "kd": 0.9,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 76,
+        "kills": 97,
+        "deaths": 108,
+        "losses": 84,
+        "assists": 22,
+        "kills1K": 30,
+        "kills2K": 17,
+        "kills3K": 7,
+        "kills4K": 3,
+        "kills5K": 0,
+        "clutches": 4,
+        "operator": "Montagne",
+        "headshots": 65,
+        "teamKills": 0,
+        "matchesWon": 75,
+        "timePlayed": "57h",
+        "winPercent": 47.5,
+        "firstBloods": 4,
+        "firstDeaths": 11,
+        "matchesLost": 56,
+        "clutchesLost": 19,
+        "killsPerGame": 0.73,
+        "roundsPlayed": 160,
+        "timePlayedMs": 207000094,
+        "killsPerRound": 0.61,
+        "matchesPlayed": 132,
+        "deathsPerRound": 0.68,
+        "assistsPerRound": 0.14,
+        "headshotPercent": 67.01,
+        "matchWinPercent": 56.82,
+        "headshotsPerRound": 0.41
+      },
+      {
+        "kd": 1.46,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 86,
+        "kills": 149,
+        "deaths": 102,
+        "losses": 72,
+        "assists": 30,
+        "kills1K": 48,
+        "kills2K": 31,
+        "kills3K": 9,
+        "kills4K": 3,
+        "kills5K": 0,
+        "clutches": 4,
+        "operator": "Ying",
+        "headshots": 78,
+        "teamKills": 1,
+        "matchesWon": 106,
+        "timePlayed": "39h",
+        "winPercent": 54.43,
+        "firstBloods": 2,
+        "firstDeaths": 7,
+        "matchesLost": 39,
+        "clutchesLost": 4,
+        "killsPerGame": 1.03,
+        "roundsPlayed": 158,
+        "timePlayedMs": 143241863,
+        "killsPerRound": 0.94,
+        "matchesPlayed": 145,
+        "deathsPerRound": 0.65,
+        "assistsPerRound": 0.19,
+        "headshotPercent": 52.35,
+        "matchWinPercent": 73.1,
+        "headshotsPerRound": 0.49
+      },
+      {
+        "kd": 1.63,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 96,
+        "kills": 158,
+        "deaths": 97,
+        "losses": 53,
+        "assists": 46,
+        "kills1K": 57,
+        "kills2K": 26,
+        "kills3K": 15,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 2,
+        "operator": "Kapkan",
+        "headshots": 97,
+        "teamKills": 1,
+        "matchesWon": 75,
+        "timePlayed": "43h",
+        "winPercent": 64.43,
+        "firstBloods": 16,
+        "firstDeaths": 7,
+        "matchesLost": 56,
+        "clutchesLost": 5,
+        "killsPerGame": 1.19,
+        "roundsPlayed": 149,
+        "timePlayedMs": 157478484,
+        "killsPerRound": 1.06,
+        "matchesPlayed": 133,
+        "deathsPerRound": 0.65,
+        "assistsPerRound": 0.31,
+        "headshotPercent": 61.39,
+        "matchWinPercent": 56.39,
+        "headshotsPerRound": 0.65
+      },
+      {
+        "kd": 1.44,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 88,
+        "kills": 134,
+        "deaths": 93,
+        "losses": 60,
+        "assists": 26,
+        "kills1K": 37,
+        "kills2K": 29,
+        "kills3K": 13,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 4,
+        "operator": "Kali",
+        "headshots": 58,
+        "teamKills": 2,
+        "matchesWon": 87,
+        "timePlayed": "40h",
+        "winPercent": 59.46,
+        "firstBloods": 13,
+        "firstDeaths": 8,
+        "matchesLost": 42,
+        "clutchesLost": 12,
+        "killsPerGame": 1.04,
+        "roundsPlayed": 148,
+        "timePlayedMs": 147251675,
+        "killsPerRound": 0.91,
+        "matchesPlayed": 129,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.18,
+        "headshotPercent": 43.28,
+        "matchWinPercent": 67.44,
+        "headshotsPerRound": 0.39
+      },
+      {
+        "kd": 1.45,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 80,
+        "kills": 120,
+        "deaths": 83,
+        "losses": 45,
+        "assists": 24,
+        "kills1K": 36,
+        "kills2K": 23,
+        "kills3K": 7,
+        "kills4K": 3,
+        "kills5K": 1,
+        "clutches": 1,
+        "operator": "Fenrir",
+        "headshots": 93,
+        "teamKills": 0,
+        "matchesWon": 67,
+        "timePlayed": "27h",
+        "winPercent": 64,
+        "firstBloods": 11,
+        "firstDeaths": 6,
+        "matchesLost": 40,
+        "clutchesLost": 1,
+        "killsPerGame": 1.12,
+        "roundsPlayed": 125,
+        "timePlayedMs": 98077359,
+        "killsPerRound": 0.96,
+        "matchesPlayed": 107,
+        "deathsPerRound": 0.66,
+        "assistsPerRound": 0.19,
+        "headshotPercent": 77.5,
+        "matchWinPercent": 62.62,
+        "headshotsPerRound": 0.74
+      },
+      {
+        "kd": 1.74,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 71,
+        "kills": 129,
+        "deaths": 74,
+        "losses": 53,
+        "assists": 25,
+        "kills1K": 42,
+        "kills2K": 24,
+        "kills3K": 9,
+        "kills4K": 3,
+        "kills5K": 0,
+        "clutches": 2,
+        "operator": "Nomad",
+        "headshots": 79,
+        "teamKills": 3,
+        "matchesWon": 73,
+        "timePlayed": "46h",
+        "winPercent": 57.26,
+        "firstBloods": 9,
+        "firstDeaths": 9,
+        "matchesLost": 39,
+        "clutchesLost": 8,
+        "killsPerGame": 1.15,
+        "roundsPlayed": 124,
+        "timePlayedMs": 168275952,
+        "killsPerRound": 1.04,
+        "matchesPlayed": 112,
+        "deathsPerRound": 0.6,
+        "assistsPerRound": 0.2,
+        "headshotPercent": 61.24,
+        "matchWinPercent": 65.18,
+        "headshotsPerRound": 0.64
+      },
+      {
+        "kd": 0.95,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 62,
+        "kills": 77,
+        "deaths": 81,
+        "losses": 57,
+        "assists": 24,
+        "kills1K": 33,
+        "kills2K": 16,
+        "kills3K": 4,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Blackbeard",
+        "headshots": 33,
+        "teamKills": 1,
+        "matchesWon": 74,
+        "timePlayed": "43h",
+        "winPercent": 52.1,
+        "firstBloods": 7,
+        "firstDeaths": 14,
+        "matchesLost": 35,
+        "clutchesLost": 11,
+        "killsPerGame": 0.71,
+        "roundsPlayed": 119,
+        "timePlayedMs": 156435107,
+        "killsPerRound": 0.65,
+        "matchesPlayed": 109,
+        "deathsPerRound": 0.68,
+        "assistsPerRound": 0.2,
+        "headshotPercent": 42.86,
+        "matchWinPercent": 67.89,
+        "headshotsPerRound": 0.28
+      },
+      {
+        "kd": 1.58,
+        "aces": 1,
+        "side": "Attacker",
+        "wins": 58,
+        "kills": 134,
+        "deaths": 85,
+        "losses": 61,
+        "assists": 22,
+        "kills1K": 32,
+        "kills2K": 19,
+        "kills3K": 17,
+        "kills4K": 2,
+        "kills5K": 1,
+        "clutches": 2,
+        "operator": "Jackal",
+        "headshots": 87,
+        "teamKills": 0,
+        "matchesWon": 61,
+        "timePlayed": "22h",
+        "winPercent": 48.74,
+        "firstBloods": 8,
+        "firstDeaths": 9,
+        "matchesLost": 35,
+        "clutchesLost": 1,
+        "killsPerGame": 1.4,
+        "roundsPlayed": 119,
+        "timePlayedMs": 81676419,
+        "killsPerRound": 1.13,
+        "matchesPlayed": 96,
+        "deathsPerRound": 0.71,
+        "assistsPerRound": 0.18,
+        "headshotPercent": 64.93,
+        "matchWinPercent": 63.54,
+        "headshotsPerRound": 0.73
+      },
+      {
+        "kd": 1.4,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 63,
+        "kills": 102,
+        "deaths": 73,
+        "losses": 48,
+        "assists": 37,
+        "kills1K": 35,
+        "kills2K": 16,
+        "kills3K": 10,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Gridlock",
+        "headshots": 59,
+        "teamKills": 2,
+        "matchesWon": 66,
+        "timePlayed": "28h",
+        "winPercent": 56.76,
+        "firstBloods": 9,
+        "firstDeaths": 6,
+        "matchesLost": 34,
+        "clutchesLost": 10,
+        "killsPerGame": 1.02,
+        "roundsPlayed": 111,
+        "timePlayedMs": 102109874,
+        "killsPerRound": 0.92,
+        "matchesPlayed": 100,
+        "deathsPerRound": 0.66,
+        "assistsPerRound": 0.33,
+        "headshotPercent": 57.84,
+        "matchWinPercent": 66,
+        "headshotsPerRound": 0.53
+      },
+      {
+        "kd": 1.56,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 53,
+        "kills": 86,
+        "deaths": 55,
+        "losses": 39,
+        "assists": 28,
+        "kills1K": 34,
+        "kills2K": 17,
+        "kills3K": 6,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Denari",
+        "headshots": 74,
+        "teamKills": 1,
+        "matchesWon": 58,
+        "timePlayed": "33h",
+        "winPercent": 57.61,
+        "firstBloods": 7,
+        "firstDeaths": 6,
+        "matchesLost": 21,
+        "clutchesLost": 4,
+        "killsPerGame": 1.09,
+        "roundsPlayed": 92,
+        "timePlayedMs": 122186018,
+        "killsPerRound": 0.93,
+        "matchesPlayed": 79,
+        "deathsPerRound": 0.6,
+        "assistsPerRound": 0.3,
+        "headshotPercent": 86.05,
+        "matchWinPercent": 73.42,
+        "headshotsPerRound": 0.8
+      },
+      {
+        "kd": 0.88,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 40,
+        "kills": 58,
+        "deaths": 66,
+        "losses": 50,
+        "assists": 10,
+        "kills1K": 21,
+        "kills2K": 12,
+        "kills3K": 3,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Blitz",
+        "headshots": 43,
+        "teamKills": 0,
+        "matchesWon": 46,
+        "timePlayed": "27h",
+        "winPercent": 44.44,
+        "firstBloods": 6,
+        "firstDeaths": 6,
+        "matchesLost": 30,
+        "clutchesLost": 0,
+        "killsPerGame": 0.76,
+        "roundsPlayed": 90,
+        "timePlayedMs": 99081469,
+        "killsPerRound": 0.64,
+        "matchesPlayed": 76,
+        "deathsPerRound": 0.73,
+        "assistsPerRound": 0.11,
+        "headshotPercent": 74.14,
+        "matchWinPercent": 60.53,
+        "headshotsPerRound": 0.48
+      },
+      {
+        "kd": 1.76,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 57,
+        "kills": 104,
+        "deaths": 59,
+        "losses": 32,
+        "assists": 27,
+        "kills1K": 26,
+        "kills2K": 11,
+        "kills3K": 13,
+        "kills4K": 3,
+        "kills5K": 1,
+        "clutches": 3,
+        "operator": "Skopós",
+        "headshots": 64,
+        "teamKills": 1,
+        "matchesWon": 53,
+        "timePlayed": "32h",
+        "winPercent": 64.04,
+        "firstBloods": 10,
+        "firstDeaths": 5,
+        "matchesLost": 27,
+        "clutchesLost": 9,
+        "killsPerGame": 1.3,
+        "roundsPlayed": 89,
+        "timePlayedMs": 117363905,
+        "killsPerRound": 1.17,
+        "matchesPlayed": 80,
+        "deathsPerRound": 0.66,
+        "assistsPerRound": 0.3,
+        "headshotPercent": 61.54,
+        "matchWinPercent": 66.25,
+        "headshotsPerRound": 0.72
+      },
+      {
+        "kd": 1.41,
+        "aces": 1,
+        "side": "Defender",
+        "wins": 56,
+        "kills": 76,
+        "deaths": 54,
+        "losses": 30,
+        "assists": 31,
+        "kills1K": 25,
+        "kills2K": 10,
+        "kills3K": 6,
+        "kills4K": 2,
+        "kills5K": 1,
+        "clutches": 2,
+        "operator": "Sentry",
+        "headshots": 40,
+        "teamKills": 0,
+        "matchesWon": 47,
+        "timePlayed": "36h",
+        "winPercent": 65.12,
+        "firstBloods": 14,
+        "firstDeaths": 13,
+        "matchesLost": 27,
+        "clutchesLost": 4,
+        "killsPerGame": 1.03,
+        "roundsPlayed": 86,
+        "timePlayedMs": 130413471,
+        "killsPerRound": 0.88,
+        "matchesPlayed": 74,
+        "deathsPerRound": 0.63,
+        "assistsPerRound": 0.36,
+        "headshotPercent": 52.63,
+        "matchWinPercent": 63.51,
+        "headshotsPerRound": 0.47
+      },
+      {
+        "kd": 0.9,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 53,
+        "kills": 45,
+        "deaths": 50,
+        "losses": 33,
+        "assists": 28,
+        "kills1K": 21,
+        "kills2K": 6,
+        "kills3K": 4,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 2,
+        "operator": "Clash",
+        "headshots": 38,
+        "teamKills": 1,
+        "matchesWon": 42,
+        "timePlayed": "26h",
+        "winPercent": 61.63,
+        "firstBloods": 5,
+        "firstDeaths": 4,
+        "matchesLost": 26,
+        "clutchesLost": 6,
+        "killsPerGame": 0.66,
+        "roundsPlayed": 86,
+        "timePlayedMs": 93934352,
+        "killsPerRound": 0.52,
+        "matchesPlayed": 68,
+        "deathsPerRound": 0.58,
+        "assistsPerRound": 0.33,
+        "headshotPercent": 84.44,
+        "matchWinPercent": 61.76,
+        "headshotsPerRound": 0.44
+      },
+      {
+        "kd": 1.34,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 47,
+        "kills": 83,
+        "deaths": 62,
+        "losses": 37,
+        "assists": 12,
+        "kills1K": 26,
+        "kills2K": 15,
+        "kills3K": 2,
+        "kills4K": 4,
+        "kills5K": 1,
+        "clutches": 1,
+        "operator": "Nøkk",
+        "headshots": 55,
+        "teamKills": 1,
+        "matchesWon": 56,
+        "timePlayed": "3h 19m",
+        "winPercent": 55.95,
+        "firstBloods": 1,
+        "firstDeaths": 2,
+        "matchesLost": 19,
+        "clutchesLost": 1,
+        "killsPerGame": 1.11,
+        "roundsPlayed": 84,
+        "timePlayedMs": 11954726,
+        "killsPerRound": 0.99,
+        "matchesPlayed": 75,
+        "deathsPerRound": 0.74,
+        "assistsPerRound": 0.14,
+        "headshotPercent": 66.27,
+        "matchWinPercent": 74.67,
+        "headshotsPerRound": 0.65
+      },
+      {
+        "kd": 0.98,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 52,
+        "kills": 61,
+        "deaths": 62,
+        "losses": 29,
+        "assists": 20,
+        "kills1K": 30,
+        "kills2K": 12,
+        "kills3K": 1,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 1,
+        "operator": "Jäger",
+        "headshots": 37,
+        "teamKills": 0,
+        "matchesWon": 50,
+        "timePlayed": "25h",
+        "winPercent": 64.2,
+        "firstBloods": 10,
+        "firstDeaths": 10,
+        "matchesLost": 24,
+        "clutchesLost": 3,
+        "killsPerGame": 0.82,
+        "roundsPlayed": 81,
+        "timePlayedMs": 92777338,
+        "killsPerRound": 0.75,
+        "matchesPlayed": 74,
+        "deathsPerRound": 0.77,
+        "assistsPerRound": 0.25,
+        "headshotPercent": 60.66,
+        "matchWinPercent": 67.57,
+        "headshotsPerRound": 0.46
+      },
+      {
+        "kd": 1.09,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 31,
+        "kills": 60,
+        "deaths": 55,
+        "losses": 43,
+        "assists": 15,
+        "kills1K": 25,
+        "kills2K": 6,
+        "kills3K": 2,
+        "kills4K": 3,
+        "kills5K": 1,
+        "clutches": 0,
+        "operator": "Osa",
+        "headshots": 41,
+        "teamKills": 1,
+        "matchesWon": 34,
+        "timePlayed": "17h",
+        "winPercent": 41.89,
+        "firstBloods": 3,
+        "firstDeaths": 4,
+        "matchesLost": 36,
+        "clutchesLost": 4,
+        "killsPerGame": 0.86,
+        "roundsPlayed": 74,
+        "timePlayedMs": 64215583,
+        "killsPerRound": 0.81,
+        "matchesPlayed": 70,
+        "deathsPerRound": 0.74,
+        "assistsPerRound": 0.2,
+        "headshotPercent": 68.33,
+        "matchWinPercent": 48.57,
+        "headshotsPerRound": 0.55
+      },
+      {
+        "kd": 1.02,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 33,
+        "kills": 55,
+        "deaths": 54,
+        "losses": 40,
+        "assists": 20,
+        "kills1K": 20,
+        "kills2K": 10,
+        "kills3K": 5,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Rauora",
+        "headshots": 29,
+        "teamKills": 0,
+        "matchesWon": 49,
+        "timePlayed": "31h",
+        "winPercent": 45.21,
+        "firstBloods": 9,
+        "firstDeaths": 6,
+        "matchesLost": 23,
+        "clutchesLost": 6,
+        "killsPerGame": 0.76,
+        "roundsPlayed": 73,
+        "timePlayedMs": 114165206,
+        "killsPerRound": 0.75,
+        "matchesPlayed": 72,
+        "deathsPerRound": 0.74,
+        "assistsPerRound": 0.27,
+        "headshotPercent": 52.73,
+        "matchWinPercent": 68.06,
+        "headshotsPerRound": 0.4
+      },
+      {
+        "kd": 1.39,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 42,
+        "kills": 57,
+        "deaths": 41,
+        "losses": 21,
+        "assists": 22,
+        "kills1K": 20,
+        "kills2K": 9,
+        "kills3K": 5,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Pulse",
+        "headshots": 38,
+        "teamKills": 0,
+        "matchesWon": 40,
+        "timePlayed": "7h 51m",
+        "winPercent": 66.67,
+        "firstBloods": 2,
+        "firstDeaths": 2,
+        "matchesLost": 14,
+        "clutchesLost": 2,
+        "killsPerGame": 1.06,
+        "roundsPlayed": 63,
+        "timePlayedMs": 28290847,
+        "killsPerRound": 0.9,
+        "matchesPlayed": 54,
+        "deathsPerRound": 0.65,
+        "assistsPerRound": 0.35,
+        "headshotPercent": 66.67,
+        "matchWinPercent": 74.07,
+        "headshotsPerRound": 0.6
+      },
+      {
+        "kd": 2.21,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 30,
+        "kills": 62,
+        "deaths": 28,
+        "losses": 14,
+        "assists": 16,
+        "kills1K": 13,
+        "kills2K": 11,
+        "kills3K": 5,
+        "kills4K": 3,
+        "kills5K": 0,
+        "clutches": 1,
+        "operator": "Thunderbird",
+        "headshots": 39,
+        "teamKills": 0,
+        "matchesWon": 30,
+        "timePlayed": "5h 36m",
+        "winPercent": 68.18,
+        "firstBloods": 2,
+        "firstDeaths": 2,
+        "matchesLost": 13,
+        "clutchesLost": 2,
+        "killsPerGame": 1.44,
+        "roundsPlayed": 44,
+        "timePlayedMs": 20183327,
+        "killsPerRound": 1.41,
+        "matchesPlayed": 43,
+        "deathsPerRound": 0.64,
+        "assistsPerRound": 0.36,
+        "headshotPercent": 62.9,
+        "matchWinPercent": 69.77,
+        "headshotsPerRound": 0.89
+      },
+      {
+        "kd": 1.03,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 25,
+        "kills": 30,
+        "deaths": 29,
+        "losses": 17,
+        "assists": 14,
+        "kills1K": 13,
+        "kills2K": 5,
+        "kills3K": 1,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Maestro",
+        "headshots": 18,
+        "teamKills": 1,
+        "matchesWon": 26,
+        "timePlayed": "9h 40m",
+        "winPercent": 59.52,
+        "firstBloods": 3,
+        "firstDeaths": 1,
+        "matchesLost": 13,
+        "clutchesLost": 3,
+        "killsPerGame": 0.77,
+        "roundsPlayed": 42,
+        "timePlayedMs": 34852405,
+        "killsPerRound": 0.71,
+        "matchesPlayed": 39,
+        "deathsPerRound": 0.69,
+        "assistsPerRound": 0.33,
+        "headshotPercent": 60,
+        "matchWinPercent": 66.67,
+        "headshotsPerRound": 0.43
+      },
+      {
+        "kd": 1.33,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 24,
+        "kills": 32,
+        "deaths": 24,
+        "losses": 11,
+        "assists": 6,
+        "kills1K": 7,
+        "kills2K": 8,
+        "kills3K": 3,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Rook",
+        "headshots": 21,
+        "teamKills": 1,
+        "matchesWon": 17,
+        "timePlayed": "8h 14m",
+        "winPercent": 68.57,
+        "firstBloods": 3,
+        "firstDeaths": 0,
+        "matchesLost": 11,
+        "clutchesLost": 1,
+        "killsPerGame": 1.14,
+        "roundsPlayed": 35,
+        "timePlayedMs": 29682550,
+        "killsPerRound": 0.91,
+        "matchesPlayed": 28,
+        "deathsPerRound": 0.69,
+        "assistsPerRound": 0.17,
+        "headshotPercent": 65.63,
+        "matchWinPercent": 60.71,
+        "headshotsPerRound": 0.6
+      },
+      {
+        "kd": 1.4,
+        "aces": 0,
+        "side": "Attacker",
+        "wins": 16,
+        "kills": 21,
+        "deaths": 15,
+        "losses": 9,
+        "assists": 4,
+        "kills1K": 7,
+        "kills2K": 4,
+        "kills3K": 2,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 1,
+        "operator": "Fuze",
+        "headshots": 8,
+        "teamKills": 0,
+        "matchesWon": 16,
+        "timePlayed": "5h 40m",
+        "winPercent": 64,
+        "firstBloods": 2,
+        "firstDeaths": 2,
+        "matchesLost": 9,
+        "clutchesLost": 2,
+        "killsPerGame": 0.84,
+        "roundsPlayed": 25,
+        "timePlayedMs": 20418347,
+        "killsPerRound": 0.84,
+        "matchesPlayed": 25,
+        "deathsPerRound": 0.6,
+        "assistsPerRound": 0.16,
+        "headshotPercent": 38.1,
+        "matchWinPercent": 64,
+        "headshotsPerRound": 0.32
+      },
+      {
+        "kd": 1.64,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 12,
+        "kills": 18,
+        "deaths": 11,
+        "losses": 7,
+        "assists": 6,
+        "kills1K": 5,
+        "kills2K": 3,
+        "kills3K": 1,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 1,
+        "operator": "Echo",
+        "headshots": 13,
+        "teamKills": 0,
+        "matchesWon": 13,
+        "timePlayed": "4h 42m",
+        "winPercent": 63.16,
+        "firstBloods": 0,
+        "firstDeaths": 1,
+        "matchesLost": 6,
+        "clutchesLost": 0,
+        "killsPerGame": 0.95,
+        "roundsPlayed": 19,
+        "timePlayedMs": 16955494,
+        "killsPerRound": 0.95,
+        "matchesPlayed": 19,
+        "deathsPerRound": 0.58,
+        "assistsPerRound": 0.32,
+        "headshotPercent": 72.22,
+        "matchWinPercent": 68.42,
+        "headshotsPerRound": 0.68
+      },
+      {
+        "kd": 1.09,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 5,
+        "kills": 12,
+        "deaths": 11,
+        "losses": 7,
+        "assists": 4,
+        "kills1K": 4,
+        "kills2K": 2,
+        "kills3K": 0,
+        "kills4K": 1,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Caveira",
+        "headshots": 3,
+        "teamKills": 0,
+        "matchesWon": 6,
+        "timePlayed": "3h 08m",
+        "winPercent": 41.67,
+        "firstBloods": 1,
+        "firstDeaths": 1,
+        "matchesLost": 5,
+        "clutchesLost": 2,
+        "killsPerGame": 1.09,
+        "roundsPlayed": 12,
+        "timePlayedMs": 11312944,
+        "killsPerRound": 1,
+        "matchesPlayed": 11,
+        "deathsPerRound": 0.92,
+        "assistsPerRound": 0.33,
+        "headshotPercent": 25,
+        "matchWinPercent": 54.55,
+        "headshotsPerRound": 0.25
+      },
+      {
+        "kd": 1.22,
+        "aces": 0,
+        "side": "Defender",
+        "wins": 7,
+        "kills": 11,
+        "deaths": 9,
+        "losses": 3,
+        "assists": 2,
+        "kills1K": 0,
+        "kills2K": 4,
+        "kills3K": 1,
+        "kills4K": 0,
+        "kills5K": 0,
+        "clutches": 0,
+        "operator": "Noor",
+        "headshots": 5,
+        "teamKills": 0,
+        "matchesWon": 8,
+        "timePlayed": "4h 20m",
+        "winPercent": 70,
+        "firstBloods": 1,
+        "firstDeaths": 3,
+        "matchesLost": 1,
+        "clutchesLost": 1,
+        "killsPerGame": 1.22,
+        "roundsPlayed": 10,
+        "timePlayedMs": 15630184,
+        "killsPerRound": 1.1,
+        "matchesPlayed": 9,
+        "deathsPerRound": 0.9,
+        "assistsPerRound": 0.2,
+        "headshotPercent": 45.45,
+        "matchWinPercent": 88.89,
+        "headshotsPerRound": 0.5
+      }
+    ],
+    "seasonYear": "all",
+    "sessionType": "all",
+    "platformType": "uplay",
+    "seasonNumber": null,
+    "platform_families_full_profiles": [
+      {
+        "profile_id": "3cc51897-49c4-45f6-af9d-66507b8ef0e1",
+        "board_ids_full_profiles": [
+          {
+            "board_id": "ranked",
+            "full_profiles": [
+              {
+                "season_id": 43,
+                "profile": {
+                  "rank": 40,
+                  "rank_points": 5420,
+                  "max_rank": 40,
+                  "max_rank_points": 5512,
+                  "kills": 1120,
+                  "deaths": 762,
+                  "wins": 139,
+                  "losses": 59,
+                  "abandon": 1,
+                  "update_time": "0001-01-01T00:00:00+00:00"
+                },
+                "season_statistics": {
+                  "kills": 1120,
+                  "deaths": 762,
+                  "match_outcomes": {
+                    "wins": 139,
+                    "losses": 59,
+                    "abandons": 1
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "board_id": "ranked_solo",
+            "playlist": "solo_duo",
+            "full_profiles": [
+              {
+                "profile": {
+                  "rank": 0,
+                  "wins": 0,
+                  "kills": 0,
+                  "deaths": 0,
+                  "losses": 0,
+                  "abandon": 0,
+                  "max_rank": 0,
+                  "rank_points": 0,
+                  "update_time": "2026-12-02T06:50:06.029Z",
+                  "max_rank_points": 0,
+                  "top_rank_position": 0
+                },
+                "season_id": 44,
+                "season_statistics": {
+                  "kills": 0,
+                  "deaths": 0,
+                  "match_outcomes": {
+                    "wins": 0,
+                    "losses": 0,
+                    "abandons": 0,
+                    "placements": {
+                      "progress": [],
+                      "games_required": 5
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "board_id": "standard",
+            "full_profiles": [
+              {
+                "season_id": 43,
+                "profile": {
+                  "rank": 0,
+                  "rank_points": 0,
+                  "max_rank": 0,
+                  "max_rank_points": 0,
+                  "kills": 15,
+                  "deaths": 5,
+                  "wins": 1,
+                  "losses": 1,
+                  "abandon": 0,
+                  "update_time": "0001-01-01T00:00:00+00:00"
+                },
+                "season_statistics": {
+                  "kills": 15,
+                  "deaths": 5,
+                  "match_outcomes": {
+                    "wins": 1,
+                    "losses": 1,
+                    "abandons": 0
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "board_id": "casual",
+            "full_profiles": [
+              {
+                "season_id": 40,
+                "profile": {
+                  "rank": 0,
+                  "rank_points": 0,
+                  "max_rank": 0,
+                  "max_rank_points": 0,
+                  "kills": 39,
+                  "deaths": 10,
+                  "wins": 2,
+                  "losses": 3,
+                  "abandon": 0,
+                  "update_time": "0001-01-01T00:00:00+00:00"
+                },
+                "season_statistics": {
+                  "kills": 39,
+                  "deaths": 10,
+                  "match_outcomes": {
+                    "wins": 2,
+                    "losses": 3,
+                    "abandons": 0
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "data": {
+      "platformInfo": {
+        "platformSlug": "ubi",
+        "platformUserId": "3cc51897-49c4-45f6-af9d-66507b8ef0e1",
+        "platformUserHandle": "Beaulo",
+        "avatarUrl": "https://ubisoft-avatars.akamaized.net/3cc51897-49c4-45f6-af9d-66507b8ef0e1/default_256_256.png"
+      },
+      "metadata": {
+        "currentSeason": 44,
+        "clearanceLevel": 1553,
+        "battlepassLevel": 210
+      },
+      "segments": [
+        {
+          "type": "season",
+          "attributes": {
+            "season": 43,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Split Fire",
+            "seasonName": "Split Fire",
+            "shortName": "Y11S3",
+            "color": "#f5d36c",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 199,
+              "displayValue": "199"
+            },
+            "matchesWon": {
+              "value": 139,
+              "displayValue": "139"
+            },
+            "matchesLost": {
+              "value": 59,
+              "displayValue": "59"
+            },
+            "kills": {
+              "value": 1120,
+              "displayValue": "1,120"
+            },
+            "deaths": {
+              "value": 762,
+              "displayValue": "762"
+            },
+            "kdRatio": {
+              "value": 1.4698162729658792,
+              "displayValue": "1.47"
+            },
+            "rankPoints": {
+              "value": 5420,
+              "displayValue": "5,420"
+            },
+            "maxRankPoints": {
+              "value": 5512,
+              "displayValue": "5,512"
+            },
+            "timePlayed": {
+              "value": 1481189715,
+              "displayValue": "411h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 42,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "System Override",
+            "seasonName": "System Override",
+            "shortName": "Y11S2",
+            "color": "#fd6e72",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 325,
+              "displayValue": "325"
+            },
+            "matchesWon": {
+              "value": 200,
+              "displayValue": "200"
+            },
+            "matchesLost": {
+              "value": 125,
+              "displayValue": "125"
+            },
+            "kills": {
+              "value": 1947,
+              "displayValue": "1,947"
+            },
+            "deaths": {
+              "value": 1338,
+              "displayValue": "1,338"
+            },
+            "kdRatio": {
+              "value": 1.4551569506726458,
+              "displayValue": "1.46"
+            },
+            "rankPoints": {
+              "value": 5088,
+              "displayValue": "5,088"
+            },
+            "maxRankPoints": {
+              "value": 5160,
+              "displayValue": "5,160"
+            },
+            "timePlayed": {
+              "value": 2832991021,
+              "displayValue": "786h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 41,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Silent Hunt",
+            "seasonName": "Silent Hunt",
+            "shortName": "Y11S1",
+            "color": "#a0daae",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 582,
+              "displayValue": "582"
+            },
+            "matchesWon": {
+              "value": 425,
+              "displayValue": "425"
+            },
+            "matchesLost": {
+              "value": 155,
+              "displayValue": "155"
+            },
+            "kills": {
+              "value": 3480,
+              "displayValue": "3,480"
+            },
+            "deaths": {
+              "value": 2198,
+              "displayValue": "2,198"
+            },
+            "kdRatio": {
+              "value": 1.5832575068243857,
+              "displayValue": "1.58"
+            },
+            "rankPoints": {
+              "value": 4746,
+              "displayValue": "4,746"
+            },
+            "maxRankPoints": {
+              "value": 4896,
+              "displayValue": "4,896"
+            },
+            "timePlayed": {
+              "value": 4502422058,
+              "displayValue": "1,250h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 40,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Tenfold Pursuit",
+            "seasonName": "Tenfold Pursuit",
+            "shortName": "Y10S4",
+            "color": "#8a717a",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 439,
+              "displayValue": "439"
+            },
+            "matchesWon": {
+              "value": 280,
+              "displayValue": "280"
+            },
+            "matchesLost": {
+              "value": 155,
+              "displayValue": "155"
+            },
+            "kills": {
+              "value": 2582,
+              "displayValue": "2,582"
+            },
+            "deaths": {
+              "value": 1704,
+              "displayValue": "1,704"
+            },
+            "kdRatio": {
+              "value": 1.5152582159624413,
+              "displayValue": "1.52"
+            },
+            "rankPoints": {
+              "value": 4550,
+              "displayValue": "4,550"
+            },
+            "maxRankPoints": {
+              "value": 4756,
+              "displayValue": "4,756"
+            },
+            "timePlayed": {
+              "value": 3510710652,
+              "displayValue": "975h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 39,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "High Stakes",
+            "seasonName": "High Stakes",
+            "shortName": "Y10S3",
+            "color": "#b43018",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 292,
+              "displayValue": "292"
+            },
+            "matchesWon": {
+              "value": 171,
+              "displayValue": "171"
+            },
+            "matchesLost": {
+              "value": 118,
+              "displayValue": "118"
+            },
+            "kills": {
+              "value": 1748,
+              "displayValue": "1,748"
+            },
+            "deaths": {
+              "value": 1150,
+              "displayValue": "1,150"
+            },
+            "kdRatio": {
+              "value": 1.52,
+              "displayValue": "1.52"
+            },
+            "rankPoints": {
+              "value": 4386,
+              "displayValue": "4,386"
+            },
+            "maxRankPoints": {
+              "value": 4678,
+              "displayValue": "4,678"
+            },
+            "timePlayed": {
+              "value": 2266482997,
+              "displayValue": "629h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 38,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Daybreak",
+            "seasonName": "Daybreak",
+            "shortName": "Y10S2",
+            "color": "#e55536",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 351,
+              "displayValue": "351"
+            },
+            "matchesWon": {
+              "value": 266,
+              "displayValue": "266"
+            },
+            "matchesLost": {
+              "value": 84,
+              "displayValue": "84"
+            },
+            "kills": {
+              "value": 2055,
+              "displayValue": "2,055"
+            },
+            "deaths": {
+              "value": 1311,
+              "displayValue": "1,311"
+            },
+            "kdRatio": {
+              "value": 1.5675057208237986,
+              "displayValue": "1.57"
+            },
+            "rankPoints": {
+              "value": 4718,
+              "displayValue": "4,718"
+            },
+            "maxRankPoints": {
+              "value": 4919,
+              "displayValue": "4,919"
+            },
+            "timePlayed": {
+              "value": 2545679558,
+              "displayValue": "707h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 37,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Prep Phase",
+            "seasonName": "Prep Phase",
+            "shortName": "Y10S1",
+            "color": "#e87930",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 455,
+              "displayValue": "455"
+            },
+            "matchesWon": {
+              "value": 290,
+              "displayValue": "290"
+            },
+            "matchesLost": {
+              "value": 162,
+              "displayValue": "162"
+            },
+            "kills": {
+              "value": 2772,
+              "displayValue": "2,772"
+            },
+            "deaths": {
+              "value": 1809,
+              "displayValue": "1,809"
+            },
+            "kdRatio": {
+              "value": 1.5323383084577114,
+              "displayValue": "1.53"
+            },
+            "rankPoints": {
+              "value": 4532,
+              "displayValue": "4,532"
+            },
+            "maxRankPoints": {
+              "value": 4891,
+              "displayValue": "4,891"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 36,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Collision Point",
+            "seasonName": "Collision Point",
+            "shortName": "Y9S4",
+            "color": "#c1922c",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 136,
+              "displayValue": "136"
+            },
+            "matchesWon": {
+              "value": 90,
+              "displayValue": "90"
+            },
+            "matchesLost": {
+              "value": 45,
+              "displayValue": "45"
+            },
+            "kills": {
+              "value": 835,
+              "displayValue": "835"
+            },
+            "deaths": {
+              "value": 526,
+              "displayValue": "526"
+            },
+            "kdRatio": {
+              "value": 1.5874524714828897,
+              "displayValue": "1.59"
+            },
+            "rankPoints": {
+              "value": 4503,
+              "displayValue": "4,503"
+            },
+            "maxRankPoints": {
+              "value": 4603,
+              "displayValue": "4,603"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 35,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Twin Shells",
+            "seasonName": "Twin Shells",
+            "shortName": "Y9S3",
+            "color": "#9e3cc2",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 148,
+              "displayValue": "148"
+            },
+            "matchesWon": {
+              "value": 101,
+              "displayValue": "101"
+            },
+            "matchesLost": {
+              "value": 47,
+              "displayValue": "47"
+            },
+            "kills": {
+              "value": 958,
+              "displayValue": "958"
+            },
+            "deaths": {
+              "value": 543,
+              "displayValue": "543"
+            },
+            "kdRatio": {
+              "value": 1.7642725598526703,
+              "displayValue": "1.76"
+            },
+            "rankPoints": {
+              "value": 4610,
+              "displayValue": "4,610"
+            },
+            "maxRankPoints": {
+              "value": 4623,
+              "displayValue": "4,623"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 34,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "New Blood",
+            "seasonName": "New Blood",
+            "shortName": "Y9S2",
+            "color": "#f58223",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 103,
+              "displayValue": "103"
+            },
+            "matchesWon": {
+              "value": 72,
+              "displayValue": "72"
+            },
+            "matchesLost": {
+              "value": 30,
+              "displayValue": "30"
+            },
+            "kills": {
+              "value": 608,
+              "displayValue": "608"
+            },
+            "deaths": {
+              "value": 354,
+              "displayValue": "354"
+            },
+            "kdRatio": {
+              "value": 1.7175141242937852,
+              "displayValue": "1.72"
+            },
+            "rankPoints": {
+              "value": 4597,
+              "displayValue": "4,597"
+            },
+            "maxRankPoints": {
+              "value": 4606,
+              "displayValue": "4,606"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 33,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Deadly Omen",
+            "seasonName": "Deadly Omen",
+            "shortName": "Y9S1",
+            "color": "#f14b37",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 238,
+              "displayValue": "238"
+            },
+            "matchesWon": {
+              "value": 161,
+              "displayValue": "161"
+            },
+            "matchesLost": {
+              "value": 77,
+              "displayValue": "77"
+            },
+            "kills": {
+              "value": 1435,
+              "displayValue": "1,435"
+            },
+            "deaths": {
+              "value": 885,
+              "displayValue": "885"
+            },
+            "kdRatio": {
+              "value": 1.6214689265536724,
+              "displayValue": "1.62"
+            },
+            "rankPoints": {
+              "value": 4645,
+              "displayValue": "4,645"
+            },
+            "maxRankPoints": {
+              "value": 4687,
+              "displayValue": "4,687"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 32,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Deep Freeze",
+            "seasonName": "Deep Freeze",
+            "shortName": "Y8S4",
+            "color": "#55a1aa",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 94,
+              "displayValue": "94"
+            },
+            "matchesWon": {
+              "value": 70,
+              "displayValue": "70"
+            },
+            "matchesLost": {
+              "value": 24,
+              "displayValue": "24"
+            },
+            "kills": {
+              "value": 527,
+              "displayValue": "527"
+            },
+            "deaths": {
+              "value": 339,
+              "displayValue": "339"
+            },
+            "kdRatio": {
+              "value": 1.5545722713864307,
+              "displayValue": "1.55"
+            },
+            "rankPoints": {
+              "value": 4535,
+              "displayValue": "4,535"
+            },
+            "maxRankPoints": {
+              "value": 4541,
+              "displayValue": "4,541"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 31,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Heavy Mettle",
+            "seasonName": "Heavy Mettle",
+            "shortName": "Y8S3",
+            "color": "#fe7e00",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 317,
+              "displayValue": "317"
+            },
+            "matchesWon": {
+              "value": 224,
+              "displayValue": "224"
+            },
+            "matchesLost": {
+              "value": 93,
+              "displayValue": "93"
+            },
+            "kills": {
+              "value": 1901,
+              "displayValue": "1,901"
+            },
+            "deaths": {
+              "value": 1268,
+              "displayValue": "1,268"
+            },
+            "kdRatio": {
+              "value": 1.499211356466877,
+              "displayValue": "1.50"
+            },
+            "rankPoints": {
+              "value": 4764,
+              "displayValue": "4,764"
+            },
+            "maxRankPoints": {
+              "value": 4790,
+              "displayValue": "4,790"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 30,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Dread Factor",
+            "seasonName": "Dread Factor",
+            "shortName": "Y8S2",
+            "color": "#6432ef",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 376,
+              "displayValue": "376"
+            },
+            "matchesWon": {
+              "value": 242,
+              "displayValue": "242"
+            },
+            "matchesLost": {
+              "value": 133,
+              "displayValue": "133"
+            },
+            "kills": {
+              "value": 2197,
+              "displayValue": "2,197"
+            },
+            "deaths": {
+              "value": 1647,
+              "displayValue": "1,647"
+            },
+            "kdRatio": {
+              "value": 1.333940497874924,
+              "displayValue": "1.33"
+            },
+            "rankPoints": {
+              "value": 4731,
+              "displayValue": "4,731"
+            },
+            "maxRankPoints": {
+              "value": 4731,
+              "displayValue": "4,731"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 29,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Commanding Force",
+            "seasonName": "Commanding Force",
+            "shortName": "Y8S1",
+            "color": "#45abf3",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 671,
+              "displayValue": "671"
+            },
+            "matchesWon": {
+              "value": 470,
+              "displayValue": "470"
+            },
+            "matchesLost": {
+              "value": 200,
+              "displayValue": "200"
+            },
+            "kills": {
+              "value": 4011,
+              "displayValue": "4,011"
+            },
+            "deaths": {
+              "value": 2826,
+              "displayValue": "2,826"
+            },
+            "kdRatio": {
+              "value": 1.4193205944798302,
+              "displayValue": "1.42"
+            },
+            "rankPoints": {
+              "value": 6352,
+              "displayValue": "6,352"
+            },
+            "maxRankPoints": {
+              "value": 6448,
+              "displayValue": "6,448"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 28,
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Solar Raid",
+            "seasonName": "Solar Raid",
+            "shortName": "Y7S4",
+            "color": "#d03314",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 250,
+              "displayValue": "250"
+            },
+            "matchesWon": {
+              "value": 176,
+              "displayValue": "176"
+            },
+            "matchesLost": {
+              "value": 73,
+              "displayValue": "73"
+            },
+            "kills": {
+              "value": 1347,
+              "displayValue": "1,347"
+            },
+            "deaths": {
+              "value": 1023,
+              "displayValue": "1,023"
+            },
+            "kdRatio": {
+              "value": 1.316715542521994,
+              "displayValue": "1.32"
+            },
+            "rankPoints": {
+              "value": 5991,
+              "displayValue": "5,991"
+            },
+            "maxRankPoints": {
+              "value": 6268,
+              "displayValue": "6,268"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 27,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Brutal Swarm",
+            "seasonName": "Brutal Swarm",
+            "shortName": "Y7S3",
+            "color": "#dac925",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 92,
+              "displayValue": "92"
+            },
+            "matchesWon": {
+              "value": 65,
+              "displayValue": "65"
+            },
+            "matchesLost": {
+              "value": 27,
+              "displayValue": "27"
+            },
+            "kills": {
+              "value": 548,
+              "displayValue": "548"
+            },
+            "deaths": {
+              "value": 391,
+              "displayValue": "391"
+            },
+            "kdRatio": {
+              "value": 1.4015345268542199,
+              "displayValue": "1.40"
+            },
+            "mmr": {
+              "value": 4625,
+              "displayValue": "4,625"
+            },
+            "maxMmr": {
+              "value": 4708,
+              "displayValue": "4,708"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 26,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Vector Glare",
+            "seasonName": "Vector Glare",
+            "shortName": "Y7S2",
+            "color": "#60cdb0",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 26,
+              "displayValue": "26"
+            },
+            "matchesWon": {
+              "value": 17,
+              "displayValue": "17"
+            },
+            "matchesLost": {
+              "value": 9,
+              "displayValue": "9"
+            },
+            "kills": {
+              "value": 116,
+              "displayValue": "116"
+            },
+            "deaths": {
+              "value": 103,
+              "displayValue": "103"
+            },
+            "kdRatio": {
+              "value": 1.1262135922330097,
+              "displayValue": "1.13"
+            },
+            "mmr": {
+              "value": 4314,
+              "displayValue": "4,314"
+            },
+            "maxMmr": {
+              "value": 4314,
+              "displayValue": "4,314"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 25,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Demon Veil",
+            "seasonName": "Demon Veil",
+            "shortName": "Y7S1",
+            "color": "#ffb52c",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 167,
+              "displayValue": "167"
+            },
+            "matchesWon": {
+              "value": 122,
+              "displayValue": "122"
+            },
+            "matchesLost": {
+              "value": 45,
+              "displayValue": "45"
+            },
+            "kills": {
+              "value": 917,
+              "displayValue": "917"
+            },
+            "deaths": {
+              "value": 726,
+              "displayValue": "726"
+            },
+            "kdRatio": {
+              "value": 1.2630853994490359,
+              "displayValue": "1.26"
+            },
+            "mmr": {
+              "value": 5371,
+              "displayValue": "5,371"
+            },
+            "maxMmr": {
+              "value": 5853,
+              "displayValue": "5,853"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 24,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "High Calibre",
+            "seasonName": "High Calibre",
+            "shortName": "Y6S4",
+            "color": "#587624",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 82,
+              "displayValue": "82"
+            },
+            "matchesWon": {
+              "value": 66,
+              "displayValue": "66"
+            },
+            "matchesLost": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "kills": {
+              "value": 474,
+              "displayValue": "474"
+            },
+            "deaths": {
+              "value": 310,
+              "displayValue": "310"
+            },
+            "kdRatio": {
+              "value": 1.5290322580645161,
+              "displayValue": "1.53"
+            },
+            "mmr": {
+              "value": 5562,
+              "displayValue": "5,562"
+            },
+            "maxMmr": {
+              "value": 5804,
+              "displayValue": "5,804"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 23,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Crystal Guard",
+            "seasonName": "Crystal Guard",
+            "shortName": "Y6S3",
+            "color": "#ffa200",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 141,
+              "displayValue": "141"
+            },
+            "matchesWon": {
+              "value": 106,
+              "displayValue": "106"
+            },
+            "matchesLost": {
+              "value": 35,
+              "displayValue": "35"
+            },
+            "kills": {
+              "value": 753,
+              "displayValue": "753"
+            },
+            "deaths": {
+              "value": 612,
+              "displayValue": "612"
+            },
+            "kdRatio": {
+              "value": 1.2303921568627452,
+              "displayValue": "1.23"
+            },
+            "mmr": {
+              "value": 5526,
+              "displayValue": "5,526"
+            },
+            "maxMmr": {
+              "value": 5526,
+              "displayValue": "5,526"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 22,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "North Star",
+            "seasonName": "North Star",
+            "shortName": "Y6S2",
+            "color": "#009cbe",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 171,
+              "displayValue": "171"
+            },
+            "matchesWon": {
+              "value": 117,
+              "displayValue": "117"
+            },
+            "matchesLost": {
+              "value": 54,
+              "displayValue": "54"
+            },
+            "kills": {
+              "value": 889,
+              "displayValue": "889"
+            },
+            "deaths": {
+              "value": 720,
+              "displayValue": "720"
+            },
+            "kdRatio": {
+              "value": 1.2347222222222223,
+              "displayValue": "1.23"
+            },
+            "mmr": {
+              "value": 5064,
+              "displayValue": "5,064"
+            },
+            "maxMmr": {
+              "value": 5200,
+              "displayValue": "5,200"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 21,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Crimson Heist",
+            "seasonName": "Crimson Heist",
+            "shortName": "Y6S1",
+            "color": "#ac0000",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 165,
+              "displayValue": "165"
+            },
+            "matchesWon": {
+              "value": 125,
+              "displayValue": "125"
+            },
+            "matchesLost": {
+              "value": 40,
+              "displayValue": "40"
+            },
+            "kills": {
+              "value": 880,
+              "displayValue": "880"
+            },
+            "deaths": {
+              "value": 621,
+              "displayValue": "621"
+            },
+            "kdRatio": {
+              "value": 1.4170692431561998,
+              "displayValue": "1.42"
+            },
+            "mmr": {
+              "value": 5466,
+              "displayValue": "5,466"
+            },
+            "maxMmr": {
+              "value": 5466,
+              "displayValue": "5,466"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 20,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Neon Dawn",
+            "seasonName": "Neon Dawn",
+            "shortName": "Y5S4",
+            "color": "#d14007",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 405,
+              "displayValue": "405"
+            },
+            "matchesWon": {
+              "value": 281,
+              "displayValue": "281"
+            },
+            "matchesLost": {
+              "value": 123,
+              "displayValue": "123"
+            },
+            "kills": {
+              "value": 1977,
+              "displayValue": "1,977"
+            },
+            "deaths": {
+              "value": 1515,
+              "displayValue": "1,515"
+            },
+            "kdRatio": {
+              "value": 1.304950495049505,
+              "displayValue": "1.30"
+            },
+            "mmr": {
+              "value": 5777,
+              "displayValue": "5,777"
+            },
+            "maxMmr": {
+              "value": 6025,
+              "displayValue": "6,025"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 19,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Shadow Legacy",
+            "seasonName": "Shadow Legacy",
+            "shortName": "Y5S3",
+            "color": "#6ca511",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 177,
+              "displayValue": "177"
+            },
+            "matchesWon": {
+              "value": 119,
+              "displayValue": "119"
+            },
+            "matchesLost": {
+              "value": 58,
+              "displayValue": "58"
+            },
+            "kills": {
+              "value": 937,
+              "displayValue": "937"
+            },
+            "deaths": {
+              "value": 739,
+              "displayValue": "739"
+            },
+            "kdRatio": {
+              "value": 1.2679296346414073,
+              "displayValue": "1.27"
+            },
+            "mmr": {
+              "value": 5355,
+              "displayValue": "5,355"
+            },
+            "maxMmr": {
+              "value": 5355,
+              "displayValue": "5,355"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 18,
+            "gamemode": "pvp_ranked",
+            "region": "global",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Steel Wave",
+            "seasonName": "Steel Wave",
+            "shortName": "Y5S2",
+            "color": "#2b7f9b",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 169,
+              "displayValue": "169"
+            },
+            "matchesWon": {
+              "value": 117,
+              "displayValue": "117"
+            },
+            "matchesLost": {
+              "value": 52,
+              "displayValue": "52"
+            },
+            "kills": {
+              "value": 780,
+              "displayValue": "780"
+            },
+            "deaths": {
+              "value": 677,
+              "displayValue": "677"
+            },
+            "kdRatio": {
+              "value": 1.1521418020679468,
+              "displayValue": "1.15"
+            },
+            "mmr": {
+              "value": 4971,
+              "displayValue": "4,971"
+            },
+            "maxMmr": {
+              "value": 5334,
+              "displayValue": "5,334"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 17,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Void Edge",
+            "seasonName": "Void Edge",
+            "shortName": "Y5S1",
+            "color": "#946a97",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 238,
+              "displayValue": "238"
+            },
+            "matchesWon": {
+              "value": 173,
+              "displayValue": "173"
+            },
+            "matchesLost": {
+              "value": 64,
+              "displayValue": "64"
+            },
+            "kills": {
+              "value": 1120,
+              "displayValue": "1,120"
+            },
+            "deaths": {
+              "value": 986,
+              "displayValue": "986"
+            },
+            "kdRatio": {
+              "value": 1.1359026369168357,
+              "displayValue": "1.14"
+            },
+            "mmr": {
+              "value": 5272,
+              "displayValue": "5,272"
+            },
+            "maxMmr": {
+              "value": 5395,
+              "displayValue": "5,395"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 16,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Shifting Tides",
+            "seasonName": "Shifting Tides",
+            "shortName": "Y4S4",
+            "color": "#089eb3",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 253,
+              "displayValue": "253"
+            },
+            "matchesWon": {
+              "value": 164,
+              "displayValue": "164"
+            },
+            "matchesLost": {
+              "value": 89,
+              "displayValue": "89"
+            },
+            "kills": {
+              "value": 1355,
+              "displayValue": "1,355"
+            },
+            "deaths": {
+              "value": 1132,
+              "displayValue": "1,132"
+            },
+            "kdRatio": {
+              "value": 1.1969964664310955,
+              "displayValue": "1.20"
+            },
+            "mmr": {
+              "value": 5083,
+              "displayValue": "5,083"
+            },
+            "maxMmr": {
+              "value": 5298,
+              "displayValue": "5,298"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 15,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Ember Rise",
+            "seasonName": "Ember Rise",
+            "shortName": "Y4S3",
+            "color": "#156309",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 285,
+              "displayValue": "285"
+            },
+            "matchesWon": {
+              "value": 191,
+              "displayValue": "191"
+            },
+            "matchesLost": {
+              "value": 92,
+              "displayValue": "92"
+            },
+            "kills": {
+              "value": 1433,
+              "displayValue": "1,433"
+            },
+            "deaths": {
+              "value": 1268,
+              "displayValue": "1,268"
+            },
+            "kdRatio": {
+              "value": 1.1301261829652998,
+              "displayValue": "1.13"
+            },
+            "mmr": {
+              "value": 5023,
+              "displayValue": "5,023"
+            },
+            "maxMmr": {
+              "value": 5143,
+              "displayValue": "5,143"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 14,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Phantom Sight",
+            "seasonName": "Phantom Sight",
+            "shortName": "Y4S2",
+            "color": "#304395",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 283,
+              "displayValue": "283"
+            },
+            "matchesWon": {
+              "value": 168,
+              "displayValue": "168"
+            },
+            "matchesLost": {
+              "value": 113,
+              "displayValue": "113"
+            },
+            "kills": {
+              "value": 1488,
+              "displayValue": "1,488"
+            },
+            "deaths": {
+              "value": 1282,
+              "displayValue": "1,282"
+            },
+            "kdRatio": {
+              "value": 1.1606864274570983,
+              "displayValue": "1.16"
+            },
+            "mmr": {
+              "value": 4268,
+              "displayValue": "4,268"
+            },
+            "maxMmr": {
+              "value": 4677,
+              "displayValue": "4,677"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 13,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Burnt Horizon",
+            "seasonName": "Burnt Horizon",
+            "shortName": "Y4S1",
+            "color": "#d2005a",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 454,
+              "displayValue": "454"
+            },
+            "matchesWon": {
+              "value": 281,
+              "displayValue": "281"
+            },
+            "matchesLost": {
+              "value": 171,
+              "displayValue": "171"
+            },
+            "kills": {
+              "value": 2280,
+              "displayValue": "2,280"
+            },
+            "deaths": {
+              "value": 2021,
+              "displayValue": "2,021"
+            },
+            "kdRatio": {
+              "value": 1.128154379020287,
+              "displayValue": "1.13"
+            },
+            "mmr": {
+              "value": 4461,
+              "displayValue": "4,461"
+            },
+            "maxMmr": {
+              "value": 5262,
+              "displayValue": "5,262"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 12,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Wind Bastion",
+            "seasonName": "Wind Bastion",
+            "shortName": "Y3S4",
+            "color": "#aa854f",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 333,
+              "displayValue": "333"
+            },
+            "matchesWon": {
+              "value": 214,
+              "displayValue": "214"
+            },
+            "matchesLost": {
+              "value": 117,
+              "displayValue": "117"
+            },
+            "kills": {
+              "value": 1799,
+              "displayValue": "1,799"
+            },
+            "deaths": {
+              "value": 1500,
+              "displayValue": "1,500"
+            },
+            "kdRatio": {
+              "value": 1.1993333333333334,
+              "displayValue": "1.20"
+            },
+            "mmr": {
+              "value": 4982,
+              "displayValue": "4,982"
+            },
+            "maxMmr": {
+              "value": 5048,
+              "displayValue": "5,048"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 11,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Grim Sky",
+            "seasonName": "Grim Sky",
+            "shortName": "Y3S3",
+            "color": "#81a0c1",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 415,
+              "displayValue": "415"
+            },
+            "matchesWon": {
+              "value": 269,
+              "displayValue": "269"
+            },
+            "matchesLost": {
+              "value": 145,
+              "displayValue": "145"
+            },
+            "kills": {
+              "value": 1599,
+              "displayValue": "1,599"
+            },
+            "deaths": {
+              "value": 1353,
+              "displayValue": "1,353"
+            },
+            "kdRatio": {
+              "value": 1.1818181818181819,
+              "displayValue": "1.18"
+            },
+            "mmr": {
+              "value": 4880,
+              "displayValue": "4,880"
+            },
+            "maxMmr": {
+              "value": 4933,
+              "displayValue": "4,933"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 10,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Para Bellum",
+            "seasonName": "Para Bellum",
+            "shortName": "Y3S2",
+            "color": "#949f39",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 705,
+              "displayValue": "705"
+            },
+            "matchesWon": {
+              "value": 449,
+              "displayValue": "449"
+            },
+            "matchesLost": {
+              "value": 253,
+              "displayValue": "253"
+            },
+            "kills": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "deaths": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kdRatio": {
+              "value": 0,
+              "displayValue": "0.00"
+            },
+            "mmr": {
+              "value": 5135,
+              "displayValue": "5,135"
+            },
+            "maxMmr": {
+              "value": 5259,
+              "displayValue": "5,259"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 9,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Chimera",
+            "seasonName": "Chimera",
+            "shortName": "Y3S1",
+            "color": "#ffc113",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 395,
+              "displayValue": "395"
+            },
+            "matchesWon": {
+              "value": 248,
+              "displayValue": "248"
+            },
+            "matchesLost": {
+              "value": 142,
+              "displayValue": "142"
+            },
+            "kills": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "deaths": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kdRatio": {
+              "value": 0,
+              "displayValue": "0.00"
+            },
+            "mmr": {
+              "value": 4860,
+              "displayValue": "4,860"
+            },
+            "maxMmr": {
+              "value": 5152,
+              "displayValue": "5,152"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 8,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "White Noise",
+            "seasonName": "White Noise",
+            "shortName": "Y2S4",
+            "color": "#006543",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 775,
+              "displayValue": "775"
+            },
+            "matchesWon": {
+              "value": 458,
+              "displayValue": "458"
+            },
+            "matchesLost": {
+              "value": 314,
+              "displayValue": "314"
+            },
+            "kills": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "deaths": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kdRatio": {
+              "value": 0,
+              "displayValue": "0.00"
+            },
+            "mmr": {
+              "value": 4508,
+              "displayValue": "4,508"
+            },
+            "maxMmr": {
+              "value": 4649,
+              "displayValue": "4,649"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 7,
+            "gamemode": "pvp_ranked",
+            "region": "ncsa",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Blood Orchid",
+            "seasonName": "Blood Orchid",
+            "shortName": "Y2S3",
+            "color": "#ca361c",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 537,
+              "displayValue": "537"
+            },
+            "matchesWon": {
+              "value": 319,
+              "displayValue": "319"
+            },
+            "matchesLost": {
+              "value": 216,
+              "displayValue": "216"
+            },
+            "kills": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "deaths": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kdRatio": {
+              "value": 0,
+              "displayValue": "0.00"
+            },
+            "mmr": {
+              "value": 4424,
+              "displayValue": "4,424"
+            },
+            "maxMmr": {
+              "value": 4643,
+              "displayValue": "4,643"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 6,
+            "gamemode": "pvp_ranked",
+            "region": "emea",
+            "sessionType": "ranked"
+          },
+          "metadata": {
+            "name": "Health",
+            "seasonName": "Health",
+            "shortName": "Y2S2",
+            "color": "#4a74a9",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 80,
+              "displayValue": "80"
+            },
+            "matchesWon": {
+              "value": 61,
+              "displayValue": "61"
+            },
+            "matchesLost": {
+              "value": 19,
+              "displayValue": "19"
+            },
+            "kills": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "deaths": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kdRatio": {
+              "value": 0,
+              "displayValue": "0.00"
+            },
+            "mmr": {
+              "value": 5486,
+              "displayValue": "5,486"
+            },
+            "maxMmr": {
+              "value": 5486,
+              "displayValue": "5,486"
+            }
+          }
+        },
+        {
+          "type": "overview",
+          "attributes": {},
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 14727,
+              "displayValue": "14,727"
+            },
+            "matchesWon": {
+              "value": 9841,
+              "displayValue": "9,841"
+            },
+            "matchesLost": {
+              "value": 4764,
+              "displayValue": "4,764"
+            },
+            "kills": {
+              "value": 94174,
+              "displayValue": "94,174"
+            },
+            "deaths": {
+              "value": 65112,
+              "displayValue": "65,112"
+            },
+            "kdRatio": {
+              "value": 1.45,
+              "displayValue": "1.45"
+            },
+            "timePlayed": {
+              "value": 38290711,
+              "displayValue": "10,636h"
+            }
+          }
+        },
+        {
+          "type": "gamemode",
+          "attributes": {
+            "gamemode": "pvp_ranked",
+            "sessionType": "ranked"
+          },
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 13797,
+              "displayValue": "13,797"
+            },
+            "matchesWon": {
+              "value": 9232,
+              "displayValue": "9,232"
+            },
+            "matchesLost": {
+              "value": 1676,
+              "displayValue": "1,676"
+            },
+            "kills": {
+              "value": 81793,
+              "displayValue": "81,793"
+            },
+            "deaths": {
+              "value": 59077,
+              "displayValue": "59,077"
+            },
+            "kdRatio": {
+              "value": 1.38,
+              "displayValue": "1.38"
+            },
+            "timePlayed": {
+              "value": 0,
+              "displayValue": "0s"
+            }
+          }
+        },
+        {
+          "type": "gamemode",
+          "attributes": {
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 361,
+              "displayValue": "361"
+            },
+            "matchesWon": {
+              "value": 260,
+              "displayValue": "260"
+            },
+            "matchesLost": {
+              "value": 88,
+              "displayValue": "88"
+            },
+            "kills": {
+              "value": 9181,
+              "displayValue": "9,181"
+            },
+            "deaths": {
+              "value": 4202,
+              "displayValue": "4,202"
+            },
+            "kdRatio": {
+              "value": 2.18,
+              "displayValue": "2.18"
+            },
+            "timePlayed": {
+              "value": 0,
+              "displayValue": "0s"
+            }
+          }
+        },
+        {
+          "type": "gamemode",
+          "attributes": {
+            "gamemode": "pvp_event",
+            "sessionType": "event"
+          },
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 16,
+              "displayValue": "16"
+            },
+            "matchesWon": {
+              "value": 11,
+              "displayValue": "11"
+            },
+            "matchesLost": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "kills": {
+              "value": 241,
+              "displayValue": "241"
+            },
+            "deaths": {
+              "value": 112,
+              "displayValue": "112"
+            },
+            "kdRatio": {
+              "value": 2.15,
+              "displayValue": "2.15"
+            },
+            "timePlayed": {
+              "value": 0,
+              "displayValue": "0s"
+            }
+          }
+        },
+        {
+          "type": "gamemode",
+          "attributes": {
+            "gamemode": "pvp_quickplay",
+            "sessionType": "quickplay"
+          },
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 276,
+              "displayValue": "276"
+            },
+            "matchesWon": {
+              "value": 201,
+              "displayValue": "201"
+            },
+            "matchesLost": {
+              "value": 66,
+              "displayValue": "66"
+            },
+            "kills": {
+              "value": 1613,
+              "displayValue": "1,613"
+            },
+            "deaths": {
+              "value": 759,
+              "displayValue": "759"
+            },
+            "kdRatio": {
+              "value": 2.13,
+              "displayValue": "2.13"
+            },
+            "timePlayed": {
+              "value": 0,
+              "displayValue": "0s"
+            }
+          }
+        },
+        {
+          "type": "gamemode",
+          "attributes": {
+            "gamemode": "pvp_r6cup",
+            "sessionType": "siege-cup"
+          },
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 7,
+              "displayValue": "7"
+            },
+            "matchesWon": {
+              "value": 6,
+              "displayValue": "6"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 33,
+              "displayValue": "33"
+            },
+            "deaths": {
+              "value": 28,
+              "displayValue": "28"
+            },
+            "kdRatio": {
+              "value": 1.18,
+              "displayValue": "1.18"
+            },
+            "timePlayed": {
+              "value": 0,
+              "displayValue": "0s"
+            }
+          }
+        },
+        {
+          "type": "gamemode",
+          "attributes": {
+            "gamemode": "pvp_living_game_mode",
+            "sessionType": "dual-front"
+          },
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 13,
+              "displayValue": "13"
+            },
+            "deaths": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "kdRatio": {
+              "value": 4.33,
+              "displayValue": "4.33"
+            },
+            "timePlayed": {
+              "value": 0,
+              "displayValue": "0s"
+            }
+          }
+        },
+        {
+          "type": "gamemode",
+          "attributes": {
+            "gamemode": "pvp_top_of_the_ladder",
+            "sessionType": "legends-division"
+          },
+          "metadata": {},
+          "stats": {
+            "matchesPlayed": {
+              "value": 68,
+              "displayValue": "68"
+            },
+            "matchesWon": {
+              "value": 43,
+              "displayValue": "43"
+            },
+            "matchesLost": {
+              "value": 25,
+              "displayValue": "25"
+            },
+            "kills": {
+              "value": 710,
+              "displayValue": "710"
+            },
+            "deaths": {
+              "value": 507,
+              "displayValue": "507"
+            },
+            "kdRatio": {
+              "value": 1.4,
+              "displayValue": "1.40"
+            },
+            "timePlayed": {
+              "value": 0,
+              "displayValue": "0s"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 43,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Split Fire",
+            "seasonName": "Split Fire",
+            "shortName": "Y11S3",
+            "color": "#f5d36c",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 39,
+              "displayValue": "39"
+            },
+            "matchesWon": {
+              "value": 29,
+              "displayValue": "29"
+            },
+            "matchesLost": {
+              "value": 10,
+              "displayValue": "10"
+            },
+            "kills": {
+              "value": 1099,
+              "displayValue": "1,099"
+            },
+            "deaths": {
+              "value": 447,
+              "displayValue": "447"
+            },
+            "kdRatio": {
+              "value": 2.4586129753914987,
+              "displayValue": "2.46"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 17573261,
+              "displayValue": "4h 52m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 43,
+            "gamemode": "pvp_standard",
+            "sessionType": "standard"
+          },
+          "metadata": {
+            "name": "Split Fire",
+            "seasonName": "Split Fire",
+            "shortName": "Y11S3",
+            "color": "#f5d36c",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "deaths": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "kdRatio": {
+              "value": 3,
+              "displayValue": "3.00"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 7124813,
+              "displayValue": "1h 58m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 43,
+            "gamemode": "pvp_top_of_the_ladder",
+            "sessionType": "legends-division"
+          },
+          "metadata": {
+            "name": "Split Fire",
+            "seasonName": "Split Fire",
+            "shortName": "Y11S3",
+            "color": "#f5d36c",
+            "rankType": "legends"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 68,
+              "displayValue": "68"
+            },
+            "matchesWon": {
+              "value": 43,
+              "displayValue": "43"
+            },
+            "matchesLost": {
+              "value": 25,
+              "displayValue": "25"
+            },
+            "kills": {
+              "value": 710,
+              "displayValue": "710"
+            },
+            "deaths": {
+              "value": 507,
+              "displayValue": "507"
+            },
+            "kdRatio": {
+              "value": 1.4003944773175543,
+              "displayValue": "1.40"
+            },
+            "rankPoints": {
+              "value": 5440,
+              "displayValue": "5,440"
+            },
+            "maxRankPoints": {
+              "value": 5557,
+              "displayValue": "5,557"
+            },
+            "timePlayed": {
+              "value": 1441211967,
+              "displayValue": "400h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 42,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "System Override",
+            "seasonName": "System Override",
+            "shortName": "Y11S2",
+            "color": "#fd6e72",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "matchesWon": {
+              "value": 11,
+              "displayValue": "11"
+            },
+            "matchesLost": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "kills": {
+              "value": 392,
+              "displayValue": "392"
+            },
+            "deaths": {
+              "value": 129,
+              "displayValue": "129"
+            },
+            "kdRatio": {
+              "value": 3.0387596899224807,
+              "displayValue": "3.04"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 6280342,
+              "displayValue": "1h 44m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 41,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Silent Hunt",
+            "seasonName": "Silent Hunt",
+            "shortName": "Y11S1",
+            "color": "#a0daae",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 8,
+              "displayValue": "8"
+            },
+            "matchesWon": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "matchesLost": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "kills": {
+              "value": 201,
+              "displayValue": "201"
+            },
+            "deaths": {
+              "value": 125,
+              "displayValue": "125"
+            },
+            "kdRatio": {
+              "value": 1.608,
+              "displayValue": "1.61"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 8766069,
+              "displayValue": "2h 26m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 41,
+            "gamemode": "pvp_r6cup",
+            "sessionType": "siege-cup"
+          },
+          "metadata": {
+            "name": "Silent Hunt",
+            "seasonName": "Silent Hunt",
+            "shortName": "Y11S1",
+            "color": "#a0daae",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 14,
+              "displayValue": "14"
+            },
+            "deaths": {
+              "value": 8,
+              "displayValue": "8"
+            },
+            "kdRatio": {
+              "value": 1.75,
+              "displayValue": "1.75"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 31318426,
+              "displayValue": "8h 41m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 41,
+            "gamemode": "pvp_event",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Silent Hunt",
+            "seasonName": "Silent Hunt",
+            "shortName": "Y11S1",
+            "color": "#a0daae",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 26,
+              "displayValue": "26"
+            },
+            "deaths": {
+              "value": 10,
+              "displayValue": "10"
+            },
+            "kdRatio": {
+              "value": 2.6,
+              "displayValue": "2.60"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 1604730,
+              "displayValue": "26m 44s"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 40,
+            "gamemode": "pvp_event",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Tenfold Pursuit",
+            "seasonName": "Tenfold Pursuit",
+            "shortName": "Y10S4",
+            "color": "#8a717a",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "matchesWon": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesLost": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "kills": {
+              "value": 64,
+              "displayValue": "64"
+            },
+            "deaths": {
+              "value": 16,
+              "displayValue": "16"
+            },
+            "kdRatio": {
+              "value": 4,
+              "displayValue": "4.00"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 12745398,
+              "displayValue": "3h 32m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 40,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Tenfold Pursuit",
+            "seasonName": "Tenfold Pursuit",
+            "shortName": "Y10S4",
+            "color": "#8a717a",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 102,
+              "displayValue": "102"
+            },
+            "matchesWon": {
+              "value": 72,
+              "displayValue": "72"
+            },
+            "matchesLost": {
+              "value": 30,
+              "displayValue": "30"
+            },
+            "kills": {
+              "value": 2715,
+              "displayValue": "2,715"
+            },
+            "deaths": {
+              "value": 1281,
+              "displayValue": "1,281"
+            },
+            "kdRatio": {
+              "value": 2.11943793911007,
+              "displayValue": "2.12"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 45561543,
+              "displayValue": "12h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 40,
+            "gamemode": "pvp_casual",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Tenfold Pursuit",
+            "seasonName": "Tenfold Pursuit",
+            "shortName": "Y10S4",
+            "color": "#8a717a",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "matchesWon": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesLost": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "kills": {
+              "value": 39,
+              "displayValue": "39"
+            },
+            "deaths": {
+              "value": 10,
+              "displayValue": "10"
+            },
+            "kdRatio": {
+              "value": 3.9,
+              "displayValue": "3.90"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 13825908,
+              "displayValue": "3h 50m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 39,
+            "gamemode": "pvp_standard",
+            "sessionType": "standard"
+          },
+          "metadata": {
+            "name": "High Stakes",
+            "seasonName": "High Stakes",
+            "shortName": "Y10S3",
+            "color": "#b43018",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesWon": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 14,
+              "displayValue": "14"
+            },
+            "deaths": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "kdRatio": {
+              "value": 4.666666666666667,
+              "displayValue": "4.67"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 6986235,
+              "displayValue": "1h 56m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 39,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "High Stakes",
+            "seasonName": "High Stakes",
+            "shortName": "Y10S3",
+            "color": "#b43018",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 102,
+              "displayValue": "102"
+            },
+            "matchesWon": {
+              "value": 82,
+              "displayValue": "82"
+            },
+            "matchesLost": {
+              "value": 20,
+              "displayValue": "20"
+            },
+            "kills": {
+              "value": 2792,
+              "displayValue": "2,792"
+            },
+            "deaths": {
+              "value": 1213,
+              "displayValue": "1,213"
+            },
+            "kdRatio": {
+              "value": 2.3017312448474856,
+              "displayValue": "2.30"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 46011893,
+              "displayValue": "12h"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 38,
+            "gamemode": "pvp_living_game_mode",
+            "sessionType": "dual-front"
+          },
+          "metadata": {
+            "name": "Daybreak",
+            "seasonName": "Daybreak",
+            "shortName": "Y10S2",
+            "color": "#e55536",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 13,
+              "displayValue": "13"
+            },
+            "deaths": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "kdRatio": {
+              "value": 4.333333333333333,
+              "displayValue": "4.33"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 1069152,
+              "displayValue": "17m 49s"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 38,
+            "gamemode": "pvp_event",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Daybreak",
+            "seasonName": "Daybreak",
+            "shortName": "Y10S2",
+            "color": "#e55536",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 31,
+              "displayValue": "31"
+            },
+            "deaths": {
+              "value": 7,
+              "displayValue": "7"
+            },
+            "kdRatio": {
+              "value": 4.428571428571429,
+              "displayValue": "4.43"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 7799812,
+              "displayValue": "2h 09m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 38,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Daybreak",
+            "seasonName": "Daybreak",
+            "shortName": "Y10S2",
+            "color": "#e55536",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 39,
+              "displayValue": "39"
+            },
+            "matchesWon": {
+              "value": 30,
+              "displayValue": "30"
+            },
+            "matchesLost": {
+              "value": 9,
+              "displayValue": "9"
+            },
+            "kills": {
+              "value": 1104,
+              "displayValue": "1,104"
+            },
+            "deaths": {
+              "value": 509,
+              "displayValue": "509"
+            },
+            "kdRatio": {
+              "value": 2.168958742632613,
+              "displayValue": "2.17"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "timePlayed": {
+              "value": 16471618,
+              "displayValue": "4h 34m"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 37,
+            "gamemode": "pvp_r6cup",
+            "sessionType": "siege-cup"
+          },
+          "metadata": {
+            "name": "Prep Phase",
+            "seasonName": "Prep Phase",
+            "shortName": "Y10S1",
+            "color": "#e87930",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 19,
+              "displayValue": "19"
+            },
+            "deaths": {
+              "value": 20,
+              "displayValue": "20"
+            },
+            "kdRatio": {
+              "value": 0.95,
+              "displayValue": "0.95"
+            },
+            "rankPoints": {
+              "value": null,
+              "displayValue": null
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 37,
+            "gamemode": "pvp_casual",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Prep Phase",
+            "seasonName": "Prep Phase",
+            "shortName": "Y10S1",
+            "color": "#e87930",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesWon": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 23,
+              "displayValue": "23"
+            },
+            "deaths": {
+              "value": 12,
+              "displayValue": "12"
+            },
+            "kdRatio": {
+              "value": 1.9166666666666667,
+              "displayValue": "1.92"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 34,
+            "gamemode": "pvp_casual",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "New Blood",
+            "seasonName": "New Blood",
+            "shortName": "Y9S2",
+            "color": "#f58223",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 6,
+              "displayValue": "6"
+            },
+            "matchesWon": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 27,
+              "displayValue": "27"
+            },
+            "deaths": {
+              "value": 14,
+              "displayValue": "14"
+            },
+            "kdRatio": {
+              "value": 1.9285714285714286,
+              "displayValue": "1.93"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 33,
+            "gamemode": "pvp_event",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Deadly Omen",
+            "seasonName": "Deadly Omen",
+            "shortName": "Y9S1",
+            "color": "#f14b37",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 7,
+              "displayValue": "7"
+            },
+            "deaths": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "kdRatio": {
+              "value": 1.4,
+              "displayValue": "1.40"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 32,
+            "gamemode": "pvp_casual",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Deep Freeze",
+            "seasonName": "Deep Freeze",
+            "shortName": "Y8S4",
+            "color": "#55a1aa",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 23,
+              "displayValue": "23"
+            },
+            "deaths": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "kdRatio": {
+              "value": 4.6,
+              "displayValue": "4.60"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 32,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Deep Freeze",
+            "seasonName": "Deep Freeze",
+            "shortName": "Y8S4",
+            "color": "#55a1aa",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 23,
+              "displayValue": "23"
+            },
+            "matchesWon": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "matchesLost": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "kills": {
+              "value": 445,
+              "displayValue": "445"
+            },
+            "deaths": {
+              "value": 209,
+              "displayValue": "209"
+            },
+            "kdRatio": {
+              "value": 2.1291866028708135,
+              "displayValue": "2.13"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 31,
+            "gamemode": "pvp_warmup",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Heavy Mettle",
+            "seasonName": "Heavy Mettle",
+            "shortName": "Y8S3",
+            "color": "#fe7e00",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesWon": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "deaths": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kdRatio": {
+              "value": 0,
+              "displayValue": "0.00"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 30,
+            "gamemode": "pvp_casual",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Dread Factor",
+            "seasonName": "Dread Factor",
+            "shortName": "Y8S2",
+            "color": "#6432ef",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 19,
+              "displayValue": "19"
+            },
+            "deaths": {
+              "value": 9,
+              "displayValue": "9"
+            },
+            "kdRatio": {
+              "value": 2.111111111111111,
+              "displayValue": "2.11"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 30,
+            "gamemode": "pvp_event",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Dread Factor",
+            "seasonName": "Dread Factor",
+            "shortName": "Y8S2",
+            "color": "#6432ef",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesWon": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 65,
+              "displayValue": "65"
+            },
+            "deaths": {
+              "value": 33,
+              "displayValue": "33"
+            },
+            "kdRatio": {
+              "value": 1.9696969696969697,
+              "displayValue": "1.97"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 28,
+            "gamemode": "pvp_casual",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Solar Raid",
+            "seasonName": "Solar Raid",
+            "shortName": "Y7S4",
+            "color": "#d03314",
+            "rankType": "rp"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 9,
+              "displayValue": "9"
+            },
+            "matchesWon": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 18,
+              "displayValue": "18"
+            },
+            "deaths": {
+              "value": 20,
+              "displayValue": "20"
+            },
+            "kdRatio": {
+              "value": 0.9,
+              "displayValue": "0.90"
+            },
+            "rankPoints": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "maxRankPoints": {
+              "value": null,
+              "displayValue": null
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 27,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Brutal Swarm",
+            "seasonName": "Brutal Swarm",
+            "shortName": "Y7S3",
+            "color": "#dac925",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "deaths": {
+              "value": 7,
+              "displayValue": "7"
+            },
+            "kdRatio": {
+              "value": 2.142857142857143,
+              "displayValue": "2.14"
+            },
+            "mmr": {
+              "value": 4153,
+              "displayValue": "4,153"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 27,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Brutal Swarm",
+            "seasonName": "Brutal Swarm",
+            "shortName": "Y7S3",
+            "color": "#dac925",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 22,
+              "displayValue": "22"
+            },
+            "deaths": {
+              "value": 20,
+              "displayValue": "20"
+            },
+            "kdRatio": {
+              "value": 1.1,
+              "displayValue": "1.10"
+            },
+            "mmr": {
+              "value": 4245,
+              "displayValue": "4,245"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 26,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Vector Glare",
+            "seasonName": "Vector Glare",
+            "shortName": "Y7S2",
+            "color": "#60cdb0",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 8,
+              "displayValue": "8"
+            },
+            "deaths": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "kdRatio": {
+              "value": 2,
+              "displayValue": "2.00"
+            },
+            "mmr": {
+              "value": 3970,
+              "displayValue": "3,970"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 26,
+            "gamemode": "pvp_warmup",
+            "region": "global",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Vector Glare",
+            "seasonName": "Vector Glare",
+            "shortName": "Y7S2",
+            "color": "#60cdb0",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 19,
+              "displayValue": "19"
+            },
+            "deaths": {
+              "value": 7,
+              "displayValue": "7"
+            },
+            "kdRatio": {
+              "value": 2.7142857142857144,
+              "displayValue": "2.71"
+            },
+            "mmr": {
+              "value": 3885,
+              "displayValue": "3,885"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 26,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Vector Glare",
+            "seasonName": "Vector Glare",
+            "shortName": "Y7S2",
+            "color": "#60cdb0",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 20,
+              "displayValue": "20"
+            },
+            "deaths": {
+              "value": 12,
+              "displayValue": "12"
+            },
+            "kdRatio": {
+              "value": 1.6666666666666667,
+              "displayValue": "1.67"
+            },
+            "mmr": {
+              "value": 5068,
+              "displayValue": "5,068"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 25,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Demon Veil",
+            "seasonName": "Demon Veil",
+            "shortName": "Y7S1",
+            "color": "#ffb52c",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "deaths": {
+              "value": 12,
+              "displayValue": "12"
+            },
+            "kdRatio": {
+              "value": 1.25,
+              "displayValue": "1.25"
+            },
+            "mmr": {
+              "value": 3987,
+              "displayValue": "3,987"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 25,
+            "gamemode": "pvp_warmup",
+            "region": "global",
+            "sessionType": "arcade"
+          },
+          "metadata": {
+            "name": "Demon Veil",
+            "seasonName": "Demon Veil",
+            "shortName": "Y7S1",
+            "color": "#ffb52c",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 30,
+              "displayValue": "30"
+            },
+            "matchesWon": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "matchesLost": {
+              "value": 10,
+              "displayValue": "10"
+            },
+            "kills": {
+              "value": 414,
+              "displayValue": "414"
+            },
+            "deaths": {
+              "value": 282,
+              "displayValue": "282"
+            },
+            "kdRatio": {
+              "value": 1.4680851063829787,
+              "displayValue": "1.47"
+            },
+            "mmr": {
+              "value": 3762,
+              "displayValue": "3,762"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 24,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "High Calibre",
+            "seasonName": "High Calibre",
+            "shortName": "Y6S4",
+            "color": "#587624",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 6,
+              "displayValue": "6"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 22,
+              "displayValue": "22"
+            },
+            "deaths": {
+              "value": 11,
+              "displayValue": "11"
+            },
+            "kdRatio": {
+              "value": 2,
+              "displayValue": "2.00"
+            },
+            "mmr": {
+              "value": 4037,
+              "displayValue": "4,037"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 24,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "High Calibre",
+            "seasonName": "High Calibre",
+            "shortName": "Y6S4",
+            "color": "#587624",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 6,
+              "displayValue": "6"
+            },
+            "deaths": {
+              "value": 9,
+              "displayValue": "9"
+            },
+            "kdRatio": {
+              "value": 0.6666666666666666,
+              "displayValue": "0.67"
+            },
+            "mmr": {
+              "value": 5076,
+              "displayValue": "5,076"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 23,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Crystal Guard",
+            "seasonName": "Crystal Guard",
+            "shortName": "Y6S3",
+            "color": "#ffa200",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesWon": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 12,
+              "displayValue": "12"
+            },
+            "deaths": {
+              "value": 14,
+              "displayValue": "14"
+            },
+            "kdRatio": {
+              "value": 0.8571428571428571,
+              "displayValue": "0.86"
+            },
+            "mmr": {
+              "value": 4005,
+              "displayValue": "4,005"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 23,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Crystal Guard",
+            "seasonName": "Crystal Guard",
+            "shortName": "Y6S3",
+            "color": "#ffa200",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 10,
+              "displayValue": "10"
+            },
+            "matchesWon": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "matchesLost": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "kills": {
+              "value": 33,
+              "displayValue": "33"
+            },
+            "deaths": {
+              "value": 26,
+              "displayValue": "26"
+            },
+            "kdRatio": {
+              "value": 1.2692307692307692,
+              "displayValue": "1.27"
+            },
+            "mmr": {
+              "value": 4582,
+              "displayValue": "4,582"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 22,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "North Star",
+            "seasonName": "North Star",
+            "shortName": "Y6S2",
+            "color": "#009cbe",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 13,
+              "displayValue": "13"
+            },
+            "matchesWon": {
+              "value": 9,
+              "displayValue": "9"
+            },
+            "matchesLost": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "kills": {
+              "value": 44,
+              "displayValue": "44"
+            },
+            "deaths": {
+              "value": 35,
+              "displayValue": "35"
+            },
+            "kdRatio": {
+              "value": 1.2571428571428571,
+              "displayValue": "1.26"
+            },
+            "mmr": {
+              "value": 3870,
+              "displayValue": "3,870"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 22,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "North Star",
+            "seasonName": "North Star",
+            "shortName": "Y6S2",
+            "color": "#009cbe",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesWon": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 26,
+              "displayValue": "26"
+            },
+            "deaths": {
+              "value": 10,
+              "displayValue": "10"
+            },
+            "kdRatio": {
+              "value": 2.6,
+              "displayValue": "2.60"
+            },
+            "mmr": {
+              "value": 4998,
+              "displayValue": "4,998"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 21,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Crimson Heist",
+            "seasonName": "Crimson Heist",
+            "shortName": "Y6S1",
+            "color": "#ac0000",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 6,
+              "displayValue": "6"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "kills": {
+              "value": 30,
+              "displayValue": "30"
+            },
+            "deaths": {
+              "value": 12,
+              "displayValue": "12"
+            },
+            "kdRatio": {
+              "value": 2.5,
+              "displayValue": "2.50"
+            },
+            "mmr": {
+              "value": 3341,
+              "displayValue": "3,341"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 21,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Crimson Heist",
+            "seasonName": "Crimson Heist",
+            "shortName": "Y6S1",
+            "color": "#ac0000",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesWon": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "matchesLost": {
+              "value": 0,
+              "displayValue": "0"
+            },
+            "kills": {
+              "value": 5,
+              "displayValue": "5"
+            },
+            "deaths": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "kdRatio": {
+              "value": 2.5,
+              "displayValue": "2.50"
+            },
+            "mmr": {
+              "value": 5087,
+              "displayValue": "5,087"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 20,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Neon Dawn",
+            "seasonName": "Neon Dawn",
+            "shortName": "Y5S4",
+            "color": "#d14007",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 12,
+              "displayValue": "12"
+            },
+            "matchesWon": {
+              "value": 6,
+              "displayValue": "6"
+            },
+            "matchesLost": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "kills": {
+              "value": 33,
+              "displayValue": "33"
+            },
+            "deaths": {
+              "value": 36,
+              "displayValue": "36"
+            },
+            "kdRatio": {
+              "value": 0.9166666666666666,
+              "displayValue": "0.92"
+            },
+            "mmr": {
+              "value": 3208,
+              "displayValue": "3,208"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 20,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Neon Dawn",
+            "seasonName": "Neon Dawn",
+            "shortName": "Y5S4",
+            "color": "#d14007",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 15,
+              "displayValue": "15"
+            },
+            "matchesWon": {
+              "value": 10,
+              "displayValue": "10"
+            },
+            "matchesLost": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "kills": {
+              "value": 61,
+              "displayValue": "61"
+            },
+            "deaths": {
+              "value": 49,
+              "displayValue": "49"
+            },
+            "kdRatio": {
+              "value": 1.2448979591836735,
+              "displayValue": "1.24"
+            },
+            "mmr": {
+              "value": 4850,
+              "displayValue": "4,850"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 19,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Shadow Legacy",
+            "seasonName": "Shadow Legacy",
+            "shortName": "Y5S3",
+            "color": "#6ca511",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 14,
+              "displayValue": "14"
+            },
+            "matchesWon": {
+              "value": 9,
+              "displayValue": "9"
+            },
+            "matchesLost": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "kills": {
+              "value": 36,
+              "displayValue": "36"
+            },
+            "deaths": {
+              "value": 29,
+              "displayValue": "29"
+            },
+            "kdRatio": {
+              "value": 1.2413793103448276,
+              "displayValue": "1.24"
+            },
+            "mmr": {
+              "value": 3445,
+              "displayValue": "3,445"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 19,
+            "gamemode": "pvp_event",
+            "region": "global",
+            "sessionType": "event"
+          },
+          "metadata": {
+            "name": "Shadow Legacy",
+            "seasonName": "Shadow Legacy",
+            "shortName": "Y5S3",
+            "color": "#6ca511",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 2,
+              "displayValue": "2"
+            },
+            "matchesWon": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "matchesLost": {
+              "value": 1,
+              "displayValue": "1"
+            },
+            "kills": {
+              "value": 35,
+              "displayValue": "35"
+            },
+            "deaths": {
+              "value": 29,
+              "displayValue": "29"
+            },
+            "kdRatio": {
+              "value": 1.206896551724138,
+              "displayValue": "1.21"
+            },
+            "mmr": {
+              "value": 4642,
+              "displayValue": "4,642"
+            }
+          }
+        },
+        {
+          "type": "season",
+          "attributes": {
+            "season": 18,
+            "gamemode": "pvp_casual",
+            "region": "global",
+            "sessionType": "quick-match"
+          },
+          "metadata": {
+            "name": "Steel Wave",
+            "seasonName": "Steel Wave",
+            "shortName": "Y5S2",
+            "color": "#2b7f9b",
+            "rankType": "mmr"
+          },
+          "stats": {
+            "matchesPlayed": {
+              "value": 8,
+              "displayValue": "8"
+            },
+            "matchesWon": {
+              "value": 3,
+              "displayValue": "3"
+            },
+            "matchesLost": {
+              "value": 4,
+              "displayValue": "4"
+            },
+            "kills": {
+              "value": 38,
+              "displayValue": "38"
+            },
+            "deaths": {
+              "value": 24,
+              "displayValue": "24"
+            },
+            "kdRatio": {
+              "value": 1.5833333333333333,
+              "displayValue": "1.58"
+            },
+            "mmr": {
+              "value": 3226,
+              "displayValue": "3,226"
+            }
+          }
+        }
+      ]
+    },
+    "totalsHoursPlayed": {
+      "hours": 5223,
+      "totalMs": 18803827168,
+      "segmentsCounted": 21
+    },
+    "_cache": {
+      "fetchedAt": "2026-12-02T03:02:03.446Z"
+    }
+  }
+}

@@ -8,9 +8,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Index,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -179,6 +181,64 @@ class Match(Base):
     high_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     __table_args__ = (UniqueConstraint("low_id", "high_id"),)
+
+
+class PartySearch(Base):
+    __tablename__ = "party_searches"
+    __table_args__ = (
+        Index("uq_party_search_open", "user_id", unique=True),
+        Index("ix_party_search_game_expiry", "game_id", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.app_id"))
+    sizes: Mapped[list[int]] = mapped_column(JSONB)
+    description: Mapped[str] = mapped_column(String(200))
+    username: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    reminded: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class PartyPair(Base):
+    __tablename__ = "party_pairs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    left_id: Mapped[int] = mapped_column(ForeignKey("party_searches.id", ondelete="CASCADE"), index=True)
+    right_id: Mapped[int] = mapped_column(ForeignKey("party_searches.id", ondelete="CASCADE"), index=True)
+    matched_at: Mapped[datetime] = mapped_column(DateTime)
+    exchanged_at: Mapped[datetime | None] = mapped_column(DateTime)
+    __table_args__ = (
+        CheckConstraint("left_id < right_id", name="ck_party_pair_order"),
+        UniqueConstraint("left_id", "right_id", name="uq_party_pair_searches"),
+    )
+
+
+class PartyContact(Base):
+    __tablename__ = "party_contacts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    peer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    username: Mapped[str | None] = mapped_column(String(64))
+    exchanged_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class PartyNotice(Base):
+    __tablename__ = "party_notices"
+    __table_args__ = (
+        Index("ix_party_notice_pending", "send_after", postgresql_where=text("telegram_at IS NULL")),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    peer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.app_id"))
+    search_id: Mapped[int | None] = mapped_column(ForeignKey("party_searches.id", ondelete="CASCADE"), index=True)
+    pair_id: Mapped[int | None] = mapped_column(ForeignKey("party_pairs.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    deadline: Mapped[datetime | None] = mapped_column(DateTime)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    telegram_at: Mapped[datetime | None] = mapped_column(DateTime)
+    send_after: Mapped[datetime] = mapped_column(DateTime)
 
 
 class UserAchievement(Base):

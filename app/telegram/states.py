@@ -18,3 +18,10 @@ class Form(StatesGroup):
 class GameLink(StatesGroup):
     riot_offer = State()
     identity = State()
+
+
+class PartyForm(StatesGroup):
+    game = State()
+    sizes = State()
+    description = State()
+    consent = State()

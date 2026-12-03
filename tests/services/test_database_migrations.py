@@ -18,7 +18,7 @@ def test_alembic_schema_matches_models_and_initialization_is_idempotent(service,
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
         schema = inspect(connection)
         assert {"user_games", "game_accounts", "game_stats", "games", "users"} <= set(schema.get_table_names())
         assert "coop" not in {column["name"] for column in schema.get_columns("games")}
@@ -40,7 +40,7 @@ def test_alembic_upgrade_preserves_the_existing_game_catalog(postgres_url):
             ))
         db.initialize()
         with db.engine.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
             assert connection.scalar(text("SELECT name FROM games WHERE app_id = 730")) == "Existing CS2 entry"
     finally:
         db.engine.dispose()
@@ -101,7 +101,7 @@ def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, user
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
         assert connection.scalar(text("SELECT data FROM fsm_records WHERE key = 'draft'")) == {"selected": [570]}
         assert connection.execute(text(
             "SELECT minutes, recent_minutes, dota_match_minutes FROM user_games WHERE user_id = :id AND game_id = 570"
@@ -123,3 +123,36 @@ def test_unknown_unversioned_schema_is_left_untouched(postgres_url):
             assert inspect(connection).get_table_names() == ["users"]
     finally:
         db.engine.dispose()
+
+
+def test_party_migration_discards_closed_searches_and_keeps_exchanged_contacts(service, users):
+    first, second = users(2001), users(2002)
+    with service.db.engine.begin() as connection:
+        config = Config(str(ROOT / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0006")
+        ids = []
+        for user in (first, second):
+            ids.append(connection.scalar(text("""
+                INSERT INTO party_searches (user_id, game_id, sizes, description, username, started_at,
+                                            expires_at, closed_at, reminded)
+                VALUES (:user, 730, '[1]'::jsonb, 'Test', :username, timezone('UTC', now()),
+                        timezone('UTC', now()) + interval '1 hour',
+                        CASE WHEN :closed THEN timezone('UTC', now()) END, FALSE)
+                RETURNING id
+            """), {"user": user.id, "username": f"player{user.telegram_id}", "closed": user.id == first.id}))
+        pair = connection.scalar(text("""
+            INSERT INTO party_pairs (left_id, right_id, matched_at, exchanged_at)
+            VALUES (:left, :right, timezone('UTC', now()), timezone('UTC', now())) RETURNING id
+        """), {"left": ids[0], "right": ids[1]})
+        connection.execute(text("""
+            INSERT INTO party_notices (search_id, pair_id, kind, send_after)
+            VALUES (:first, :pair, 'contact', timezone('UTC', now()))
+        """), {"first": ids[0], "pair": pair})
+
+    service.db.initialize()
+    state = service.party.state(first.id)
+    assert not state["searches"]
+    assert state["contacts"][0]["contact"]["label"] == "@player2002"
+    assert service.party.state(second.id)["contacts"][0]["contact"]["label"] == "@player2001"
+    assert service.party.take_notice()["contact"]["label"] == "@player2002"
