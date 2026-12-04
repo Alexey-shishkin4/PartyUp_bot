@@ -6,8 +6,9 @@ import pytest
 from sqlalchemy import select
 
 from app.domain.errors import DomainError
+from app.domain.games import FORTNITE_GAME_ID
 from app.persistence.models import (
-    Block, GameAccount, PartyLobby, PartyMember, PartyNotice, PartyOffer, PsnTitle, UserGame, XboxTitle,
+    Block, GameAccount, GameStats, PartyLobby, PartyMember, PartyNotice, PartyOffer, PsnTitle, UserGame, XboxTitle,
 )
 from app.services.party_search import PartyFinder
 
@@ -28,6 +29,28 @@ def test_party_preview_uses_playtime_from_linked_consoles_only(service, users):
     assert games["Fortnite"]["minutes"] == 123
     assert games["Apex Legends"]["minutes"] == 91
     assert games["Counter-Strike 2"] is None
+
+
+def test_party_state_ranks_lobbies_for_viewer_outside_lobby_using_saved_mode_ranks(service, users):
+    viewer, near, far, no_common_mode, no_rank = (users(310 + offset) for offset in range(5))
+    game = FORTNITE_GAME_ID
+    party = service.party
+    near_id = party.create(near.id, game, 3, 2, "", True)
+    far_id = party.create(far.id, game, 1, 1, "", True)
+    different_id = party.create(no_common_mode.id, game, 1, 1, "", True)
+    unknown_id = party.create(no_rank.id, game, 1, 1, "", True)
+    with service.db.session.begin() as session:
+        for user, mode, rank in ((viewer, "reload", "Gold II"), (near, "reload", "Gold III"),
+                                 (far, "reload", "Diamond I"), (no_common_mode, "zero_build", "Gold II")):
+            account = GameAccount(user_id=user.id, platform="epic", external_account_id=f"epic-{user.id}")
+            session.add(GameStats(account=account, game_id=game, rank=None if user is viewer else rank,
+                                  details={"ranks": {mode: {"rank": rank}}}))
+    expected = [near_id, far_id, unknown_id, different_id]
+    assert [lobby["id"] for lobby in party.state(viewer.id)["lobbies"]] == expected
+    assert [lobby["id"] for lobby in party.state(viewer.id, game)["lobbies"]] == expected
+    with service.db.session.begin() as session:
+        session.add(Block(actor_id=near.id, target_id=viewer.id))
+    assert [lobby["id"] for lobby in party.state(viewer.id)["lobbies"]] == expected[1:]
 
 
 def test_party_expiry_reminder_and_extension_are_idempotent(service, users, monkeypatch):

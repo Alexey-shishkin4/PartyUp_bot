@@ -4,10 +4,12 @@ from contextlib import contextmanager
 from datetime import UTC, timedelta
 import re
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import case, delete, func, null, or_, select, update
 
 from app.domain.errors import DomainError
+from app.domain.party_ranking import lobby_sort_key
 from app.domain.party_search import GAME_IDS, MAX_CAPACITY, REMINDER_WINDOW, SEARCH_TIME, contact_link
+from app.domain.ranks import MODE_RANK_GAMES, ranked_positions
 from app.domain.registration_games import title_key
 from app.persistence.game_stats import writable_user
 from app.persistence.models import (
@@ -81,14 +83,20 @@ class PartyFinder:
         return ranks
 
     @classmethod
-    def statistics(cls, session, users, game_ids, *, linked_only=False):
+    def statistics(cls, session, users, game_ids, *, linked_only=False, rankings=None):
         stats = defaultdict(lambda: {"ranks": [], "minutes": None, "matches": None})
         if not users:
             return stats
-        for user_id, game_id, rank, minutes, matches in session.execute(cls.account_stats(users, game_ids)):
+        mode_ranks = (case((GameStats.game_id.in_(MODE_RANK_GAMES), GameStats.details["ranks"]))
+                      if rankings is not None else null())
+        rows = cls.account_stats(users, game_ids).add_columns(GameStats.scope, mode_ranks)
+        for user_id, game_id, rank, minutes, matches, scope, modes in session.execute(rows):
             item = stats[user_id, game_id]
             if rank and rank not in item["ranks"]:
                 item["ranks"].append(rank)
+            if rankings is not None:
+                for mode, position in ranked_positions(game_id, rank, scope, modes).items():
+                    rankings[user_id, game_id].setdefault(mode, position)
             for key, value in (("minutes", minutes), ("matches", matches)):
                 if value is not None and (item[key] is None or value > item[key]):
                     item[key] = value
@@ -418,8 +426,9 @@ class PartyFinder:
             related = {user_id} | {member.user_id for member, _ in groups[mine_id]}
             blocked = self.blocked_peers(session, related)
             visible, mine = [], None
-            stats = self.statistics(session, {m.user_id for group in groups.values() for m, _ in group},
-                                    {lobby.game_id for lobby, _ in lobbies}, linked_only=True)
+            rankings = defaultdict(dict)
+            stats = self.statistics(session, {user_id} | {m.user_id for group in groups.values() for m, _ in group},
+                                    {lobby.game_id for lobby, _ in lobbies}, linked_only=True, rankings=rankings)
             counters = {}
             for lobby, name in lobbies:
                 rows = groups[lobby.id]
@@ -449,6 +458,7 @@ class PartyFinder:
                     mine = card
                 else:
                     visible.append(card)
+            visible.sort(key=lambda lobby: lobby_sort_key(lobby, user_id, rankings))
             incoming, outgoing, applicants = [], [], {}
             game_names = {lobby.game_id: name for lobby, name in lobbies}
             for offer, sender in session.execute(select(PartyOffer, User.name).join(User, User.id == PartyOffer.sender_id)
