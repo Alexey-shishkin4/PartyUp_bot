@@ -483,7 +483,7 @@ function navigate(next, remember = true) {
 const partySearch = bindPartySearch(api, () => tab === "party", () => {
   openDialog()?.close();
   navigate("party");
-});
+}, backButton);
 
 async function action(task) {
   if (busy) return;

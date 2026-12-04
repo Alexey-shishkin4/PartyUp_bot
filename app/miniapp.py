@@ -19,6 +19,7 @@ from sqlalchemy import select
 from .config import RESOURCES, ROOT
 from .domain.errors import DomainError
 from .domain.game_links_draft import GameLinksDraft
+from .domain.party_search import MAX_CAPACITY
 from .domain.profiles import ProfileInput
 from .domain.registration_games import ReportedPlaytime
 from .domain.matching import steam_card_game_ids
@@ -412,9 +413,14 @@ def create_web_app(
 
     async def party_state(request):
         user, _ = viewer(request, allow_new=True)
-        state = services.party.state(user.id) if user else {"searches": [], "contacts": []}
+        raw_game = request.query.get("game", "")
+        game = int(raw_game) if raw_game.isascii() and raw_game.isdecimal() and len(raw_game) <= 10 else None
+        state = services.party.state(user.id, game) if user else {
+            "lobbies": [], "mine": None, "incoming": [], "outgoing": [],
+        }
         return web.json_response({
-            "registered": user is not None, **state,
+            "registered": user is not None, "viewer_id": user.id if user else None, **state,
+            "max_capacity": MAX_CAPACITY,
             "games": services.party.games(user.id) if user else [],
             "notices": services.party.notices(user.id) if user else [],
         })
@@ -427,19 +433,42 @@ def create_web_app(
     async def party_start(request):
         user, account = viewer(request)
         data = await body(request)
-        search_id = services.party.start(
-            user.id, data.get("game_id"), data.get("sizes"), data.get("description", ""),
-            data.get("consent"), account.username,
+        lobby_id = services.party.create(
+            user.id, data.get("game_id"), data.get("seats"), data.get("wanted"), data.get("description", ""),
+            data.get("consent"), account.username, data.get("discord"), data.get("share_discord"),
         )
-        return web.json_response({"id": search_id}, status=201)
+        return web.json_response({"id": lobby_id}, status=201)
 
     async def party_change(request):
-        user, _ = viewer(request)
+        user, account = viewer(request)
         ident = int(request.match_info["id"])
-        if request.match_info["action"] == "choose":
-            return web.json_response({"contact": services.party.choose(user.id, ident)})
-        services.party.finish_or_extend(user.id, ident, extend=request.match_info["action"] == "extend")
-        return web.json_response({"ok": True})
+        action = request.match_info["action"]
+        if action in {"join", "merge", "resize", "kick"}:
+            data = await body(request)
+        if action in {"join", "merge"}:
+            if action == "merge" and type(data.get("capacity")) is not int:
+                raise web.HTTPBadRequest(text="Укажи итоговый размер лобби.")
+            offer_id = services.party.propose(
+                user.id, ident, seats=data.get("seats"),
+                capacity=data.get("capacity") if action == "merge" else None,
+                consent=data.get("consent"), username=account.username, discord=data.get("discord"),
+                share_discord=data.get("share_discord"),
+            )
+            return web.json_response({"id": offer_id}, status=201)
+        if action in {"accept", "reject", "withdraw"}:
+            expected = None
+            if action == "accept" and request.can_read_body:
+                data = await body(request)
+                expected = tuple(data.get(field) for field in ("size", "used", "capacity"))
+                if any(type(value) is not int or value <= 0 for value in expected):
+                    raise web.HTTPBadRequest(text="Проверь состав и число мест предложения.")
+            ok = services.party.respond(user.id, ident, action, expected=expected)
+        else:
+            if action == "kick" and (type(data.get("peer_id")) is not int or not 0 < data["peer_id"] < 2**31):
+                raise web.HTTPBadRequest(text="Укажи участника лобби.")
+            ok = services.party.manage(user.id, ident, action, seats=data.get("seats") if action == "resize" else None,
+                                       peer_id=data["peer_id"] if action == "kick" else None)
+        return web.json_response({"ok": ok})
 
     async def party_seen(request):
         user, _ = viewer(request)
@@ -547,7 +576,8 @@ def create_web_app(
         web.get("/miniapp/api/party", party_state), web.post("/miniapp/api/party", party_start),
         web.get("/miniapp/api/party/notices", party_unread),
         web.post("/miniapp/api/party/seen", party_seen),
-        web.post(r"/miniapp/api/party/{action:choose|stop|extend}/{id:[0-9]{1,10}}", party_change),
+        web.post(r"/miniapp/api/party/{action:join|merge|accept|reject|withdraw|stop|extend|resize|kick|leave}/{id:[0-9]{1,10}}",
+                 party_change),
         web.get(r"/miniapp/api/contact/{id:[0-9]{1,10}}", contact),
         web.get(r"/miniapp/api/photo/{id:[0-9]{1,10}}", photo),
     ])

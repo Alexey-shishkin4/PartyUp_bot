@@ -38,7 +38,7 @@ async def run_polling(bot, dispatcher, settings, discovery, *, party=None):
     commands = [
         BotCommand(command="find", description="Найти своих"),
         BotCommand(command="play", description="Найти компанию для игры сейчас"),
-        BotCommand(command="plusone", description="+1 · Быстрый поиск тиммейтов"),
+        BotCommand(command="plusone", description="+1 · Игровые лобби"),
         BotCommand(command="profile", description="Моя анкета"),
         BotCommand(command="photo", description="Добавить или изменить фото анкеты"),
         BotCommand(command="matches", description="Взаимные симпатии"),

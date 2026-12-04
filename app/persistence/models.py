@@ -17,6 +17,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from app.domain.party_search import MAX_CAPACITY
+
 
 def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -183,62 +185,66 @@ class Match(Base):
     __table_args__ = (UniqueConstraint("low_id", "high_id"),)
 
 
-class PartySearch(Base):
-    __tablename__ = "party_searches"
-    __table_args__ = (
-        Index("uq_party_search_open", "user_id", unique=True),
-        Index("ix_party_search_game_expiry", "game_id", "expires_at"),
-    )
-
+class PartyLobby(Base):
+    __tablename__ = "party_lobbies"
+    __table_args__ = (CheckConstraint(f"capacity BETWEEN 2 AND {MAX_CAPACITY}", name="ck_party_lobby_capacity"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    game_id: Mapped[int] = mapped_column(ForeignKey("games.app_id"))
-    sizes: Mapped[list[int]] = mapped_column(JSONB)
+    leader_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.app_id"), index=True)
+    capacity: Mapped[int]
     description: Mapped[str] = mapped_column(String(200))
-    username: Mapped[str | None] = mapped_column(String(64))
-    started_at: Mapped[datetime] = mapped_column(DateTime)
-    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     reminded: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class PartyPair(Base):
-    __tablename__ = "party_pairs"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    left_id: Mapped[int] = mapped_column(ForeignKey("party_searches.id", ondelete="CASCADE"), index=True)
-    right_id: Mapped[int] = mapped_column(ForeignKey("party_searches.id", ondelete="CASCADE"), index=True)
-    matched_at: Mapped[datetime] = mapped_column(DateTime)
-    exchanged_at: Mapped[datetime | None] = mapped_column(DateTime)
-    __table_args__ = (
-        CheckConstraint("left_id < right_id", name="ck_party_pair_order"),
-        UniqueConstraint("left_id", "right_id", name="uq_party_pair_searches"),
-    )
-
-
-class PartyContact(Base):
-    __tablename__ = "party_contacts"
+class PartyMember(Base):
+    __tablename__ = "party_members"
+    __table_args__ = (CheckConstraint(f"seats BETWEEN 1 AND {MAX_CAPACITY}", name="ck_party_member_seats"),)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    peer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True)
+    lobby_id: Mapped[int] = mapped_column(ForeignKey("party_lobbies.id", ondelete="CASCADE"), index=True)
+    seats: Mapped[int]
     username: Mapped[str | None] = mapped_column(String(64))
-    exchanged_at: Mapped[datetime] = mapped_column(DateTime)
+    discord: Mapped[str | None] = mapped_column(String(32))
+    joined_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class PartyOffer(Base):
+    __tablename__ = "party_offers"
+    __table_args__ = (
+        UniqueConstraint("sender_id", "target_id", name="uq_party_offer_sender_target"),
+        CheckConstraint(
+            f"(source_id IS NULL AND seats IS NOT NULL AND seats BETWEEN 1 AND {MAX_CAPACITY} AND capacity IS NULL) OR "
+            "(source_id IS NOT NULL AND source_id <> target_id AND seats IS NULL "
+            f"AND capacity IS NOT NULL AND capacity BETWEEN 2 AND {MAX_CAPACITY})",
+            name="ck_party_offer_terms",
+        ),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sender_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("party_lobbies.id", ondelete="CASCADE"), index=True)
+    target_id: Mapped[int] = mapped_column(ForeignKey("party_lobbies.id", ondelete="CASCADE"), index=True)
+    seats: Mapped[int | None]
+    capacity: Mapped[int | None]
+    username: Mapped[str | None] = mapped_column(String(64))
+    discord: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class PartyNotice(Base):
-    __tablename__ = "party_notices"
-    __table_args__ = (
-        Index("ix_party_notice_pending", "send_after", postgresql_where=text("telegram_at IS NULL")),
-    )
+    __tablename__ = "party_lobby_notices"
+    __table_args__ = (Index("ix_party_lobby_notice_pending", "send_after", postgresql_where=text("telegram_at IS NULL")),)
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    peer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    game_id: Mapped[int] = mapped_column(ForeignKey("games.app_id"))
-    search_id: Mapped[int | None] = mapped_column(ForeignKey("party_searches.id", ondelete="CASCADE"), index=True)
-    pair_id: Mapped[int | None] = mapped_column(ForeignKey("party_pairs.id", ondelete="CASCADE"), index=True)
-    kind: Mapped[str] = mapped_column(String(12))
-    deadline: Mapped[datetime | None] = mapped_column(DateTime)
+    offer_id: Mapped[int | None] = mapped_column(ForeignKey("party_offers.id", ondelete="CASCADE"), index=True)
+    reminder_lobby: Mapped[int | None] = mapped_column(ForeignKey("party_lobbies.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    game: Mapped[str] = mapped_column(String(160))
+    lobby_id: Mapped[int | None]
+    contact_ids: Mapped[list[int]] = mapped_column(JSONB, default=list)
     seen_at: Mapped[datetime | None] = mapped_column(DateTime)
     telegram_at: Mapped[datetime | None] = mapped_column(DateTime)
     send_after: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class UserAchievement(Base):

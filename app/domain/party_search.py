@@ -7,7 +7,8 @@ from .steam import CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID
 
 SEARCH_TIME = timedelta(minutes=60)
 REMINDER_WINDOW = timedelta(minutes=5)
-CONSENT = "При выборе тиммейта бот сразу откроет ваши Telegram-контакты друг другу."
+CONSENT = "После принятия заявки или объединения участники лобби получат твой Telegram и указанный тобой Discord."
+MAX_CAPACITY = 5
 GAME_IDS = (
     CS2_APP_ID, VALORANT_GAME_ID, DOTA_APP_ID, FORTNITE_GAME_ID, LEAGUE_GAME_ID, PUBG_APP_ID, DEADLOCK_APP_ID,
     1172470, 381210, 440, 548430, 252490, 230410, 1086940, 739630, 1966720, 105600, 892970,

@@ -8,6 +8,34 @@ from sqlalchemy.exc import SQLAlchemyError
 
 log = logging.getLogger(__name__)
 
+MESSAGES = {
+    "join": "Поступила заявка на вступление.",
+    "merge": "Получено предложение объединить лобби.",
+    "accepted": "Твоё предложение принято.",
+    "rejected": "Твоё предложение отклонено.",
+    "joined": "К лобби присоединились игроки.",
+    "left": "Участник вышел из лобби. Его места свободны.",
+    "removed": "Лидер исключил твою компанию из лобби.",
+    "full": "Лобби заполнено.",
+    "extend": "До окончания лобби осталось не больше пяти минут. Продлить ещё на 60 минут?",
+    "outdated": "Предложение больше недоступно.",
+}
+
+
+def format_contact(contact, limit=32):
+    name = contact["name"]
+    if len(name) > limit:
+        name = name[:limit] + "…"
+    url = escape(contact["telegram"]["url"], quote=True)
+    discord = f" · Discord: {escape(contact['discord'])}" if contact["discord"] else ""
+    return f'<a href="{url}">{escape(name)}</a>{discord}'
+
+
+def format_rank(ranks):
+    if not ranks:
+        return "Ранг недоступен"
+    return "Ранг: " + escape(" · ".join(ranks)[:160])
+
 
 async def send_party_notices(bot, party):
     for _ in range(50):
@@ -15,27 +43,30 @@ async def send_party_notices(bot, party):
         if notice is None:
             return
         game = escape(notice["game"])
-        search = notice["search_id"]
+        lobby = notice["lobby_id"]
         rows = []
+        text = f"+1 · {game}\n{MESSAGES[notice['kind']]}"
+        if notice["kind"] == "join":
+            if notice["ranks"] is None:
+                continue
+            text += "\n" + format_rank(notice["ranks"])
         if notice["kind"] == "extend":
-            text = f"+1 · {game}\nДо окончания поиска осталось меньше пяти минут. Продлить ещё на 60 минут?"
-            rows.append([InlineKeyboardButton(text="Продлить на 60 минут", callback_data=f"party:extend:{search}")])
-        elif notice["kind"] == "contact":
-            text = f"+1 · {game}\nОткрыт Telegram-контакт игрока <b>{escape(notice['peer'])}</b>."
-            contact = notice["contact"]
-            rows.append([InlineKeyboardButton(text=contact["label"], url=contact["url"])])
+            rows.append([InlineKeyboardButton(text="Продлить на 60 минут", callback_data=f"party:extend:{lobby}")])
+        contacts = notice["contacts"]
+        if contacts:
+            limit = 8 if len(contacts) > 40 else 24
+            text += "\n\nКонтакты игроков\n" + "\n".join(format_contact(contact, limit) for contact in contacts)
+        if notice["kind"] in {"join", "merge"}:
+            rows.append([InlineKeyboardButton(text="Посмотреть заявки", callback_data="party:offers:0")])
+        elif notice["kind"] in {"accepted", "joined", "left", "extend", "full"}:
+            rows.append([InlineKeyboardButton(text="Открыть лобби", callback_data=f"party:view:{lobby}:0")])
         else:
-            text = f"+1 · {game}\nНайден тиммейт <b>{escape(notice['peer'])}</b>."
-            rows.append([InlineKeyboardButton(text="Посмотреть тиммейта", callback_data=f"party:card:{notice['pair_id']}")])
-        if search is None:
-            rows.append([InlineKeyboardButton(text="Открытые контакты", callback_data="party:contacts:0")])
-        else:
-            rows.append([InlineKeyboardButton(text="Открыть +1", callback_data=f"party:board:{search}")])
+            rows.append([InlineKeyboardButton(text="Открыть +1", callback_data="party:home")])
         try:
             await bot.send_message(notice["telegram_id"], text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
                                    request_timeout=8)
         except TelegramRetryAfter as error:
-            party.retry_notice(notice["id"], error.retry_after)
+            party.retry_notice(notice["id"], error.retry_after, [contact["user_id"] for contact in contacts])
             return
         except TelegramForbiddenError:
             pass

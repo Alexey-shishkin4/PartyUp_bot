@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import time
+from dataclasses import replace
 from io import BytesIO
 from urllib.parse import urlencode
 from zlib import decompress
@@ -11,6 +12,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 from sqlalchemy import func, select
 
+from app.domain.faceit import FaceitStats
 from app.domain.psn import PsnSnapshot, PsnTitleData
 from app.domain.steam import PublicProfile
 from app.domain.xbox import XboxSnapshot, XboxTitleData
@@ -42,54 +44,79 @@ async def web_bot(service):
     await harness.bot.session.close()
 
 
-async def test_party_search_shared_with_bot_and_contacts_survive_closure(web_bot, service, users):
+async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(web_bot, service, users, steam_library):
     client, h = web_bot
     first, second, outsider = users(601), users(602), users(603)
+    steam = steam_library(second.id, [])
+    service.steam.save_public_steam(second.id, replace(steam, dota_rank_tier=61, dota_rank_checked=True))
+    service.faceit.save(second.id, FaceitStats(
+        "1efd000a-30e6-408b-8aaa-dd8219860b4b", "Guest", 8, 1700, 100, 55, 55,
+    ), expected_checked_at=None)
     path = "/miniapp/api/party"
     await h.update(first.telegram_id, "/plusone")
+    assert "Игровые лобби" in h.sent()[-1].text
     await h.update(first.telegram_id, callback="party:new")
     await h.update(first.telegram_id, callback="party:game:730")
-    await h.update(first.telegram_id, callback="party:size:1")
-    await h.update(first.telegram_id, callback="party:size:3")
-    await h.update(first.telegram_id, callback="party:description")
+    await h.update(first.telegram_id, "3 2")
     await h.update(first.telegram_id, "Без рейтинга")
-    await h.update(first.telegram_id, callback="party:start", username="party601")
-    assert "Ищем вам тиммейтов" in h.sent()[-1].text
+    await h.update(first.telegram_id, callback="party:skipdiscord")
+    confirm = h.sent()[-1].reply_markup.inline_keyboard[0][0].callback_data
+    await h.update(first.telegram_id, callback=confirm, username="party601")
+    assert "Лобби создано" in h.sent()[-1].text
 
     a, b, c = (signed(h.bot.token, user.telegram_id) for user in (first, second, outsider))
-    payload = {"game_id": 730, "sizes": [2], "description": "Вечерняя игра"}
-    assert (await client.post(path, headers=b, json=payload)).status == 409
-    payload["consent"] = True
-    assert (await client.post(path, headers=b, json=payload)).status == 201
-    assert (await client.post(path, headers=b, json=payload)).status == 409
     state = await (await client.get(path, headers=b)).json()
-    search = state["searches"][0]
-    match = search["matches"][0]
-    assert match["contact"] is None and match["sizes"] == [1, 3] and match["description"] == "Без рейтинга"
-    assert [notice["kind"] for notice in state["notices"]] == ["match"]
-    assert await (await client.get(f"{path}/notices", headers=b)).json() == {"unread": 1, "notices": state["notices"]}
-    pair = match["id"]
-    image = f"/miniapp/api/photo/{first.id}?party={pair}&size=thumb"
+    assert state["max_capacity"] == 5
+    lobby = state["lobbies"][0]
+    assert (lobby["used"], lobby["capacity"], lobby["description"]) == (3, 5, "Без рейтинга")
+    assert lobby["members"][0]["contact"] is None
+    target = lobby["id"]
+    invalid = await client.post(path, headers=b, json={"game_id": 730, "seats": 4, "wanted": 2, "consent": True})
+    assert invalid.status == 409 and "не больше 5" in await invalid.text()
+    assert (await client.post(f"{path}/resize/{target}", headers=a, json={"seats": 6})).status == 409
+    image = f"/miniapp/api/photo/{first.id}?party={target}&size=thumb"
+    assert (await client.get(image, headers=b)).status == 200
+    join = f"{path}/join/{target}"
+    assert (await client.post(join, headers=b, json={"seats": 2})).status == 409
+    assert (await client.post(join, headers=b, json={"seats": 3, "consent": True})).status == 409
+    request = {"seats": 2, "consent": True, "discord": "guest.602", "share_discord": True}
+    result = await client.post(join, headers=b, json=request)
+    assert result.status == 201
+    offer = (await result.json())["id"]
+    assert (await client.post(join, headers=b, json=request)).status == 201
+    assert (await client.post(f"{path}/accept/{offer}", headers=c)).status == 409
+    assert (await (await client.get(path, headers=a)).json())["incoming"][0]["ranks"] == ["FACEIT 8"]
+    assert "ranks" not in (await (await client.get(path, headers=b)).json())["outgoing"][0]
+    assert not (await (await client.get(path, headers=c)).json())["incoming"]
+    pending = await (await client.get(f"{path}/notices", headers=a)).json()
+    assert pending["unread"] == 1 and pending["notices"][0]["kind"] == "join"
+    await send_party_notices(h.bot, service.party)
+    assert [item.chat_id for item in h.sent() if "Поступила заявка" in item.text and "Ранг: FACEIT 8" in item.text] == [601]
+    assert (await client.post(f"{path}/seen", headers=a, json={"ids": [pending["notices"][0]["id"]]})).status == 200
+    await h.update(first.telegram_id, callback="party:offers:0")
+    assert "Ранг: FACEIT 8" in h.sent()[-1].text
+    accept = h.sent()[-1].reply_markup.inline_keyboard[0][0].callback_data
+    await h.update(first.telegram_id, callback=accept)
+    assert "Решение сохранено" in h.sent()[-1].text
+    assert not (await (await client.post(f"{path}/accept/{offer}", headers=a)).json())["ok"]
+    state = await (await client.get(path, headers=b)).json()
+    assert state["mine"]["used"] == 5
+    assert state["mine"]["members"][0]["contact"]["telegram"]["url"] == "https://t.me/party601"
+    own = (await (await client.get(path, headers=a)).json())["mine"]
+    assert own["members"][1]["contact"]["discord"] == "guest.602"
     assert (await client.get(image, headers=c)).status == 404
     assert (await client.get(image, headers=b)).status == 200
-    assert (await client.post(f"{path}/choose/{pair}", headers=c)).status == 409
     await send_party_notices(h.bot, service.party)
-    assert sorted(message.chat_id for message in h.sent() if "Найден тиммейт" in message.text) == [601, 602]
-    assert (await client.post(f"{path}/seen", headers=b, json={"ids": [state["notices"][0]["id"]]})).status == 200
-    assert await (await client.get(f"{path}/notices", headers=b)).json() == {"unread": 0, "notices": []}
-    for _ in range(2):
-        reply = await client.post(f"{path}/choose/{pair}", headers=b)
-        assert (await reply.json())["contact"]["url"] == "https://t.me/party601"
-    assert (await client.post(f"{path}/stop/{search['id']}", headers=b)).status == 200
-    after = await (await client.get(path, headers=a)).json()
-    assert after["searches"][0]["active"] and not after["searches"][0]["matches"]
-    assert after["contacts"][0]["contact"]["url"] == "https://t.me/player602"
-    assert [notice["kind"] for notice in after["notices"]] == ["contact"]
-    assert not (await (await client.get(path, headers=b)).json())["searches"]
+    await send_party_notices(h.bot, service.party)
+    sent = {item.chat_id: item.text for item in h.sent() if "Контакты игроков" in item.text}
+    assert sorted(sent) == [601, 602]
+    assert "guest.602" in sent[601] and "https://t.me/party601" in sent[602]
+    assert len([item for item in h.sent() if "Контакты игроков" in item.text]) == 2
+    assert (await client.post(f"{path}/leave/{target}", headers=b)).status == 200
+    after = await (await client.get(path, headers=b)).json()
+    assert after["mine"] is None and after["lobbies"][0]["members"][0]["contact"] is None
+    assert (await client.post(f"{path}/stop/{target}", headers=a)).status == 200
     assert (await client.get(image, headers=b)).status == 404
-    await send_party_notices(h.bot, service.party)
-    await send_party_notices(h.bot, service.party)
-    assert sorted(message.chat_id for message in h.sent() if "Открыт Telegram-контакт" in message.text) == [601, 602]
 
 
 async def test_registration_combines_launchers_and_saves_reported_playtime(service):

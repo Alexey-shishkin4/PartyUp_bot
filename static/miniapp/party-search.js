@@ -1,6 +1,6 @@
 "use strict";
 
-function bindPartySearch(api, isOpen, openTab) {
+function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const el = id => document.getElementById(id);
   const form = el("party-form");
   const status = el("party-status");
@@ -9,15 +9,29 @@ function bindPartySearch(api, isOpen, openTab) {
   const submit = el("party-submit");
   const description = el("party-description");
   const consent = el("party-consent");
+  const seats = form.elements.namedItem("party-seats");
+  const wanted = form.elements.namedItem("party-wanted");
+  const newLobby = el("party-new");
+  const dialog = el("party-action-dialog");
+  const dialogForm = el("party-action-form");
+  const dialogFields = el("party-action-fields");
+  const dialogStatus = el("party-action-status");
+  const dialogSubmit = el("party-action-submit");
+  const picker = bindPartyPicker(el("party-picker"), updateDraft);
+  const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => render(payload));
+  const createDiscord = discordInput(el("party-create-discord"));
+  const announced = new Set();
+  const expanded = new Set();
+  const urls = new Set();
+  let payload;
   let pending;
   let writing = false;
   let running = false;
+  let drafting = false;
   let signature;
   let end = 0;
   let previewStats;
-  const announced = new Set();
-  const urls = new Set();
-  const picker = bindPartyPicker(updateDraft);
+  let dialogAction;
 
   function node(kind, text, style) {
     const element = document.createElement(kind);
@@ -33,15 +47,11 @@ function bindPartySearch(api, isOpen, openTab) {
     return element;
   }
 
-  const sizes = values => values.map(value => "+" + value).join(" · ");
-
-  function statLabels(stats, includeMatches = false) {
+  function statLabels(stats) {
     if (!stats) return [];
     const labels = [...stats.ranks];
-    if (stats.minutes !== null) {
-      labels.push(Math.floor(stats.minutes / 60) + " ч " + stats.minutes % 60 + " мин");
-    }
-    if (includeMatches && stats.matches !== null) labels.push("Матчей: " + stats.matches);
+    if (stats.minutes !== null) labels.push(Math.floor(stats.minutes / 60) + " ч " + stats.minutes % 60 + " мин");
+    if (stats.matches !== null) labels.push("Матчей: " + stats.matches);
     return labels;
   }
 
@@ -50,27 +60,93 @@ function bindPartySearch(api, isOpen, openTab) {
     element.hidden = !labels.length;
   }
 
-  function selectedSizes() {
-    return [...form.querySelectorAll("[name=party-size]:checked")].map(input => Number(input.value));
+  function check(label, required = false) {
+    const container = node("label", undefined, "party-consent");
+    const input = node("input");
+    input.type = "checkbox";
+    input.required = required;
+    container.append(input, document.createTextNode(label));
+    return {container, input};
+  }
+
+  function discordInput(container) {
+    const choice = check("Поделиться Discord после принятия");
+    const label = node("label", "Имя Discord", "party-field");
+    const input = node("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.maxLength = 32;
+    input.pattern = "[A-Za-z0-9_.]{2,32}";
+    input.disabled = true;
+    label.hidden = true;
+    label.append(input);
+    container.append(choice.container, label);
+    const sync = () => {
+      label.hidden = !choice.input.checked;
+      input.required = choice.input.checked;
+      input.disabled = !choice.input.checked;
+    };
+    choice.input.addEventListener("input", sync);
+    if (container.closest("form") === form) form.addEventListener("reset", () => queueMicrotask(sync));
+    return {choice: choice.input, input};
+  }
+
+  const discordData = fields => ({share_discord: fields.choice.checked, discord: fields.input.value.trim()});
+  const space = lobby => lobby.used + "/" + lobby.capacity;
+  const leader = lobby => lobby?.leader_id === payload.viewer_id;
+
+  function seatLine(lobby, own = false) {
+    const free = lobby.capacity - lobby.used;
+    const line = node("div", undefined, "party-seat-line");
+    const slots = node("div", undefined, "party-seat-slots");
+    slots.setAttribute("aria-hidden", "true");
+    for (const [count, occupied] of [[lobby.used, true], [free, false]]) {
+      const variant = occupied ? " is-occupied" : "";
+      const shown = count > 5 ? 4 : count;
+      for (let index = 0; index < shown; index++) {
+        const seat = node("span", occupied ? undefined : "+", "party-seat" + variant);
+        if (occupied) {
+          const ns = "http://www.w3.org/2000/svg";
+          const icon = document.createElementNS(ns, "svg");
+          const use = document.createElementNS(ns, "use");
+          icon.setAttribute("class", "icon");
+          use.setAttribute("href", "#person");
+          icon.append(use);
+          seat.append(icon);
+        }
+        slots.append(seat);
+      }
+      if (shown < count) slots.append(node("span", "+" + (count - shown), "party-seat party-seat-extra" + variant));
+    }
+    const label = free ? (own ? "Ищем +" : "Ищут +") + free : "Лобби заполнено";
+    const remaining = node("strong", label, free ? "party-seat-open" : "party-seat-full");
+    line.append(slots, remaining);
+    return line;
   }
 
   function updateDraft() {
+    if (!payload) return;
     const game = picker.selected();
-    const chosen = selectedSizes();
-    const bio = description.value.trim();
-    const missing = [!game && "игру", !chosen.length && "количество игроков"].filter(Boolean);
-    const needs = [];
-    if (missing.length) needs.push("Выбери " + missing.join(" и ") + ".");
-    if (!consent.checked) needs.push("Подтверди согласие на обмен контактами.");
-    if (bio.length > 200 || bio.includes("\0")) needs.push("Проверь описание, максимум 200 символов.");
-    submit.disabled = writing || form.hidden || needs.length > 0;
+    const missing = [];
+    const occupied = +seats.value;
+    const additional = +wanted.value;
+    const limit = payload.max_capacity;
+    const capacity = occupied + additional;
+    const validCounts = occupied > 0 && additional > 0 && capacity <= limit;
+    for (const option of seats) option.disabled = +option.value + additional > limit;
+    for (const option of wanted) option.disabled = occupied + +option.value > limit;
+    if (!game) missing.push("Выбери игру.");
+    if (!validCounts) missing.push("Проверь размер компании и число свободных мест.");
+    if (!consent.checked) missing.push("Подтверди согласие на обмен контактами.");
+    if (!createDiscord.input.validity.valid) missing.push("Проверь имя Discord.");
+    submit.disabled = writing || form.hidden || missing.length > 0;
     const hint = el("party-missing");
-    hint.textContent = needs.join(" ");
-    hint.hidden = !needs.length;
+    hint.textContent = missing.join(" ");
+    hint.hidden = !missing.length;
     el("party-preview").hidden = !game;
     if (!game) return;
     el("party-preview-game").textContent = game.name;
-    el("party-preview-sizes").textContent = chosen.length ? sizes(chosen) : "";
+    el("party-preview-sizes").textContent = validCounts ? occupied + "/" + capacity : "";
     const labels = statLabels(game.stats);
     const statsKey = JSON.stringify([game.id, labels]);
     if (previewStats !== statsKey) {
@@ -78,8 +154,8 @@ function bindPartySearch(api, isOpen, openTab) {
       statTags(el("party-preview-stats"), labels);
     }
     const previewDescription = el("party-preview-description");
-    previewDescription.textContent = bio;
-    previewDescription.hidden = !bio;
+    previewDescription.textContent = description.value.trim();
+    previewDescription.hidden = !previewDescription.textContent;
   }
 
   function clock() {
@@ -89,48 +165,14 @@ function bindPartySearch(api, isOpen, openTab) {
     timer.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   }
 
-  async function portrait(image, match) {
+  async function portrait(image, member, lobby) {
     try {
-      const blob = await api("photo/" + match.player_id + "?party=" + match.id + "&size=thumb");
+      const blob = await api("photo/" + member.id + "?party=" + lobby.id + "&size=thumb");
       if (!image.isConnected) return;
       const url = URL.createObjectURL(blob);
       urls.add(url);
       image.src = url;
     } catch { /* Keep the default portrait. */ }
-  }
-
-  function showMatches(search) {
-    const list = node("div", undefined, "party-results");
-    for (const match of search.matches) {
-      const card = node("article", undefined, "party-peer");
-      const image = node("img", undefined, "party-portrait");
-      image.alt = "";
-      image.width = image.height = 56;
-      image.src = "/miniapp/avatar";
-      const info = node("div", undefined, "party-peer-info");
-      info.append(node("h3", match.name), node("p", sizes(match.sizes), "party-peer-sizes"));
-      if (match.description) info.append(node("p", match.description, "party-description"));
-      const numbers = statLabels(match.stats, true);
-      if (numbers.length) info.append(node("p", numbers.join(" · "), "hint"));
-      if (!match.available) info.append(node("p", "Заявка недоступна", "hint"));
-      if (match.contact) {
-        info.append(contactLink(match.contact));
-      } else if (match.available) {
-        info.append(button("Выбрать тиммейта", () => change("party/choose/" + match.id)));
-      }
-      card.append(image, info);
-      list.append(card);
-      queueMicrotask(() => { if (image.isConnected) portrait(image, match); });
-    }
-    if (!search.matches.length) {
-      const waiting = node("div", undefined, "party-waiting");
-      const radar = node("span", undefined, "party-radar");
-      radar.setAttribute("aria-hidden", "true");
-      radar.append(node("span"), node("span"), node("span"));
-      waiting.append(radar, node("p", "Проверяем новые заявки", "hint"));
-      list.append(waiting);
-    }
-    return list;
   }
 
   function contactLink(contact) {
@@ -149,60 +191,251 @@ function bindPartySearch(api, isOpen, openTab) {
     return link;
   }
 
-  function render(payload) {
-    const active = payload.searches.find(search => search.active);
-    el("party-unregistered").hidden = payload.registered;
-    form.hidden = !payload.registered || Boolean(active);
-    if (form.hidden) picker.close();
-    picker.update(payload.games);
-    updateDraft();
-    const activeStats = active ? statLabels(payload.games.find(game => game.id === active.game_id)?.stats) : [];
-    const nextSignature = JSON.stringify([payload.searches, activeStats, payload.contacts]);
-    if (nextSignature === signature) return;
-    signature = nextSignature;
-    for (const url of urls) URL.revokeObjectURL(url);
-    urls.clear();
-    const current = el("party-active");
-    current.replaceChildren();
-    if (active) {
-      const panel = node("div", undefined, "panel party-running");
-      const timer = node("span");
-      timer.id = "party-clock";
-      timer.setAttribute("aria-label", "До окончания поиска");
-      const top = node("div", undefined, "party-running-head");
-      top.append(node("h2", "Ищем вам тиммейтов"), timer);
-      const actions = node("div", undefined, "party-actions");
-      if (active.can_extend) actions.append(button("Продлить на 60 минут", () => change("party/extend/" + active.id), true));
-      actions.append(button("Завершить поиск", () => change("party/stop/" + active.id)));
-      panel.append(top, node("p", active.game + " · " + sizes(active.sizes)));
-      const stats = node("div", undefined, "party-stat-list");
-      statTags(stats, activeStats);
-      panel.append(stats);
-      if (active.description) panel.append(node("p", active.description, "party-description"));
-      panel.append(node("p", "Поиск продолжится, даже если закрыть AltTab.", "hint"), actions);
-      current.append(panel, node("h2", "Тиммейты · " + active.matches.length), showMatches(active));
-      end = Date.parse(active.expires_at);
-      clock();
+  function members(lobby) {
+    const list = node("div", undefined, "party-results");
+    for (const member of lobby.members) {
+      const card = node("article", undefined, "party-peer");
+      const image = node("img", undefined, "party-portrait");
+      image.alt = "";
+      image.width = image.height = 56;
+      image.src = "/miniapp/avatar";
+      const info = node("div", undefined, "party-peer-info");
+      const name = member.name + (member.id === lobby.leader_id ? " · лидер" : "");
+      info.append(node("h3", name), node("p", "Мест в компании: " + member.seats, "party-peer-sizes"));
+      const tags = node("div", undefined, "party-stat-list");
+      statTags(tags, statLabels(member.stats));
+      info.append(tags);
+      if (member.contact) {
+        info.append(contactLink(member.contact.telegram));
+        if (member.contact.discord) info.append(node("p", "Discord: " + member.contact.discord, "hint"));
+      }
+      if (lobby.id === payload.mine?.id && leader(lobby) && member.id !== payload.viewer_id) {
+        info.append(button("Исключить компанию", () => actionForm("kick", lobby, member)));
+      }
+      card.append(image, info);
+      list.append(card);
+      queueMicrotask(() => { if (image.isConnected) portrait(image, member, lobby); });
     }
-    const contacts = el("party-contacts");
-    contacts.replaceChildren();
-    const visible = new Set((active?.matches || []).filter(match => match.contact).map(match => match.player_id));
-    const saved = payload.contacts.filter(item => !visible.has(item.player_id));
-    if (saved.length) contacts.append(node("h2", "Открытые контакты"));
-    for (const item of saved) {
-      const row = node("div", undefined, "party-saved-contact");
-      row.append(node("strong", item.name), contactLink(item.contact));
-      contacts.append(row);
-    }
+    return list;
   }
 
+  function ownLobby(lobby) {
+    const panel = node("article", undefined, "panel party-running");
+    const top = node("div", undefined, "party-running-head");
+    const timer = node("span");
+    timer.id = "party-clock";
+    timer.setAttribute("aria-label", "До закрытия лобби");
+    top.append(node("h2", "Моё лобби"), timer);
+    const overview = node("div", undefined, "party-lobby-head");
+    overview.append(node("h3", lobby.game), node("strong", space(lobby), "party-lobby-count"));
+    panel.append(top, overview);
+    if (lobby.description) panel.append(node("p", lobby.description, "party-description"));
+    panel.append(seatLine(lobby, true));
+    panel.append(members(lobby));
+    if (lobby.used < lobby.capacity && !payload.incoming.length && leader(lobby)) {
+      const waiting = node("div", undefined, "party-waiting");
+      const radar = node("span", undefined, "party-radar");
+      radar.setAttribute("aria-hidden", "true");
+      radar.append(node("span"), node("span"), node("span"));
+      waiting.append(radar, node("p", "Лобби открыто для заявок", "hint"));
+      panel.append(waiting);
+    }
+    const actions = node("div", undefined, "party-actions");
+    actions.append(button("Изменить размер компании", () => actionForm("resize", lobby)));
+    if (leader(lobby)) {
+      if (lobby.can_extend) actions.append(button("Продлить на 60 минут", () => change("party/extend/" + lobby.id), true));
+      actions.append(button("Закрыть лобби", () => actionForm("stop", lobby)));
+    }
+    actions.append(button("Выйти", () => actionForm("leave", lobby)));
+    panel.append(actions);
+    end = Date.parse(lobby.expires_at);
+    return panel;
+  }
+
+  function publicLobby(lobby) {
+    const card = node("article", undefined, "panel party-lobby");
+    const head = node("div", undefined, "party-lobby-head");
+    const labels = node("div", undefined, "party-lobby-labels");
+    labels.append(node("h3", lobby.game));
+    const host = lobby.members.find(member => member.id === lobby.leader_id);
+    if (host) labels.append(node("p", [host.name, ...host.stats.ranks].join(" · "), "party-lobby-host"));
+    head.append(labels, node("strong", space(lobby), "party-lobby-count"));
+    card.append(head);
+    if (lobby.description) card.append(node("p", lobby.description, "party-description"));
+    card.append(seatLine(lobby));
+
+    const details = node("details", undefined, "party-lobby-members");
+    details.open = expanded.has(lobby.id);
+    const summary = node("summary", "Состав лобби");
+    const body = node("div");
+    details.append(summary, body);
+    if (details.open) body.append(members(lobby));
+    details.addEventListener("toggle", () => {
+      if (details.open) {
+        expanded.add(lobby.id);
+        if (!body.children.length) body.append(members(lobby));
+      } else {
+        expanded.delete(lobby.id);
+      }
+    });
+    card.append(details);
+    const mine = payload.mine;
+    let action;
+    if (!mine) action = button("Подать заявку", () => actionForm("join", lobby));
+    else if (leader(mine) && mine.game_id === lobby.game_id && mine.used + lobby.used <= payload.max_capacity) {
+      action = button("Предложить объединение", () => actionForm("merge", lobby));
+    }
+    if (action) {
+      action.classList.add("party-lobby-action");
+      card.append(action);
+    }
+    return card;
+  }
+
+  function offerRow(offer, incoming) {
+    const row = node("article", undefined, "panel party-running");
+    const kind = offer.source_id ? "Объединение" : "Вступление";
+    const name = incoming ? offer.sender : offer.target;
+    row.append(node("strong", kind + " · " + name),
+               node("p", "Игроков в компании: " + offer.size + " · Итог: " + space(offer), "hint"));
+    const actions = node("div", undefined, "party-actions");
+    if (incoming) {
+      if (!offer.source_id) {
+        if (offer.ranks.length) {
+          const ranks = node("div", undefined, "party-stat-list");
+          statTags(ranks, offer.ranks.map(rank => "Ранг: " + rank));
+          row.append(ranks);
+        } else {
+          row.append(node("p", "Ранг недоступен", "hint"));
+        }
+      }
+      actions.append(button("Принять", () => change("party/accept/" + offer.id, {size: offer.size,
+        used: offer.used, capacity: offer.capacity}), true),
+                     button("Отклонить", () => change("party/reject/" + offer.id)));
+    } else {
+      actions.append(button("Отозвать", () => change("party/withdraw/" + offer.id)));
+    }
+    row.append(actions);
+    return row;
+  }
+
+  function syncForm() {
+    form.hidden = !payload?.registered || Boolean(payload?.mine) || !drafting;
+    newLobby.textContent = form.hidden ? "Создать лобби" : "Отменить создание";
+    newLobby.setAttribute("aria-expanded", String(!form.hidden));
+    if (form.hidden) picker.close();
+    updateDraft();
+  }
+
+  function render(next) {
+    payload = next;
+    el("party-unregistered").hidden = payload.registered;
+    el("party-public").hidden = !payload.registered;
+    newLobby.hidden = !payload.registered || Boolean(payload.mine);
+    el("party-capacity-hint").textContent = "Максимум мест в лобби — " + payload.max_capacity + ".";
+    picker.update(payload.games);
+    syncForm();
+    lobbyPicker.update([{id: "", name: "Все игры"}, ...payload.games.map(({id, name, aliases}) => ({id, name, aliases}))]);
+    const game = lobbyPicker.selected()?.id;
+    const nextSignature = JSON.stringify([payload.mine, payload.lobbies, payload.incoming, payload.outgoing, game]);
+    if (nextSignature === signature) return;
+    signature = nextSignature;
+    for (const id of expanded) if (!payload.lobbies.some(lobby => lobby.id === id)) expanded.delete(id);
+    for (const url of urls) URL.revokeObjectURL(url);
+    urls.clear();
+    el("party-active").replaceChildren(...(payload.mine ? [ownLobby(payload.mine)] : []));
+    clock();
+    const offers = el("party-offers");
+    offers.replaceChildren();
+    for (const [label, list, incoming] of [
+      ["Входящие заявки", payload.incoming, true], ["Отправленные предложения", payload.outgoing, false],
+    ]) {
+      if (list.length) offers.append(node("h2", label), ...list.map(offer => offerRow(offer, incoming)));
+    }
+    const lobbies = payload.lobbies.filter(lobby => !game || lobby.game_id === game);
+    el("party-lobbies").replaceChildren(...(lobbies.length
+      ? lobbies.map(publicLobby) : [node("p", "Свободных лобби пока нет.", "hint")]));
+  }
+
+  function actionForm(action, lobby, member) {
+    const mine = payload.mine;
+    const copy = {
+      join: ["Подать заявку", "Отправить заявку"],
+      merge: ["Объединить лобби", "Предложить объединение"],
+      resize: ["Размер твоей компании", "Сохранить"],
+      kick: ["Исключить компанию?", "Исключить"],
+      stop: ["Закрыть лобби?", "Закрыть лобби"],
+      leave: ["Выйти из лобби?", "Выйти"],
+    };
+    el("party-action-title").textContent = copy[action][0];
+    dialogSubmit.textContent = copy[action][1];
+    dialogStatus.textContent = "";
+    dialogFields.replaceChildren();
+    let count, share, agreed, info;
+    const merging = action === "merge";
+    const self = mine?.members.find(person => person.id === payload.viewer_id);
+    if (["join", "merge", "resize"].includes(action)) {
+      const label = node("label", merging ? "Итоговое число мест" : "Сколько вас, включая тебя?", "party-field");
+      count = node("input");
+      count.type = "number";
+      count.inputMode = "numeric";
+      count.required = true;
+      const free = lobby.capacity - lobby.used;
+      count.min = merging ? mine.used + lobby.used : 1;
+      count.max = merging ? payload.max_capacity : free + (action === "resize" ? self.seats : 0);
+      count.value = merging ? Math.max(+count.min, mine.capacity, lobby.capacity) : action === "resize" ? self.seats : 1;
+      label.append(count);
+      dialogFields.append(label);
+      info = node("p", "", "hint");
+      dialogFields.append(info);
+      if (action === "join") {
+        const options = node("div");
+        dialogFields.append(options);
+        share = discordInput(options);
+      }
+      if (action !== "resize") {
+        agreed = check("Согласен на обмен контактами после принятия", true);
+        dialogFields.append(agreed.container);
+      }
+      function summary() {
+        info.textContent = merging
+          ? space(mine) + " + " + space(lobby) + " → " + count.min + "/" + (count.value || "—")
+          : "Доступно до " + count.max + " мест.";
+      }
+      count.addEventListener("input", summary);
+      summary();
+    } else {
+      const hint = {
+        kick: member ? member.name + " освободит все места своей компании." : "",
+        stop: "Участники и связанные предложения будут удалены из лобби.",
+        leave: "Все места твоей компании освободятся.",
+      };
+      dialogFields.append(node("p", hint[action], "hint"));
+    }
+    dialogAction = () => change("party/" + action + "/" + lobby.id, {
+      seats: count && !merging ? +count.value : undefined,
+      capacity: merging ? +count.value : undefined,
+      peer_id: member?.id,
+      consent: agreed?.input.checked,
+      ...(share ? discordData(share) : {}),
+    }, dialogStatus);
+    dialog.showModal();
+    onDialogOpen();
+  }
   function announce(items) {
     badge.textContent = items.length > 99 ? "99+" : items.length;
     badge.hidden = !items.length;
     const messages = {
-      match: "Найден новый тиммейт",
-      contact: "Открыт Telegram-контакт",
-      extend: "Можно продлить поиск",
+      join: "Новая заявка на вступление",
+      merge: "Предложение объединить лобби",
+      accepted: "Предложение принято",
+      rejected: "Предложение отклонено",
+      joined: "К лобби присоединились игроки",
+      left: "Участник вышел из лобби",
+      removed: "Твоя компания исключена из лобби",
+      full: "Лобби заполнено",
+      extend: "Можно продлить лобби",
+      outdated: "Предложение больше недоступно",
     };
     const remove = item => {
       item.remove();
@@ -212,7 +445,7 @@ function bindPartySearch(api, isOpen, openTab) {
       if (announced.has(notice.id)) continue;
       announced.add(notice.id);
       const item = node("li");
-      item.append(button(messages[notice.kind] + " · " + notice.game, () => {
+      item.append(button((messages[notice.kind] || "Уведомление +1") + " · " + notice.game, () => {
         remove(item);
         openTab();
       }));
@@ -270,34 +503,51 @@ function bindPartySearch(api, isOpen, openTab) {
     }
   }
 
-  async function change(path, data) {
+
+  async function change(path, data, message = status) {
     if (writing) return;
     writing = true;
     updateDraft();
-    status.textContent = "";
+    dialogSubmit.disabled = true;
+    message.textContent = "";
     try {
       await pending;
-      await api(path, "POST", data);
+      const result = await api(path, "POST", data);
+      if (result.ok === false) throw new Error("Действие больше недоступно или данные изменились.");
       if (path === "party") {
+        drafting = false;
         form.reset();
         picker.reset();
       }
+      if (message === dialogStatus) dialog.close();
     } catch (error) {
-      status.textContent = error.message;
+      message.textContent = error.message;
     } finally {
       writing = false;
+      dialogSubmit.disabled = false;
       updateDraft();
     }
     await refresh(true);
   }
 
+  newLobby.onclick = () => {
+    drafting = !drafting;
+    syncForm();
+    if (drafting) el("party-game-trigger").focus();
+  };
+  el("party-action-cancel").onclick = () => dialog.close();
+  dialogForm.onsubmit = event => {
+    event.preventDefault();
+    dialogAction?.();
+  };
   form.addEventListener("input", updateDraft);
   form.addEventListener("submit", event => {
     event.preventDefault();
     updateDraft();
     if (submit.disabled) return;
     change("party", {
-      game_id: picker.selected().id, sizes: selectedSizes(), description: description.value, consent: consent.checked,
+      game_id: picker.selected().id, seats: +seats.value, wanted: +wanted.value,
+      description: description.value, consent: consent.checked, ...discordData(createDiscord),
     });
   });
 
@@ -309,5 +559,9 @@ function bindPartySearch(api, isOpen, openTab) {
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   }
 
-  return {start, refresh, closePicker: picker.close};
+  function closePicker(focus = false) {
+    return picker.close(focus) || lobbyPicker.close(focus);
+  }
+
+  return {start, refresh, closePicker};
 }

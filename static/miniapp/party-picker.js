@@ -1,28 +1,27 @@
 "use strict";
 
-function bindPartyPicker(changed) {
-  const el = id => document.getElementById(id);
-  const picker = el("party-picker");
-  const trigger = el("party-game-trigger");
-  const value = el("party-game-value");
-  const field = el("party-game");
-  const panel = el("party-game-panel");
-  const filter = el("party-game-filter");
-  const options = el("party-game-list");
-  const empty = el("party-game-empty");
+function bindPartyPicker(picker, changed) {
+  const trigger = picker.querySelector(".party-game-trigger");
+  const value = picker.querySelector(".party-game-value");
+  const panel = picker.querySelector(".party-game-panel");
+  const filter = picker.querySelector("[role=combobox]");
+  const options = picker.querySelector(".party-game-list");
+  const empty = picker.querySelector(".party-game-empty");
+  const placeholder = value.textContent;
   const normalize = text => text.trim().toLowerCase().replace(/ё/g, "е");
   let games = [];
   let matches = [];
   let active = -1;
+  let selectedId;
   let signature;
 
   function selected() {
-    return games.find(game => String(game.id) === field.value);
+    return games.find(game => game.id === selectedId);
   }
 
   function syncLabel() {
-    value.textContent = selected()?.name || "Выбери игру";
-    trigger.dataset.selected = String(Boolean(selected()));
+    value.textContent = selected()?.name || placeholder;
+    trigger.dataset.selected = String(selectedId != null && selectedId !== "");
   }
 
   function highlight(index) {
@@ -43,9 +42,9 @@ function bindPartyPicker(changed) {
     matches = games.filter(game => [game.name, ...(game.aliases || [])].some(name => normalize(name).includes(query)));
     options.replaceChildren(...matches.map((game, offset) => {
       const option = document.createElement("div");
-      option.id = "party-option-" + offset;
+      option.id = picker.id + "-option-" + offset;
       option.setAttribute("role", "option");
-      option.setAttribute("aria-selected", String(String(game.id) === field.value));
+      option.setAttribute("aria-selected", String(game.id === selectedId));
       option.textContent = game.name;
       option.addEventListener("click", () => choose(game));
       return option;
@@ -64,7 +63,7 @@ function bindPartyPicker(changed) {
   }
 
   function choose(game) {
-    field.value = game ? String(game.id) : "";
+    selectedId = game?.id;
     syncLabel();
     close(Boolean(game));
     changed();
@@ -76,7 +75,7 @@ function bindPartyPicker(changed) {
     panel.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     if (focus) filter.focus({preventScroll: true});
-    const index = matches.findIndex(game => String(game.id) === field.value);
+    const index = matches.findIndex(game => game.id === selectedId);
     highlight(index >= 0 ? index : indexFromEnd ? matches.length - 1 : 0);
   }
 
@@ -119,10 +118,9 @@ function bindPartyPicker(changed) {
       if (nextSignature === signature) return;
       signature = nextSignature;
       games = next;
-      if (!selected()) field.value = "";
+      if (!selected()) selectedId = games.find(game => game.id === "")?.id;
       syncLabel();
       if (!panel.hidden) makeOptions(normalize(filter.value));
-      changed();
     },
   };
 }
