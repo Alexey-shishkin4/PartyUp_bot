@@ -21,6 +21,7 @@
   <script defer src="/static/miniapp/zone-picker.js"></script>
   <script defer src="/static/miniapp/game-media/index.js"></script>
   <script defer src="/static/miniapp/game-media.js"></script>
+  <script defer src="/static/miniapp/game-accounts.js"></script>
   <script defer src="/static/miniapp/game-picker.js"></script>
   <script defer src="/static/miniapp/edition-date.js"></script>
   <script defer src="/static/miniapp/party-picker.js"></script>
@@ -164,6 +165,10 @@
           </div>
         </div>
       </article>
+      <section id="profile-accounts" class="profile-group profile-accounts-summary" hidden aria-labelledby="profile-accounts-title">
+        <div><h2 id="profile-accounts-title">Игровые аккаунты</h2><div id="profile-account-logos"></div></div>
+        <button type="button" id="manage-game-accounts" aria-controls="game-accounts">Управлять аккаунтами</button>
+      </section>
       <form id="editor">
         <details class="profile-group" id="avatar-tools" hidden>
           <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#camera"/></svg></span><strong>Фото</strong><span class="row-value" id="photo-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
@@ -225,6 +230,23 @@
           <button id="save-profile" class="primary" type="submit">Сохранить анкету</button>
         </div>
       </form>
+    </section>
+    <section id="game-accounts" hidden aria-labelledby="game-accounts-title">
+      <div class="heading"><h1 id="game-accounts-title" tabindex="-1">Игровые аккаунты<span>.</span></h1></div>
+      <p id="game-accounts-status" class="status" role="status"></p>
+      <button type="button" id="retry-game-accounts" hidden>Повторить загрузку</button>
+      <div id="game-accounts-lists" hidden>
+        <section aria-labelledby="connected-accounts-title">
+          <h2 id="connected-accounts-title">Подключённые аккаунты</h2>
+          <p class="hint" id="no-connected-accounts" hidden>Пока нет подключённых аккаунтов.</p>
+          <ul id="connected-game-accounts" class="game-account-list"></ul>
+        </section>
+        <section aria-labelledby="available-accounts-title">
+          <h2 id="available-accounts-title">Доступные для подключения</h2>
+          <p class="hint" id="no-available-accounts" hidden></p>
+          <ul id="available-game-accounts" class="game-account-list"></ul>
+        </section>
+      </div>
     </section>
     <section id="party" hidden aria-labelledby="party-title">
       <div class="heading"><h1 id="party-title">+1 · Игровые лобби</h1></div>
@@ -316,6 +338,18 @@
       <p id="party-action-status" class="status" role="status"></p>
       <button class="primary" id="party-action-submit" type="submit">Отправить</button>
       <button id="party-action-cancel" type="button">Отмена</button>
+    </form>
+  </dialog>
+  <dialog id="game-account-dialog" aria-labelledby="game-account-dialog-title">
+    <h2 id="game-account-dialog-title"></h2>
+    <form id="game-account-form" class="game-account-form">
+      <label id="game-account-identity-field"><span></span><input id="game-account-identity" maxlength="250" autocomplete="off"></label>
+      <p class="hint" id="game-account-confirmation" hidden></p>
+      <small id="game-account-form-status" class="status" role="status"></small>
+      <div class="game-account-actions">
+        <button type="button" id="cancel-game-account">Отмена</button>
+        <button type="submit" id="submit-game-account" class="primary"></button>
+      </div>
     </form>
   </dialog>
   <ul id="party-notices" class="party-notices" aria-live="polite" aria-label="Уведомления +1" hidden></ul>

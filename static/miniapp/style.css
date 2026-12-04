@@ -355,6 +355,27 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 #playtime-entries { margin: 0; }
 #playtime-entries legend { font-weight: 700; }
 
+.profile-accounts-summary, .game-account-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px; }
+.profile-accounts-summary { margin-top: 14px; }
+.profile-accounts-summary h2, #game-accounts-lists h2 { font-size: 1.12rem; margin-bottom: 8px; }
+#profile-account-logos { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+#profile-account-logos .game-media-icon { display: block; margin: 0; }
+#game-accounts-lists, .game-account-list, .game-account-form, .game-account-form label, .game-account-details { display: grid; gap: 8px; }
+#game-accounts-lists { gap: 22px; }
+.game-account-list { margin: 0; padding: 0; list-style: none; }
+.game-account-details { min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.game-account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.game-account-actions button { padding: 6px 10px; }
+#game-account-dialog { width: min(440px, calc(100% - 32px)); }
+#game-account-dialog .game-account-actions { justify-content: flex-end; }
+:is(#game-accounts-status, #game-account-form-status):empty { display: none; }
+:is(#game-accounts-status, #game-account-form-status)[data-error] {
+  padding: 8px 10px;
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  color: var(--ink);
+}
+
 #app-settings { width: min(530px, calc(100% - 24px)); max-height: min(790px, 88svh); padding: 0; text-align: left; overflow: hidden; }
 #app-settings[open] { display: flex; flex-direction: column; }
 .settings-head, .achievement-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

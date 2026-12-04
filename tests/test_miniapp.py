@@ -3,6 +3,7 @@ import hmac
 import json
 import time
 from dataclasses import replace
+from datetime import timedelta
 from io import BytesIO
 from urllib.parse import urlencode
 from zlib import decompress
@@ -13,6 +14,7 @@ from PIL import Image
 from sqlalchemy import func, select
 
 from app.domain.faceit import FaceitStats
+from app.domain.fortnite import EpicAccount, FortniteSnapshot, Playtime
 from app.domain.psn import PsnSnapshot, PsnTitleData
 from app.domain.steam import PublicProfile
 from app.domain.xbox import XboxSnapshot, XboxTitleData
@@ -167,6 +169,76 @@ async def test_registration_combines_launchers_and_saves_reported_playtime(servi
         assert games[halo_id].selected and games[halo_id].playtime_level == "high"
         skipped = {**payload, "game_ids": [], "reported_playtime": {}, "linked": []}
         assert (await client.post(path + "me", headers=signed(harness.bot.token, 802), json=skipped)).status == 200
+
+
+async def test_game_accounts_uses_saved_profile_and_only_fetches_on_mutations(service, users):
+    user, outsider = users(803), users(804)
+    stale = utcnow() - timedelta(hours=1)
+    service.xbox.save(user.id, XboxSnapshot("33", "Player#1234", stale, []), expected=None)
+    service.psn.save(user.id, PsnSnapshot("22", "PlayerPS", stale, []), expected=None)
+    epic = EpicAccount("a" * 32, "Игрок Epic")
+    service.fortnite.save(user.id, FortniteSnapshot(epic, stale, Playtime(60, {}, "osirion")))
+    calls = []
+
+    async def xbox(name, *, xuid, previous):
+        calls.append(("xbox", name))
+        assert xuid == "33" and not previous
+        return XboxSnapshot(xuid, name, utcnow(), [])
+
+    async def psn(name, *, account_id):
+        calls.append(("psn", name))
+        assert account_id is None
+        return PsnSnapshot("44", name, utcnow(), [])
+
+    async def steam(url):
+        calls.append(("steam", url))
+        return PublicProfile("76561198000000001", url, [], "library")
+
+    async def fortnite(name, *, account_id):
+        calls.append(("fortnite", name))
+        assert account_id == epic.account_id
+        return FortniteSnapshot(epic, utcnow(), Playtime(120, {}, "osirion"))
+
+    harness = Harness(service)
+    accounts = GameAccounts(service, xbox=xbox, psn=psn, fortnite=fortnite)
+    async with harness.bot.context(), TestClient(TestServer(
+        create_web_app(service, harness.bot, fetch_steam_profile=steam, accounts=accounts),
+    )) as client:
+        auth = signed(harness.bot.token, user.telegram_id)
+        path = "/miniapp/api/accounts"
+        assert (await client.get(path)).status == 401
+        assert (await client.get(path, headers=signed(harness.bot.token, 805))).status == 403
+        state = await (await client.get(path, headers=auth)).json()
+        assert state["available"] == ["steam"]
+        assert [row["provider"] for row in state["connected"]] == ["xbox", "psn", "fortnite"]
+        assert all(row["checked_at"].endswith("+00:00") for row in state["connected"])
+        other = signed(harness.bot.token, outsider.telegram_id)
+        assert not (await (await client.get(path, headers=other)).json())["connected"]
+        assert (await client.delete(f"{path}/xbox", headers=other)).status == 404
+        assert calls == []
+
+        refreshed = await client.post(f"{path}/xbox/refresh", headers=auth)
+        assert refreshed.status == 200
+        assert service.xbox.get(user.id).checked_at > stale
+        assert (await client.post(f"{path}/xbox/refresh", headers=auth)).status == 429
+        updated = await client.put(f"{path}/psn", headers=auth, json={"identity": "NewPlayer"})
+        assert updated.status == 200
+        assert (await updated.json())["connected"][1]["identity"] == "NewPlayer"
+        url = "https://steamcommunity.com/profiles/76561198000000001"
+        connected = await client.put(f"{path}/steam", headers=auth, json={"identity": url})
+        assert connected.status == 200
+        assert (await connected.json())["profile"]["linked"] == ["steam", "xbox", "psn", "fortnite"]
+        removed = await client.delete(f"{path}/steam", headers=auth)
+        assert removed.status == 200
+        assert (await removed.json())["profile"]["game_ids"] == [105600, 548430]
+        refreshed_epic = await client.post(f"{path}/fortnite/refresh", headers=auth)
+        assert refreshed_epic.status == 200
+        assert service.fortnite.get(user.id).playtime_minutes == 120
+        removed_epic = await client.delete(f"{path}/fortnite", headers=auth)
+        assert removed_epic.status == 200
+        assert "fortnite" in (await removed_epic.json())["available"]
+        assert service.fortnite.get(user.id) is None
+        assert calls == [("xbox", "Player#1234"), ("psn", "NewPlayer"), ("steam", url), ("fortnite", epic.display_name)]
 
 
 async def test_demo_and_auth(web_bot, users):

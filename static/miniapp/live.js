@@ -57,7 +57,7 @@ async function api(path, method = "GET", data) {
 }
 
 function backButton() {
-  const inner = trail.length > 0 || profileMode === "edit" ||
+  const inner = trail.length > 0 || tab === "accounts" || profileMode === "edit" ||
     (profileMode === "create" && registrationStep > 0) || Boolean(openDialog());
   if (localDebug) el("go-back").hidden = !inner;
   el("go-back").textContent = inner ? "← Назад" : "← В чат";
@@ -70,7 +70,10 @@ function goBack() {
   if (busy) return;
   if (openDialog()) openDialog().close();
   else if (tab === "party" && partySearch.closePicker(true)) return;
-  else if (tab === "profile" && profileMode === "edit") navigate("profile", false);
+  else if (tab === "accounts") {
+    navigate("profile", false);
+    el("manage-game-accounts").focus({preventScroll: true});
+  } else if (tab === "profile" && profileMode === "edit") navigate("profile", false);
   else if (profileMode === "create" && registrationStep > 0) el("registration-back").click();
   else if (trail.length) navigate(trail.pop(), false);
   else tg?.close();
@@ -410,6 +413,7 @@ function reportedPlaytime() {
 function editor(profile) {
   profileMode = profile.registered ? "edit" : "create";
   el("own-card").hidden = true;
+  el("profile-accounts").hidden = true;
   el("editor").hidden = false;
   el("refresh-profile").hidden = true;
   el("profile-title").textContent = profile.registered ? "Изменить анкету" : "Создать анкету";
@@ -451,6 +455,7 @@ function showProfileCard() {
   if (!ownProfile.registered) { editor(ownProfile); return; }
   el("editor").hidden = true;
   el("own-card").hidden = false;
+  el("profile-accounts").hidden = false;
   el("refresh-profile").hidden = false;
   el("profile-title").textContent = "Моя анкета";
 }
@@ -464,21 +469,28 @@ function renderProfile(profile) {
   el("own-purpose").textContent = profile.purpose_label;
   el("own-bio").textContent = profile.bio || "Описание пока не заполнено.";
   showTags(el("own-games"), profileGameEntries(profile), "Игры ещё не выбраны");
+  gameAccounts.preview(profile.linked || []);
   return loadPhoto(el("own-photo"), profile);
 }
 
 function navigate(next, remember = true) {
-  if (remember && next !== tab) trail.push(tab);
+  const previous = tab === "accounts" ? "profile" : tab;
+  if (remember && next !== previous) trail.push(previous);
   profileMode = "card";
   tab = next;
   for (const button of tabs) {
     const selected = next === button.dataset.tab;
     el(button.dataset.tab).hidden = !selected;
-    if (selected) button.setAttribute("aria-current", "page");
+    if (selected || (next === "accounts" && button.dataset.tab === "profile")) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+  el("game-accounts").hidden = tab !== "accounts";
   el("status").textContent = "";
   if (tab === "profile") showProfileCard();
+  if (tab === "accounts") {
+    el("game-accounts-title").focus({preventScroll: true});
+    void gameAccounts.open();
+  }
   if (tab === "party") partySearch.refresh(true);
   else partySearch.closePicker();
   backButton();
@@ -493,12 +505,15 @@ const partySearch = bindPartySearch(api, () => tab === "party", () => {
 async function action(task) {
   if (busy) return;
   busy = true;
-  const controls = [...document.querySelectorAll("nav button, #editor button, #again, #refresh-profile, #refresh-matches, #undo-button")];
+  const controls = [...document.querySelectorAll("nav button, #editor button, #again, #refresh-profile, #refresh-matches, #undo-button, #game-accounts button, #game-account-dialog button, #manage-game-accounts")];
   controls.forEach(button => { button.disabled = true; });
   try { await task(); }
   catch (e) { el("status").textContent = e.message; }
   finally { busy = false; controls.forEach(button => { button.disabled = false; }); }
 }
+
+const gameAccounts = bindGameAccounts({api, labels: accountLabels, action, onDialogOpen: backButton,
+  updateProfile: profile => renderProfile({...ownProfile, ...profile})});
 
 function react(kind, animation) {
   return action(async () => {
@@ -574,6 +589,7 @@ bindZonePicker(el("zone"), el("zone-options"));
 el("zone").addEventListener("change", updateEditorSummaries);
 el("avatar-file").addEventListener("change", updateDraftPhoto);
 el("edit-profile").onclick = () => editor(ownProfile);
+el("manage-game-accounts").onclick = () => navigate("accounts", false);
 el("go-back").onclick = goBack;
 el("undo-button").textContent = "Вернуть пропуск";
 el("undo-button").disabled = false;

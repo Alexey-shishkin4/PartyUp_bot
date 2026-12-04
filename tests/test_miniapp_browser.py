@@ -7,10 +7,116 @@ from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright, expect
 
 from app.config import ROOT
+from app.domain.errors import DomainError
 from app.domain.faceit import FaceitStats
+from app.domain.fortnite import EpicAccount, FortniteSnapshot
+from app.domain.xbox import XboxSnapshot
 from app.miniapp import create_web_app
+from app.persistence.models import utcnow
+from app.services.game_accounts import GameAccounts
 from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
+
+
+async def test_game_accounts_is_opened_from_profile_and_updates_linked_logos(service, users):
+    player = users(714)
+    calls = []
+
+    async def xbox(name, *, xuid, previous):
+        calls.append(name)
+        return XboxSnapshot("42", name, utcnow(), [])
+
+    accounts = GameAccounts(service, xbox=xbox)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with harness.bot.context(), TestServer(create_web_app(service, harness.bot, accounts=accounts)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=profile]").click()
+            manage = page.get_by_role("button", name="Управлять аккаунтами")
+            await expect(page.locator("nav button")).to_have_count(4)
+            async with page.expect_request("**/miniapp/api/accounts"):
+                await manage.click()
+            screen = page.locator("#game-accounts")
+            await expect(screen.get_by_role("heading", name="Игровые аккаунты.")).to_be_visible()
+            await expect(page.locator("#profile")).to_be_hidden()
+            assert calls == []
+            await screen.get_by_role("button", name="Подключить Xbox").click()
+            dialog = page.get_by_role("dialog", name="Подключить Xbox")
+            await dialog.get_by_role("textbox", name="Gamertag").fill("Player#1234")
+            await dialog.get_by_role("button", name="Подключить").click()
+            await expect(screen.get_by_text("Player#1234")).to_be_visible()
+            assert calls == ["Player#1234"]
+
+            await page.locator("#go-back").click()
+            await expect(manage).to_be_focused()
+            await expect(page.locator("#profile-account-logos").get_by_role("img", name="Xbox")).to_be_visible()
+            await manage.click()
+            await screen.get_by_role("button", name="Отключить Xbox").click()
+            dialog = page.get_by_role("dialog", name="Отключить Xbox")
+            await dialog.get_by_role("button", name="Отмена").click()
+            await expect(screen.get_by_text("Player#1234")).to_be_visible()
+            await screen.get_by_role("button", name="Отключить Xbox").click()
+            await dialog.get_by_role("button", name="Отключить").click()
+            await expect(screen.get_by_role("button", name="Подключить Xbox")).to_be_visible()
+            assert service.xbox.get(player.id) is None
+            assert calls == ["Player#1234"]
+        finally:
+            await browser.close()
+
+
+async def test_epic_account_errors_are_visible_without_closing_the_form(service, users):
+    player = users(715)
+    epic = EpicAccount("a" * 32, "ИГРОК ПРОФИЛЯ")
+    service.fortnite.save(player.id, FortniteSnapshot(epic, utcnow()))
+    calls = []
+
+    async def fortnite(nickname, *, account_id):
+        calls.append((nickname, account_id))
+        raise DomainError("Профиль Epic не найден.")
+
+    accounts = GameAccounts(service, fortnite=fortnite)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with harness.bot.context(), TestServer(create_web_app(service, harness.bot, accounts=accounts)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844})
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=profile]").click()
+            await expect(page.locator("#profile-account-logos").get_by_role("img", name="Fortnite")).to_be_visible()
+            await page.get_by_role("button", name="Управлять аккаунтами").click()
+            await expect(page.locator("#connected-game-accounts")).to_contain_text(epic.display_name)
+            await expect(page.get_by_role("button", name="Подключить Fortnite")).to_have_count(0)
+            await page.get_by_role("button", name="Сменить Fortnite").click()
+            dialog = page.get_by_role("dialog", name="Сменить Fortnite")
+            nickname = dialog.get_by_role("textbox", name="Ник Epic Games")
+            status = dialog.get_by_role("status")
+            await nickname.fill(epic.display_name.lower())
+            await dialog.get_by_role("button", name="Сохранить").click()
+            await expect(status).to_contain_text("Этот аккаунт Epic уже подключён.")
+            await expect(dialog).to_be_visible()
+            assert calls == []
+
+            await nickname.fill("Другой игрок")
+            await dialog.get_by_role("button", name="Сохранить").click()
+            await expect(status).to_have_text("Профиль Epic не найден.")
+            await expect(status).to_have_attribute("data-error", "")
+            await expect(nickname).to_have_value("Другой игрок")
+            assert calls == [("Другой игрок", None)]
+            assert service.fortnite.get(player.id).account.display_name == epic.display_name
+        finally:
+            await browser.close()
 
 
 async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, users, steam_library):
