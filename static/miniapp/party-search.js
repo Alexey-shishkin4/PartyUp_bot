@@ -357,6 +357,26 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       ? lobbies.map(publicLobby) : [node("p", "Свободных лобби пока нет.", "hint")]));
   }
 
+  function countChoices(title, {first, last, min, max, selected}) {
+    const field = node("fieldset", undefined, "party-count");
+    const options = node("div", undefined, "party-count-options");
+    field.setAttribute("aria-describedby", "party-action-count-hint");
+    for (let value = first; value <= last; value++) {
+      const label = node("label", undefined, "choice");
+      const input = node("input");
+      input.type = "radio";
+      input.name = "party-action-count";
+      input.value = value;
+      input.required = true;
+      input.disabled = value < min || value > max;
+      input.checked = value === selected;
+      label.append(input, node("span", value));
+      options.append(label);
+    }
+    field.append(node("legend", title), options);
+    return field;
+  }
+
   function actionForm(action, lobby, member) {
     const mine = payload.mine;
     const copy = {
@@ -371,38 +391,40 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     dialogSubmit.textContent = copy[action][1];
     dialogStatus.textContent = "";
     dialogFields.replaceChildren();
-    let count, share, agreed, info;
+    let count, share, agreed;
     const merging = action === "merge";
-    const self = mine?.members.find(person => person.id === payload.viewer_id);
+    const resizing = action === "resize";
     if (["join", "merge", "resize"].includes(action)) {
-      const label = node("label", merging ? "Итоговое число мест" : "Сколько вас, включая тебя?", "party-field");
-      count = node("input");
-      count.type = "number";
-      count.inputMode = "numeric";
-      count.required = true;
+      const limit = payload.max_capacity;
       const free = lobby.capacity - lobby.used;
-      count.min = merging ? mine.used + lobby.used : 1;
-      count.max = merging ? payload.max_capacity : free + (action === "resize" ? self.seats : 0);
-      count.value = merging ? Math.max(+count.min, mine.capacity, lobby.capacity) : action === "resize" ? self.seats : 1;
-      label.append(count);
-      dialogFields.append(label);
-      info = node("p", "", "hint");
-      dialogFields.append(info);
+      const current = resizing ? mine.members.find(person => person.id === payload.viewer_id).seats : 0;
+      const min = merging ? mine.used + lobby.used : 1;
+      const max = merging ? limit : free + current;
+      const selected = merging ? Math.max(min, mine.capacity, lobby.capacity) : current || 1;
+      const field = countChoices(merging ? "Итоговое число мест" : "Сколько вас, включая тебя?", {
+        first: merging ? 2 : 1,
+        last: merging ? limit : resizing ? lobby.capacity : limit - 1,
+        min, max, selected,
+      });
+      const info = node("p", "", "hint");
+      info.id = "party-action-count-hint";
+      dialogFields.append(field, info);
+      count = dialogForm.elements.namedItem("party-action-count");
       if (action === "join") {
         const options = node("div");
         dialogFields.append(options);
         share = discordInput(options);
       }
-      if (action !== "resize") {
+      if (!resizing) {
         agreed = check("Согласен на обмен контактами после принятия", true);
         dialogFields.append(agreed.container);
       }
       function summary() {
         info.textContent = merging
-          ? space(mine) + " + " + space(lobby) + " → " + count.min + "/" + (count.value || "—")
-          : "Доступно до " + count.max + " мест.";
+          ? space(mine) + " + " + space(lobby) + " → " + min + "/" + (count.value || "—")
+          : "Максимальный размер компании — " + max + ".";
       }
-      count.addEventListener("input", summary);
+      field.addEventListener("input", summary);
       summary();
     } else {
       const hint = {

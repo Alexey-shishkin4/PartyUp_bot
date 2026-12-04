@@ -123,7 +123,7 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
             await browser.close()
 
 
-async def test_party_tab_previews_merge_and_submits_join_with_discord(service, users):
+async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users):
     a, b, viewer = users(711), users(712), users(713)
     party = service.party
     source = party.create(a.id, 730, 1, 2, "", True, username="source711")
@@ -136,34 +136,50 @@ async def test_party_tab_previews_merge_and_submits_join_with_discord(service, u
     async with harness.bot.context(), TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
         try:
-            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce")
             await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
             await page.goto(str(server.make_url("/miniapp")))
             await page.locator("[data-tab=party]").click()
+            await page.get_by_role("button", name="Изменить размер компании").click()
+            dialog = page.get_by_role("dialog", name="Размер твоей компании")
+            await expect(dialog.get_by_role("radio", name="1", exact=True)).to_be_checked()
+            await dialog.get_by_text("2", exact=True).tap()
+            await dialog.get_by_role("button", name="Сохранить").click()
+            await expect(page.locator("#party-active .party-lobby-count")).to_have_text("2/3")
             await page.locator(".party-lobby summary").click()
             await expect(page.get_by_text("Играем вечером")).to_be_visible()
             await page.get_by_role("button", name="Предложить объединение").click()
             dialog = page.get_by_role("dialog", name="Объединить лобби")
-            await expect(dialog.get_by_text("1/3 + 2/5 → 3/5")).to_be_visible()
-            await expect(dialog.get_by_role("spinbutton")).to_have_attribute("max", "5")
-            await dialog.get_by_role("spinbutton", name="Итоговое число мест").fill("3")
-            await expect(dialog.get_by_text("1/3 + 2/5 → 3/3")).to_be_visible()
+            await expect(dialog.get_by_text("2/3 + 2/5 → 4/5")).to_be_visible()
+            await expect(dialog.get_by_role("radio", name="2", exact=True)).to_be_disabled()
+            await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
+            await expect(dialog.get_by_role("radio", name="5", exact=True)).to_be_checked()
+            await dialog.get_by_text("4", exact=True).tap()
+            await expect(dialog.get_by_text("2/3 + 2/5 → 4/4")).to_be_visible()
             await dialog.get_by_role("checkbox").check()
             await dialog.get_by_role("button", name="Предложить объединение").click()
             await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
             offer = party.state(b.id)["incoming"][0]
-            assert (offer["used"], offer["capacity"]) == (3, 3)
+            assert (offer["used"], offer["capacity"]) == (4, 4)
             assert party.state(a.id)["mine"]["id"] == source
             assert party.respond(b.id, offer["id"], "accept")
             assert not party.state(viewer.id)["lobbies"]
             await page.reload()
             await page.locator("[data-tab=party]").click()
             await expect(page.get_by_role("link", name="@target712")).to_be_visible()
+            await page.get_by_role("button", name="Изменить размер компании").click()
+            dialog = page.get_by_role("dialog", name="Размер твоей компании")
+            await expect(dialog.get_by_role("radio", name="2", exact=True)).to_be_checked()
+            await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
+            await dialog.get_by_role("button", name="Отмена").click()
             await page.get_by_role("button", name="Выйти", exact=True).click()
             await page.get_by_role("dialog").get_by_role("button", name="Выйти", exact=True).click()
             await page.locator(".party-lobby summary").click()
             await page.get_by_role("button", name="Подать заявку").click()
             dialog = page.get_by_role("dialog", name="Подать заявку")
+            await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
+            await expect(dialog.get_by_role("radio", name="4", exact=True)).to_be_disabled()
+            await dialog.get_by_text("2", exact=True).tap()
             await dialog.get_by_role("checkbox", name="Поделиться Discord после принятия").check()
             await dialog.get_by_role("textbox", name="Имя Discord").fill("party.guest")
             await dialog.get_by_role("checkbox", name="Согласен на обмен контактами после принятия").check()
@@ -171,6 +187,7 @@ async def test_party_tab_previews_merge_and_submits_join_with_discord(service, u
             await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
             offer = party.state(b.id)["incoming"][0]
             assert offer["target_id"] == target
+            assert offer["size"] == 2
             assert party.respond(b.id, offer["id"], "accept")
             player = next(member for member in party.state(b.id)["mine"]["members"] if member["id"] == a.id)
             assert player["contact"]["discord"] == "party.guest"
