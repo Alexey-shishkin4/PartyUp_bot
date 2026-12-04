@@ -7,6 +7,7 @@ function gameMediaImage(kind, key) {
   const image = document.createElement("img");
   image.className = "game-media-icon";
   image.dataset.kind = kind;
+  if (kind === "platform") image.dataset.platform = key;
   image.alt = "";
   image.width = image.height = kind === "rank" ? 20 : 18;
   image.decoding = "async";
@@ -40,7 +41,12 @@ function setGameLabel(element, game) {
     element.textContent = game;
   } else {
     setMediaLabel(element, game.name, "game", game.id);
-    if (game.rank) element.append(" (", gameRankLabel(game.id, game.rank), ")");
+    const rank = game.rank?.id && gameMediaImage("rank", `${game.id}:${game.rank.id}`);
+    if (rank) {
+      rank.alt = game.rank.label;
+      rank.classList.add("game-label-rank");
+      element.append(rank);
+    }
   }
   return element;
 }

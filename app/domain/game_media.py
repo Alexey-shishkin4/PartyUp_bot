@@ -36,7 +36,7 @@ _RANK_CODES = {
     PUBG_APP_ID: divisions(_BASIC, tuple((str(i), str(i)) for i in range(1, 6)))
     | divisions(_BASIC, tuple((roman.casefold(), str(i)) for i, roman in enumerate(STARS, 1)))
     | {f"crystal {division}": "crystal" for division in ("1", "2", "3", "4", "i", "ii", "iii", "iv")}
-    | {"master": "master", "crystal": "crystal", "survivor": "survivor"},
+    | {rank: rank for rank in (*_BASIC, "master", "crystal", "survivor")},
     DEADLOCK_APP_ID: {
         " ".join((name.casefold(), division)).strip(): str(tier)
         for tier, name in enumerate(DEADLOCK_RANKS) if tier

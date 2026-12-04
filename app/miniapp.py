@@ -175,7 +175,7 @@ def create_web_app(
     app.router.add_get("/miniapp/avatar", avatar)
     app.router.add_get("/miniapp/art", brand_art)
     app.router.add_get("/miniapp/intro", intro)
-    app.router.add_get(r"/static/miniapp/game-media/{filename:(?:platform|game|rank)-[a-z0-9-]+\.[a-f0-9]{12}\.(?:webp|svg)}",
+    app.router.add_get(r"/static/miniapp/game-media/{filename:(?:platform|game|rank)-[a-z0-9-]+\.[a-f0-9]{12}\.(?:webp|svg|png)}",
                        game_artwork)
     app.router.add_static("/static/miniapp", STATIC)
     if services is None:

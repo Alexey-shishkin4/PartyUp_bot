@@ -64,12 +64,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     const input = node("input");
     input.type = "checkbox";
     input.required = required;
-    container.append(input, document.createTextNode(label));
+    container.append(input, label);
     return {container, input};
   }
 
   function discordInput(container) {
-    const choice = check("Поделиться Discord после принятия");
+    const choice = check(setPlatformLabel(node("span"), "Поделиться Discord после принятия", "discord"));
     const label = node("label", "Имя Discord", "party-field");
     const input = node("input");
     input.type = "text";
@@ -205,7 +205,9 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       info.append(tags);
       if (member.contact) {
         info.append(contactLink(member.contact.telegram));
-        if (member.contact.discord) info.append(node("p", "Discord: " + member.contact.discord, "hint"));
+        if (member.contact.discord) {
+          info.append(setPlatformLabel(node("p", undefined, "hint"), "Discord: " + member.contact.discord, "discord"));
+        }
       }
       if (lobby.id === payload.mine?.id && leader(lobby) && member.id !== payload.viewer_id) {
         info.append(button("Исключить компанию", () => actionForm("kick", lobby, member)));

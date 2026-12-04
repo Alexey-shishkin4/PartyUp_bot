@@ -189,6 +189,7 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
             await expect(dialog.get_by_role("radio", name="4", exact=True)).to_be_disabled()
             await dialog.get_by_text("2", exact=True).tap()
+            await expect(dialog.locator('img[data-platform="discord"]')).to_be_visible()
             await dialog.get_by_role("checkbox", name="Поделиться Discord после принятия").check()
             await dialog.get_by_role("textbox", name="Имя Discord").fill("party.guest")
             await dialog.get_by_role("checkbox", name="Согласен на обмен контактами после принятия").check()
@@ -214,6 +215,8 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
                 cards = await response.json()
                 cards[0]["bio"] = "Один два три четыре " + "Длинное описание " * 27
                 cards[1]["bio"] = "Один два три четыре пять"
+                ranked_game = next(game for game in cards[1]["game_entries"] if game["id"] == 730)
+                ranked_game["rank"] = {"id": "4", "label": "FACEIT 4"}
                 await route.fulfill(json=cards)
 
             await page.route("**/miniapp/deck", long_bio)
@@ -221,7 +224,7 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
             await expect(page.locator("#player")).to_be_visible()
             assert await page.locator("nav [data-tab]").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.tab)"
-            ) == ["feed", "party", "matches", "profile"]
+            ) == ["feed", "matches", "party", "profile"]
             await page.evaluate("document.documentElement.style.setProperty('--surface', '#354253')")
             for width, height in ((320, 568), (390, 844), (480, 640), (600, 700)):
                 await page.set_viewport_size({"width": width, "height": height})
@@ -304,6 +307,9 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
             assert abs(opened["photo"] - closed["photo"]) <= 1
             await touch_swipe(page, touch, -128)
             await expect(page.locator("#position")).to_contain_text("2 /")
+            ranked_tag = page.locator("#games .tag").filter(has_text="Counter-Strike 2")
+            await expect(ranked_tag).to_have_text("Counter-Strike 2")
+            await expect(ranked_tag.get_by_role("img", name="FACEIT 4")).to_be_visible()
             await expect(player).not_to_have_attribute("data-bio-expanded", "")
             await page.set_viewport_size({"width": 1000, "height": 844})
             portrait = await page.locator("#photo").bounding_box()

@@ -70,8 +70,8 @@ h3, legend { font-size: 13px; font-weight: 650; color: var(--muted); margin-bott
 .tags { display: flex; flex-wrap: wrap; gap: 7px; }
 .tag, .choice span { border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 13px; }
 .game-media-icon { display: inline-block; margin-inline-end: .32em; vertical-align: -.22em; object-fit: contain; }
-.game-media-icon[data-kind="platform"] { padding: 2px; border-radius: 3px; background: #eff0f1; }
-.game-media-icon[src*="/game-4294967296."] { padding: 2px; border-radius: 3px; background: #232328; }
+.game-label-rank { margin-inline: .32em 0; }
+:root:not([data-palette="light"]) .game-media-icon[data-platform="steam"] { filter: invert(1); }
 .game-media-unavailable { visibility: hidden; }
 .party-game-glyph > .game-media-icon { margin: 0; }
 #common .tag, [data-card-field="common"] .tag, .choice input:checked + span { background: var(--tint-strong); border-color: var(--accent-line); color: var(--tint-ink); }
