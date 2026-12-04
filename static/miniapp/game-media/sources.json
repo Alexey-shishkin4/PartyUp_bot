@@ -1,0 +1,472 @@
+{
+  "game-105600.68981dddc46c.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/105600/858961e95fbf869f136e1770d586e0caefd4cfac.jpg"
+  },
+  "game-1086940.762080849a92.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/1086940/d866cae7ea1e471fdbc206287111f1b642373bd9.jpg"
+  },
+  "game-1172470.b40be31e962c.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/1172470/8986dd626da56db5f3fe09bc1b8871739de8b00d.jpg"
+  },
+  "game-1422450.846ba705dbfe.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/1422450/f6da1420a173324d49bcd470fa3eee781ad0fa5e.jpg"
+  },
+  "game-1966720.33c0c4868077.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/1966720/80d2453285274e4723c884a671cdd3f8fe2f766f.jpg"
+  },
+  "game-230410.a99f0df657c1.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/230410/22064646470f4c53388ba87774c7ac10f0a91ffa.jpg"
+  },
+  "game-252490.2801dd361943.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/252490/820be4782639f9c4b64fa3ca7e6c26a95ae4fd1c.jpg"
+  },
+  "game-381210.e69811926d81.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/381210/aa152097a700fd6f4707397ce41794ea30874790.jpg"
+  },
+  "game-4294967296.3ec526dfe4a8.svg": {
+    "url": "https://fortnite.weirdgloop.org/images/Fortnite_-_Game_Logo_-_Fortnite_%28white%29.svg"
+  },
+  "game-4294967297.ba638a4b9868.webp": {
+    "url": "https://www.riotgames.com/darkroom/800/9c08e3b3ce6281f252a4dfbf61357a11:75ab7e60b85225c6c7f19ae4024e27a6/lol-logo-rendered-hi-res.png"
+  },
+  "game-4294967298.5fc66b6b5dc7.webp": {
+    "member": "VALORANT Logos/Logomark/V_Logomark_Red.png",
+    "url": "https://www.riotgames.com/darkroom/original/529d413f0d04b52fa43ac4e0afae762a:5079209ca6c46089fe07ff56ed1cf3d1/valorant-logos.zip"
+  },
+  "game-440.ab730b9ec10a.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/440/f568912870a4684f9ec76277a1a404dda6bab213.jpg"
+  },
+  "game-548430.82f6419a2355.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/548430/e033e23c29a192a17c16a7645a2b423ac64ff447.jpg"
+  },
+  "game-570.ff5857cdb665.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/570/48eb825bb93787945065b460bdc109e395384ebf.jpg"
+  },
+  "game-578080.0d742cb4aa87.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/578080/609f27278aa70697c13bf99f32c5a0248c381f9d.jpg"
+  },
+  "game-730.b633d42165bb.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/730/8dbc71957312bbd3baea65848b545be9eae2a355.jpg"
+  },
+  "game-739630.dbacd5bacb1b.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/739630/125673b382059f666ec81477173380a76e1df0be.jpg"
+  },
+  "game-892970.890945c16b3c.webp": {
+    "url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/892970/2f64c9a826e2c6cf3253fea4834c2e612db09143.jpg"
+  },
+  "platform-api-fortnite.1c01d2587463.webp": {
+    "url": "https://www.api-fortnite.com/favicon.ico?favicon.0x-fi8utzeoay.ico"
+  },
+  "platform-deadlock-api.04bec0759ab1.webp": {
+    "url": "https://deadlock-api.com/favicon.webp"
+  },
+  "platform-epic.b52004137085.svg": {
+    "url": "https://cdn.simpleicons.org/epicgames"
+  },
+  "platform-faceit.2524bb8f4dd9.svg": {
+    "url": "https://cdn.simpleicons.org/faceit"
+  },
+  "platform-fortnite-api.22238d6c8e18.webp": {
+    "url": "https://fortnite-api.com/assets/img/logo_128.png?v=2026"
+  },
+  "platform-iodid.1a8a6b967c01.webp": {
+    "url": "https://www.iodid.xyz/favicon.png"
+  },
+  "platform-opendota.72c6ce65fb0d.webp": {
+    "url": "https://www.opendota.com/assets/images/logo.png"
+  },
+  "platform-opgg.050f33218dc5.webp": {
+    "url": "https://meta-static.op.gg/logo/image/ee268d7ac837e875eaf2c038cad3552b.png"
+  },
+  "platform-psn.0cfe3c0be726.svg": {
+    "url": "https://cdn.simpleicons.org/playstation"
+  },
+  "platform-pubg-api.4e41a1690d3b.webp": {
+    "url": "https://d16ehlcspsm2m.cloudfront.net/0.0.43/assets/pubg/favicon-d690c6bc4b10434525fdf6976f184a3456f3885a3c6033925e6b3259a3a48090.png"
+  },
+  "platform-riot.50633ddee5d8.svg": {
+    "url": "https://cdn.simpleicons.org/riotgames"
+  },
+  "platform-steam.c7145cf0c380.svg": {
+    "url": "https://cdn.simpleicons.org/steam"
+  },
+  "platform-ugi.1976bd30d98b.webp": {
+    "url": "https://api.ugilabs.com/assets/apple-touch-icon.png?v=4"
+  },
+  "platform-wok.680c6649ec89.svg": {
+    "url": "https://woksteamapi.com/favicon.svg"
+  },
+  "platform-xbox.c194b88aee14.webp": {
+    "url": "https://www.xbox.com/favicon.ico"
+  },
+  "rank-1422450-1.797a6264564d.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank01_lg.png"
+  },
+  "rank-1422450-10.3fafbaee54d9.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank10_lg.png"
+  },
+  "rank-1422450-11.536d08e6a22d.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank11_lg.png"
+  },
+  "rank-1422450-2.8f9f8a043059.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank02_lg.png"
+  },
+  "rank-1422450-3.313e680c51fa.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank03_lg.png"
+  },
+  "rank-1422450-4.bd1dc64609f4.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank04_lg.png"
+  },
+  "rank-1422450-5.9b4d29481a37.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank05_lg.png"
+  },
+  "rank-1422450-6.37007e98a1c6.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank06_lg.png"
+  },
+  "rank-1422450-7.35e609c5fab1.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank07_lg.png"
+  },
+  "rank-1422450-8.1e0058dca872.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank08_lg.png"
+  },
+  "rank-1422450-9.12746085f1bd.webp": {
+    "url": "https://assets-bucket.deadlock-api.com/assets-api-res/images/ranks/rank09_lg.png"
+  },
+  "rank-4294967296-bronze-i.66920982c488.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Bronze_I_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Bronze_I_%28v40.20%29_-_Rank_-_Fortnite.png?88925"
+  },
+  "rank-4294967296-bronze-ii.ca9d072c3de5.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Bronze_II_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Bronze_II_%28v40.20%29_-_Rank_-_Fortnite.png?89802"
+  },
+  "rank-4294967296-bronze-iii.be50529b5738.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Bronze_III_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Bronze_III_%28v40.20%29_-_Rank_-_Fortnite.png?89802"
+  },
+  "rank-4294967296-champion-i.8d2a32f281d8.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Champion_I_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Champion_I_%28v43.00%29_-_Rank_-_Fortnite.png?7f317"
+  },
+  "rank-4294967296-champion-ii.c313adcdb1ad.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Champion_II_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Champion_II_%28v43.00%29_-_Rank_-_Fortnite.png?7f317"
+  },
+  "rank-4294967296-champion-iii.07c67f96d799.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Champion_III_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Champion_III_%28v43.00%29_-_Rank_-_Fortnite.png?adf7d"
+  },
+  "rank-4294967296-diamond-i.3601f49fe738.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Diamond_I_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Diamond_I_%28v40.20%29_-_Rank_-_Fortnite.png?89802"
+  },
+  "rank-4294967296-diamond-ii.3f599c34c62e.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Diamond_II_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Diamond_II_%28v40.20%29_-_Rank_-_Fortnite.png?95941"
+  },
+  "rank-4294967296-diamond-iii.bb46037456d4.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Diamond_III_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Diamond_III_%28v40.20%29_-_Rank_-_Fortnite.png?95941"
+  },
+  "rank-4294967296-elite-i.527788589cf7.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Elite_I_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Elite_I_%28v43.00%29_-_Rank_-_Fortnite.png?adf7d"
+  },
+  "rank-4294967296-elite-ii.5fcc7bb49422.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Elite_II_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Elite_II_%28v43.00%29_-_Rank_-_Fortnite.png?adf7d"
+  },
+  "rank-4294967296-elite-iii.d04904a0e114.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Elite_III_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Elite_III_%28v43.00%29_-_Rank_-_Fortnite.png?adf7d"
+  },
+  "rank-4294967296-gold-i.0b88759424c6.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Gold_I_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Gold_I_%28v40.20%29_-_Rank_-_Fortnite.png?7f6a0"
+  },
+  "rank-4294967296-gold-ii.69dd67a7f2a6.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Gold_II_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Gold_II_%28v40.20%29_-_Rank_-_Fortnite.png?7f6a0"
+  },
+  "rank-4294967296-gold-iii.98139750006a.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Gold_III_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Gold_III_%28v40.20%29_-_Rank_-_Fortnite.png?e9576"
+  },
+  "rank-4294967296-platinum-i.905352a6b856.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Platinum_I_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Platinum_I_%28v40.20%29_-_Rank_-_Fortnite.png?e9576"
+  },
+  "rank-4294967296-platinum-ii.d9d729076477.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Platinum_II_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Platinum_II_%28v40.20%29_-_Rank_-_Fortnite.png?e9576"
+  },
+  "rank-4294967296-platinum-iii.7595fdf02596.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Platinum_III_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Platinum_III_%28v40.20%29_-_Rank_-_Fortnite.png?e9576"
+  },
+  "rank-4294967296-silver-i.cb57bfdeeb41.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Silver_I_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Silver_I_%28v40.20%29_-_Rank_-_Fortnite.png?de0b1"
+  },
+  "rank-4294967296-silver-ii.b37beac662ce.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Silver_II_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Silver_II_%28v40.20%29_-_Rank_-_Fortnite.png?de0b1"
+  },
+  "rank-4294967296-silver-iii.8db2e1e5bd4c.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Silver_III_%28v40.20%29_-_Rank_-_Fortnite.png/100px-Silver_III_%28v40.20%29_-_Rank_-_Fortnite.png?de0b1"
+  },
+  "rank-4294967296-unreal-legend.11cb8ae817ec.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Unreal_Legend_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Unreal_Legend_%28v43.00%29_-_Rank_-_Fortnite.png?de489"
+  },
+  "rank-4294967296-unreal.7642992afe8c.webp": {
+    "url": "https://fortnite.weirdgloop.org/images/thumb/Unreal_%28v43.00%29_-_Rank_-_Fortnite.png/100px-Unreal_%28v43.00%29_-_Rank_-_Fortnite.png?de489"
+  },
+  "rank-4294967297-bronze.26d5ac04515b.webp": {
+    "member": "Ranked Emblems Latest/Rank=Bronze.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-challenger.ba5b99270e75.webp": {
+    "member": "Ranked Emblems Latest/Rank=Challenger.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-diamond.00f6f85a41fb.webp": {
+    "member": "Ranked Emblems Latest/Rank=Diamond.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-emerald.fdfb0148be58.webp": {
+    "member": "Ranked Emblems Latest/Rank=Emerald.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-gold.1cc65a545457.webp": {
+    "member": "Ranked Emblems Latest/Rank=Gold.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-grandmaster.c668e031fff8.webp": {
+    "member": "Ranked Emblems Latest/Rank=Grandmaster.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-iron.1cf20b2aaabb.webp": {
+    "member": "Ranked Emblems Latest/Rank=Iron.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-master.be6891e04be2.webp": {
+    "member": "Ranked Emblems Latest/Rank=Master.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-platinum.f4733f1993da.webp": {
+    "member": "Ranked Emblems Latest/Rank=Platinum.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967297-silver.0c3a4119cb5a.webp": {
+    "member": "Ranked Emblems Latest/Rank=Silver.png",
+    "url": "https://static.developer.riotgames.com/docs/lol/ranked-emblems-latest.zip"
+  },
+  "rank-4294967298-ascendant-1.a59f9ccce4c4.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/21/largeicon.png"
+  },
+  "rank-4294967298-ascendant-2.01eb505710de.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/22/largeicon.png"
+  },
+  "rank-4294967298-ascendant-3.4311b4289968.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/23/largeicon.png"
+  },
+  "rank-4294967298-bronze-1.98b6254a7e0c.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/6/largeicon.png"
+  },
+  "rank-4294967298-bronze-2.6292d62bf0a9.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/7/largeicon.png"
+  },
+  "rank-4294967298-bronze-3.0c689c47d38d.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/8/largeicon.png"
+  },
+  "rank-4294967298-diamond-1.0e0ec5b63165.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/18/largeicon.png"
+  },
+  "rank-4294967298-diamond-2.4aeaeae89393.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/19/largeicon.png"
+  },
+  "rank-4294967298-diamond-3.fd7da54f540e.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/20/largeicon.png"
+  },
+  "rank-4294967298-gold-1.0ca18ea62494.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/12/largeicon.png"
+  },
+  "rank-4294967298-gold-2.ff1858c7ec9c.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/13/largeicon.png"
+  },
+  "rank-4294967298-gold-3.b846fc5ad972.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/14/largeicon.png"
+  },
+  "rank-4294967298-immortal-1.e77004510b23.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/24/largeicon.png"
+  },
+  "rank-4294967298-immortal-2.81e3e0188728.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/25/largeicon.png"
+  },
+  "rank-4294967298-immortal-3.4aa4315f96c7.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/26/largeicon.png"
+  },
+  "rank-4294967298-iron-1.0aa1c6b9e494.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/3/largeicon.png"
+  },
+  "rank-4294967298-iron-2.a8b7c2e3354d.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/4/largeicon.png"
+  },
+  "rank-4294967298-iron-3.f2ec66944c57.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/5/largeicon.png"
+  },
+  "rank-4294967298-platinum-1.89874cc0907e.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/15/largeicon.png"
+  },
+  "rank-4294967298-platinum-2.5f5ac7bfffc6.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/16/largeicon.png"
+  },
+  "rank-4294967298-platinum-3.a0273aa687f3.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/17/largeicon.png"
+  },
+  "rank-4294967298-radiant.107aad2ce6c0.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/27/largeicon.png"
+  },
+  "rank-4294967298-silver-1.5ff3056cf027.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/9/largeicon.png"
+  },
+  "rank-4294967298-silver-2.7e1eef0de9ad.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/10/largeicon.png"
+  },
+  "rank-4294967298-silver-3.1a0bfd080d1a.webp": {
+    "url": "https://media.valorant-api.com/competitivetiers/03621f52-342b-cf4e-4f86-9350a49c6d04/11/largeicon.png"
+  },
+  "rank-570-1.bbc5153b99f7.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_1.png"
+  },
+  "rank-570-2.10d198322d53.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_2.png"
+  },
+  "rank-570-3.10ca3a0a7ac1.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_3.png"
+  },
+  "rank-570-4.7371116170fa.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_4.png"
+  },
+  "rank-570-5.7a3e89e45e15.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_5.png"
+  },
+  "rank-570-6.53b8435f507b.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_6.png"
+  },
+  "rank-570-7.f084e2f7e0a1.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_7.png"
+  },
+  "rank-570-8.a38efd39588b.webp": {
+    "url": "https://raw.githubusercontent.com/odota/web/master/public/assets/images/dota2/rank_icons/rank_icon_8.png"
+  },
+  "rank-578080-bronze-1.4b9c09138ea3.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Bronze-1.png"
+  },
+  "rank-578080-bronze-2.a8c7793595c6.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Bronze-2.png"
+  },
+  "rank-578080-bronze-3.489086c1f43f.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Bronze-3.png"
+  },
+  "rank-578080-bronze-4.f08ac87b1aa3.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Bronze-4.png"
+  },
+  "rank-578080-bronze-5.16f0a86ff254.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Bronze-5.png"
+  },
+  "rank-578080-crystal.e5fa3532857d.webp": {
+    "crop": [
+      1009,
+      320,
+      1129,
+      439
+    ],
+    "url": "https://wstatic-prod-boc.krafton.com/common/news/20250609/2x11kbHl.jpg"
+  },
+  "rank-578080-diamond-1.cbecebdd76ef.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Diamond-1.png"
+  },
+  "rank-578080-diamond-2.feb97ebf79a8.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Diamond-2.png"
+  },
+  "rank-578080-diamond-3.493d69b4adf5.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Diamond-3.png"
+  },
+  "rank-578080-diamond-4.02a6e88c056b.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Diamond-4.png"
+  },
+  "rank-578080-diamond-5.0e6a2b82d9ba.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Diamond-5.png"
+  },
+  "rank-578080-gold-1.943bb0ede9d4.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Gold-1.png"
+  },
+  "rank-578080-gold-2.d2c36ac86657.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Gold-2.png"
+  },
+  "rank-578080-gold-3.9da6d3945bfa.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Gold-3.png"
+  },
+  "rank-578080-gold-4.b9baad635162.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Gold-4.png"
+  },
+  "rank-578080-gold-5.4895ba4bcd24.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Gold-5.png"
+  },
+  "rank-578080-master.52e2e9b5b583.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Master.png"
+  },
+  "rank-578080-platinum-1.f3ed24e94f92.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Platinum-1.png"
+  },
+  "rank-578080-platinum-2.4d2b0b65f496.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Platinum-2.png"
+  },
+  "rank-578080-platinum-3.2246e1b440c3.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Platinum-3.png"
+  },
+  "rank-578080-platinum-4.8b6c1270668c.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Platinum-4.png"
+  },
+  "rank-578080-platinum-5.502d8477c75e.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Platinum-5.png"
+  },
+  "rank-578080-silver-1.312dbfa620df.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Silver-1.png"
+  },
+  "rank-578080-silver-2.b5ece1f44ed0.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Silver-2.png"
+  },
+  "rank-578080-silver-3.cbd3a44832af.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Silver-3.png"
+  },
+  "rank-578080-silver-4.770145442965.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Silver-4.png"
+  },
+  "rank-578080-silver-5.44b7f687e7ed.webp": {
+    "url": "https://raw.githubusercontent.com/pubg/api-assets/master/Assets/Icons/Insignias/Silver-5.png"
+  },
+  "rank-578080-survivor.1321c78f3faa.webp": {
+    "crop": [
+      1657,
+      308,
+      1807,
+      452
+    ],
+    "url": "https://wstatic-prod-boc.krafton.com/common/news/20250609/2x11kbHl.jpg"
+  },
+  "rank-730-1.7ad9d664727d.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345480868764"
+  },
+  "rank-730-10.2de3885a7052.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345507770524"
+  },
+  "rank-730-2.3dc03f4c0665.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345494083356"
+  },
+  "rank-730-3.869362f328cf.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345519346332"
+  },
+  "rank-730-4.daa99d22b8e5.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345507782300"
+  },
+  "rank-730-5.9db87a3a530d.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345494079004"
+  },
+  "rank-730-6.dea7d66bd493.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345526591772"
+  },
+  "rank-730-7.53e92511c403.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345507775388"
+  },
+  "rank-730-8.36384d37affb.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345494072220"
+  },
+  "rank-730-9.8ac8801b2343.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345519335964"
+  },
+  "rank-730-challenger.aa37aa2564ac.webp": {
+    "url": "https://support.faceit.com/hc/article_attachments/11345607731228"
+  }
+}

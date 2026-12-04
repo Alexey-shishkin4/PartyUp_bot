@@ -19,6 +19,7 @@ from sqlalchemy import select
 from .config import RESOURCES, ROOT
 from .domain.errors import DomainError
 from .domain.game_links_draft import GameLinksDraft
+from .domain.game_media import game_entry, rank_entry
 from .domain.party_search import MAX_CAPACITY
 from .domain.profiles import ProfileInput
 from .domain.registration_games import ReportedPlaytime
@@ -63,10 +64,11 @@ def deck():
         ranked = steam_card_game_ids((g["app_id"], g["hours"] * 60, g.get("recent_hours", 0) * 60)
                                      for g in library)
         names = {g["app_id"]: g["name"] for g in library if g.get("name")}
-        games = [names.get(i) or catalog.get(i, f"Steam {i}")
-                 for i in dict.fromkeys([*ranked, *row.get("game_ids", [])])]
+        ids = list(dict.fromkeys([*ranked, *row.get("game_ids", [])]))[:5]
+        games = [game_entry(i, names.get(i) or catalog.get(i, f"Steam {i}")) for i in ids]
         cards.append({**{k: row[k] for k in ("slug", "name", "age", "timezone", "bio", "start_hour", "end_hour")},
-                      "photo": f"/miniapp/portrait/{slug}", "games": games[:5],
+                      "photo": f"/miniapp/portrait/{slug}", "games": [game["name"] for game in games],
+                      "game_entries": games,
                       "incoming_like": slug in ("mira", "mark")})
     return cards
 
@@ -158,6 +160,12 @@ def create_web_app(
             "Content-Type": "image/webp", "Cache-Control": "public, max-age=86400",
         })
 
+    async def game_artwork(request):
+        path = STATIC / "game-media" / request.match_info["filename"]
+        if not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
     app.router.add_get("/miniapp", page)
     app.router.add_get("/miniapp/", page)
     app.router.add_get("/miniapp/demo", page)
@@ -167,6 +175,8 @@ def create_web_app(
     app.router.add_get("/miniapp/avatar", avatar)
     app.router.add_get("/miniapp/art", brand_art)
     app.router.add_get("/miniapp/intro", intro)
+    app.router.add_get(r"/static/miniapp/game-media/{filename:(?:platform|game|rank)-[a-z0-9-]+\.[a-f0-9]{12}\.(?:webp|svg)}",
+                       game_artwork)
     app.router.add_static("/static/miniapp", STATIC)
     if services is None:
         return app
@@ -186,6 +196,8 @@ def create_web_app(
         if time.monotonic() - created_at >= 3600:
             steam, links = None, None
         games = profiles.registration_games(asdict(steam) if steam else None, links) if steam or links else []
+        for game in games:
+            game["rank_info"] = rank_entry(game["id"], game["rank"])
         linked = [name for name in providers if (steam if name == "steam" else links and getattr(links, name))]
         return {"providers": providers, "found": games, "linked": linked}, steam, links
 
@@ -217,7 +229,8 @@ def create_web_app(
 
     def card(row):
         return {key: row[key] for key in ("id", "name", "age", "bio", "timezone", "start_hour", "end_hour",
-                                           "schedule_set", "games", "additional_games", "is_test", "has_photo", "photo_revision")}
+                                           "schedule_set", "games", "additional_games", "game_entries",
+                                           "additional_game_entries", "is_test", "has_photo", "photo_revision")}
 
     def profile_payload(user, account):
         catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in profiles.catalog()]
@@ -281,7 +294,9 @@ def create_web_app(
         return discovery.feed(user.id, test_only=gallery, allow_test_profiles=gallery, **options)
 
     def feed_cards(user, **options):
-        return [{**card(r["profile"]), "common_games": r["common_games"]}
+        return [{**card(r["profile"]), "common_games": r["common_games"],
+                 "common_game_entries": [game_entry(ident, name) for ident, name in
+                                         zip(r["common_game_ids"], r["common_games"])]}
                 for r in discover(user, limit=2, impression_limit=1, **options)]
 
     def match_cards(user_id):
@@ -418,10 +433,21 @@ def create_web_app(
         state = services.party.state(user.id, game) if user else {
             "lobbies": [], "mine": None, "incoming": [], "outgoing": [],
         }
+        games = services.party.games(user.id) if user else []
+        for item in games:
+            if stats := item["stats"]:
+                stats["rank_entries"] = [rank_entry(item["id"], label) for label in stats["ranks"]]
+        for lobby in [*state["lobbies"], state["mine"]]:
+            if lobby:
+                for member in lobby["members"]:
+                    stats = member["stats"]
+                    stats["rank_entries"] = [rank_entry(lobby["game_id"], label) for label in stats["ranks"]]
+        for offer in state["incoming"]:
+            offer["rank_entries"] = [rank_entry(offer["game_id"], label) for label in offer["ranks"]]
         return web.json_response({
             "registered": user is not None, "viewer_id": user.id if user else None, **state,
             "max_capacity": MAX_CAPACITY,
-            "games": services.party.games(user.id) if user else [],
+            "games": games,
             "notices": services.party.notices(user.id) if user else [],
         })
 

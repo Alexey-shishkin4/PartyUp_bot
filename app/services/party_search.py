@@ -449,7 +449,8 @@ class PartyFinder:
                     mine = card
                 else:
                     visible.append(card)
-            incoming, outgoing, joins = [], [], {}
+            incoming, outgoing, applicants = [], [], {}
+            game_names = {lobby.game_id: name for lobby, name in lobbies}
             for offer, sender in session.execute(select(PartyOffer, User.name).join(User, User.id == PartyOffer.sender_id)
                 .where(or_(PartyOffer.sender_id == user_id,
                             PartyOffer.target_id == mine_id if mine and mine["leader_id"] == user_id else False))
@@ -462,16 +463,19 @@ class PartyFinder:
                 leader = session.get(User, target.leader_id)
                 data = {"id": offer.id, "sender": sender, "target": leader.name, "target_id": offer.target_id,
                         "source_id": offer.source_id, "size": size, "used": used + size,
-                        "capacity": offer.capacity or capacity}
+                        "capacity": offer.capacity or capacity, "game_id": target.game_id,
+                        "game": game_names[target.game_id]}
                 if offer.sender_id == user_id:
                     outgoing.append(data)
                 else:
                     incoming.append(data)
                     if offer.source_id is None:
-                        joins[offer.sender_id] = data
-            if joins:
-                ranks = self.applicant_ranks(session, joins, mine["game_id"])
-                for applicant, data in joins.items():
+                        applicants[offer.sender_id] = data
+                    else:
+                        data["ranks"] = stats[offer.sender_id, target.game_id]["ranks"]
+            if applicants:
+                ranks = self.applicant_ranks(session, applicants, mine["game_id"])
+                for applicant, data in applicants.items():
                     data["ranks"] = ranks[applicant]
             return {"lobbies": visible, "mine": mine, "incoming": incoming, "outgoing": outgoing}
 

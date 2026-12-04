@@ -47,17 +47,16 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     return element;
   }
 
-  function statLabels(stats) {
-    if (!stats) return [];
-    const labels = [...stats.ranks];
-    if (stats.minutes !== null) labels.push(Math.floor(stats.minutes / 60) + " ч " + stats.minutes % 60 + " мин");
-    if (stats.matches !== null) labels.push("Матчей: " + stats.matches);
-    return labels;
+  function rankEntries(stats) {
+    return stats?.rank_entries || stats?.ranks?.map(label => ({label})) || [];
   }
 
-  function statTags(element, labels) {
-    element.replaceChildren(...labels.map(label => node("span", label, "tag")));
-    element.hidden = !labels.length;
+  function statTags(element, gameId, stats) {
+    const tags = rankEntries(stats).map(rank => gameRankLabel(gameId, rank, "", "tag"));
+    if (stats?.minutes != null) tags.push(node("span", Math.floor(stats.minutes / 60) + " ч " + stats.minutes % 60 + " мин", "tag"));
+    if (stats?.matches != null) tags.push(node("span", "Матчей: " + stats.matches, "tag"));
+    element.replaceChildren(...tags);
+    element.hidden = !tags.length;
   }
 
   function check(label, required = false) {
@@ -145,13 +144,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     hint.hidden = !missing.length;
     el("party-preview").hidden = !game;
     if (!game) return;
-    el("party-preview-game").textContent = game.name;
     el("party-preview-sizes").textContent = validCounts ? occupied + "/" + capacity : "";
-    const labels = statLabels(game.stats);
-    const statsKey = JSON.stringify([game.id, labels]);
+    const statsKey = JSON.stringify([game.id, game.name, game.stats]);
     if (previewStats !== statsKey) {
       previewStats = statsKey;
-      statTags(el("party-preview-stats"), labels);
+      setGameLabel(el("party-preview-game"), game);
+      statTags(el("party-preview-stats"), game.id, game.stats);
     }
     const previewDescription = el("party-preview-description");
     previewDescription.textContent = description.value.trim();
@@ -203,7 +201,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       const name = member.name + (member.id === lobby.leader_id ? " · лидер" : "");
       info.append(node("h3", name), node("p", "Мест в компании: " + member.seats, "party-peer-sizes"));
       const tags = node("div", undefined, "party-stat-list");
-      statTags(tags, statLabels(member.stats));
+      statTags(tags, lobby.game_id, member.stats);
       info.append(tags);
       if (member.contact) {
         info.append(contactLink(member.contact.telegram));
@@ -227,7 +225,8 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     timer.setAttribute("aria-label", "До закрытия лобби");
     top.append(node("h2", "Моё лобби"), timer);
     const overview = node("div", undefined, "party-lobby-head");
-    overview.append(node("h3", lobby.game), node("strong", space(lobby), "party-lobby-count"));
+    overview.append(setGameLabel(node("h3"), {id: lobby.game_id, name: lobby.game}),
+                    node("strong", space(lobby), "party-lobby-count"));
     panel.append(top, overview);
     if (lobby.description) panel.append(node("p", lobby.description, "party-description"));
     panel.append(seatLine(lobby, true));
@@ -256,9 +255,13 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     const card = node("article", undefined, "panel party-lobby");
     const head = node("div", undefined, "party-lobby-head");
     const labels = node("div", undefined, "party-lobby-labels");
-    labels.append(node("h3", lobby.game));
+    labels.append(setGameLabel(node("h3"), {id: lobby.game_id, name: lobby.game}));
     const host = lobby.members.find(member => member.id === lobby.leader_id);
-    if (host) labels.append(node("p", [host.name, ...host.stats.ranks].join(" · "), "party-lobby-host"));
+    if (host) {
+      const heading = node("p", host.name, "party-lobby-host");
+      for (const rank of rankEntries(host.stats)) heading.append(" · ", gameRankLabel(lobby.game_id, rank));
+      labels.append(heading);
+    }
     head.append(labels, node("strong", space(lobby), "party-lobby-count"));
     card.append(head);
     if (lobby.description) card.append(node("p", lobby.description, "party-description"));
@@ -296,18 +299,19 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     const row = node("article", undefined, "panel party-running");
     const kind = offer.source_id ? "Объединение" : "Вступление";
     const name = incoming ? offer.sender : offer.target;
-    row.append(node("strong", kind + " · " + name),
+    const heading = node("strong", kind + " · " + name);
+    if (offer.game) heading.append(" · ", setGameLabel(node("span"), {id: offer.game_id, name: offer.game}));
+    row.append(heading,
                node("p", "Игроков в компании: " + offer.size + " · Итог: " + space(offer), "hint"));
     const actions = node("div", undefined, "party-actions");
     if (incoming) {
-      if (!offer.source_id) {
-        if (offer.ranks.length) {
-          const ranks = node("div", undefined, "party-stat-list");
-          statTags(ranks, offer.ranks.map(rank => "Ранг: " + rank));
-          row.append(ranks);
-        } else {
-          row.append(node("p", "Ранг недоступен", "hint"));
-        }
+      const ranks = rankEntries(offer);
+      if (ranks.length) {
+        const badges = node("div", undefined, "party-stat-list");
+        badges.append(...ranks.map(rank => gameRankLabel(offer.game_id, rank, "Ранг: ", "tag")));
+        row.append(badges);
+      } else {
+        row.append(node("p", "Ранг недоступен", "hint"));
       }
       actions.append(button("Принять", () => change("party/accept/" + offer.id, {size: offer.size,
         used: offer.used, capacity: offer.capacity}), true),

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from asyncio import Event, gather, wait_for
 
 from aiohttp.test_utils import TestServer
@@ -36,6 +37,9 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
             await page.locator("[data-tab=party]").click()
             lobby_list = page.locator("#party-lobbies")
             await expect(lobby_list.get_by_role("heading", name="Dota 2")).to_be_visible()
+            await expect(lobby_list.locator("h3 .game-media-icon")).to_have_attribute(
+                "src", re.compile(r"/game-media/game-570\.[0-9a-f]{12}\.webp$"),
+            )
             await expect(lobby_list.get_by_text("Дота вечером")).to_be_visible()
             await expect(lobby_list.locator(".party-lobby-count")).to_have_text("3/5")
             await expect(lobby_list.locator(".party-seat.is-occupied")).to_have_count(3)
@@ -67,6 +71,10 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
             await expect(page.locator("#party-game-list").get_by_role("option")).to_have_count(1)
             await search.press("Enter")
             await expect(page.locator("#party-preview-stats")).to_contain_text("FACEIT 7")
+            await expect(page.locator("#party-preview-stats .game-media-icon")).to_have_attribute(
+                "alt", "",
+            )
+            await expect(page.locator("#party-preview-stats img")).not_to_have_js_property("naturalWidth", 0)
             await expect(page.locator("#party-preview-stats")).to_contain_text("2 ч 13 мин")
             seats = page.get_by_role("group", name="Сколько вас сейчас, включая тебя?")
             wanted = page.get_by_role("group", name="Сколько игроков ищете?")
@@ -110,6 +118,7 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
             await expect(page.get_by_role("heading", name="Входящие заявки")).to_be_visible()
             await expect(page.get_by_text("Игроков в компании: 2 · Итог: 5/5")).to_be_visible()
             await expect(page.locator("#party-offers").get_by_text("Ранг: FACEIT 4")).to_be_visible()
+            await expect(page.locator("#party-offers .game-media-icon[data-kind=rank]")).to_be_visible()
             await page.get_by_role("button", name="Принять", exact=True).click()
             await expect(page.get_by_role("link", name="@teammate702")).to_have_attribute("href", "https://t.me/teammate702")
             await expect(page.locator("#party-active .party-lobby-count")).to_have_text("5/5")
@@ -406,7 +415,7 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
                 await page.goto(str(server.make_url("/miniapp")))
             await (await warmed.value).finished()
             await expect(page.locator("#name")).to_contain_text(first.name)
-            await expect(page.locator('#upcoming-player img:not([hidden])')).to_have_count(1)
+            await expect(page.locator('#upcoming-player img[data-card-field="photo"]:not([hidden])')).to_have_count(1)
             await touch_swipe(page, touch, -42, release=False)
             await page.wait_for_function("""() => {
                 const opacity = Number(getComputedStyle(document.querySelector('#player .swipe-skip')).opacity);

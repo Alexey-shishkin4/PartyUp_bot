@@ -19,6 +19,8 @@
   <script defer src="/static/miniapp/swipe.js"></script>
   <script defer src="/static/miniapp/social.js"></script>
   <script defer src="/static/miniapp/zone-picker.js"></script>
+  <script defer src="/static/miniapp/game-media/index.js"></script>
+  <script defer src="/static/miniapp/game-media.js"></script>
   <script defer src="/static/miniapp/game-picker.js"></script>
   <script defer src="/static/miniapp/edition-date.js"></script>
   <script defer src="/static/miniapp/party-picker.js"></script>
@@ -188,7 +190,7 @@
         <section id="registration-accounts" class="profile-group profile-fields" hidden>
           <strong>Игровые аккаунты</strong>
           <div class="tags" id="linked-accounts"></div>
-          <label>Платформа<select id="registration-provider"></select></label>
+          <label><span id="registration-platform-label">Платформа</span><select id="registration-provider"></select></label>
           <label id="registration-identity-label"><span>Профиль</span><input id="registration-identity" maxlength="250" autocomplete="off"></label>
           <button type="button" id="import-registration-account">Подключить</button>
           <small class="hint" id="registration-import-status" role="status"></small>
@@ -361,6 +363,14 @@
         <button id="retry-achievements" type="button" hidden>Повторить</button>
         <ul id="achievement-list" class="achievement-grid"></ul>
       </section>
+      <details class="hint">
+        <summary>Права на игровые изображения</summary>
+        <p>Изображения и товарные знаки принадлежат соответствующим правообладателям.</p>
+        <p>AltTab was created under Riot Games’ Legal Jibber Jabber policy using assets owned by Riot Games.
+          Riot Games does not endorse or sponsor this project.</p>
+        <p>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc.
+          All rights reserved by Epic. This material is not official and is not endorsed by Epic.</p>
+      </details>
     </div>
   </dialog>
   <dialog id="mutual" aria-labelledby="mutual-title"><div class="match-icon"><svg class="icon"><use href="#heart"/></svg></div>

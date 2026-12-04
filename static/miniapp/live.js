@@ -77,7 +77,7 @@ function goBack() {
 }
 
 function showTags(slot, games, empty) {
-  slot.replaceChildren(...(games.length ? games.map(name => node("span", name, "tag"))
+  slot.replaceChildren(...(games.length ? games.map(gameTag)
     : [node("span", empty, "hint")]));
 }
 
@@ -166,8 +166,8 @@ function setCardContent(surface, card) {
   const hour = n => String(n % 24).padStart(2, "0") + ":00";
   deckField(surface, "schedule").textContent = card.timezone + (card.schedule_set ?
     " · " + hour(card.start_hour) + "–" + hour(card.end_hour) : "");
-  showTags(deckField(surface, "common"), card.common_games, "Пока нет общих игр");
-  showTags(deckField(surface, "games"), [...card.games, ...card.additional_games], "Игры ещё не выбраны");
+  showTags(deckField(surface, "common"), card.common_game_entries || card.common_games, "Пока нет общих игр");
+  showTags(deckField(surface, "games"), profileGameEntries(card), "Игры ещё не выбраны");
 }
 
 function promotePhoto(target, source) {
@@ -343,9 +343,14 @@ function registrationPicker(profile, selected) {
   el("registration-found").hidden = !found.length;
   el("found-games").replaceChildren(...found.slice(0, 5).map(game => {
     const time = game.minutes == null ? "часы неизвестны" : `${(game.minutes / 60).toLocaleString("ru", {maximumFractionDigits: 1})} ч`;
-    return node("li", [game.name, time, game.rank].filter(Boolean).join(" · "));
+    const item = setGameLabel(node("li"), {id: game.id, name: game.name});
+    item.append(" · " + time);
+    if (game.rank_info) item.append(" · ", gameRankLabel(game.id, game.rank_info));
+    else if (game.rank) item.append(" · " + game.rank);
+    return item;
   }));
-  el("linked-accounts").replaceChildren(...(profile.linked || []).map(name => node("span", `✓ ${accountLabels[name][0]}`, "tag")));
+  el("linked-accounts").replaceChildren(...(profile.linked || []).map(name =>
+    setPlatformLabel(node("span", undefined, "tag"), "✓ " + accountLabels[name][0], name)));
 }
 
 function showRegistrationStep(step) {
@@ -374,7 +379,7 @@ function playtimeFields() {
     if (previous.has(input.value)) return previous.get(input.value);
     const group = node("fieldset", "", "profile-fields");
     group.dataset.game = input.value;
-    group.append(node("legend", input.nextElementSibling.textContent));
+    group.append(setGameLabel(node("legend"), {id: Number(input.value), name: input.nextElementSibling.textContent}));
     const choices = node("div", "", "tags");
     for (const [level, title] of [["low", "Мало"], ["medium", "Средне"], ["high", "Много"]]) {
       const option = node("label", "", "choice");
@@ -458,7 +463,7 @@ function renderProfile(profile) {
   el("own-zone").textContent = profile.timezone;
   el("own-purpose").textContent = profile.purpose_label;
   el("own-bio").textContent = profile.bio || "Описание пока не заполнено.";
-  showTags(el("own-games"), [...profile.games, ...profile.additional_games], "Игры ещё не выбраны");
+  showTags(el("own-games"), profileGameEntries(profile), "Игры ещё не выбраны");
   return loadPhoto(el("own-photo"), profile);
 }
 
@@ -576,6 +581,7 @@ el("undo-button").hidden = true;
 el("editor").addEventListener("input", event => { if (event.target.id !== "game-search") updateEditorSummaries(); });
 el("registration-provider").onchange = () => {
   const provider = el("registration-provider").value;
+  setPlatformLabel(el("registration-platform-label"), "Платформа", provider);
   el("registration-identity-label").firstElementChild.textContent = accountLabels[provider]?.[1] || "Профиль";
   el("registration-identity").value = "";
 };

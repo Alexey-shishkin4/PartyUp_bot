@@ -3,6 +3,8 @@
 function bindPartyPicker(picker, changed) {
   const trigger = picker.querySelector(".party-game-trigger");
   const value = picker.querySelector(".party-game-value");
+  const glyph = picker.querySelector(".party-game-glyph");
+  const defaultGlyph = glyph.firstElementChild;
   const panel = picker.querySelector(".party-game-panel");
   const filter = picker.querySelector("[role=combobox]");
   const options = picker.querySelector(".party-game-list");
@@ -22,6 +24,7 @@ function bindPartyPicker(picker, changed) {
   function syncLabel() {
     value.textContent = selected()?.name || placeholder;
     trigger.dataset.selected = String(selectedId != null && selectedId !== "");
+    glyph.replaceChildren(gameMediaImage("game", selectedId) || defaultGlyph);
   }
 
   function highlight(index) {
@@ -45,7 +48,7 @@ function bindPartyPicker(picker, changed) {
       option.id = picker.id + "-option-" + offset;
       option.setAttribute("role", "option");
       option.setAttribute("aria-selected", String(game.id === selectedId));
-      option.textContent = game.name;
+      option.append(setGameLabel(document.createElement("span"), game));
       option.addEventListener("click", () => choose(game));
       return option;
     }));

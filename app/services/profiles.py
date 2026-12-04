@@ -8,6 +8,7 @@ from sqlalchemy.orm import object_session
 from app.domain.dota import DOTA_APP_ID
 from app.domain.errors import DomainError
 from app.domain.game_links_draft import GameLinksDraft
+from app.domain.game_media import game_entry
 from app.domain.matching import CARD_GAME_LIMIT, steam_card_game_ids
 from app.domain.profiles import PHOTO_UNCHANGED, PURPOSES, ProfileInput
 from app.domain.registration_games import CONSOLE_GAME_ID_BASE, ReportedPlaytime, registration_games
@@ -234,13 +235,13 @@ class ProfileService:
         )
         entries = {entry.app_id: entry for entry in user.games}
         card_games = [entries[app_id] for app_id in highlights] or selected[:CARD_GAME_LIMIT]
-        visible = {entry.app_id: entry.game.name for entry in card_games}
+        visible = {entry.app_id: game_entry(entry.app_id, entry.game.name) for entry in card_games}
         if user.steam_id:
             for app_id in (DOTA_APP_ID, CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID):
                 entry = entries.get(app_id)
                 if entry and app_id not in visible and (entry.effective_minutes or entry.recent_minutes):
-                    visible[app_id] = entry.game.name
-        visible_names = set(visible.values()) | {
+                    visible[app_id] = game_entry(app_id, entry.game.name)
+        visible_names = {game["name"] for game in visible.values()} | {
             name for app_id, (name, _) in linked_games.items() if isinstance(app_id, int)
         } | {entry.game.name for entry in selected}
         for app_id, (name, rank) in linked_games.items():
@@ -248,7 +249,8 @@ class ProfileService:
                 if name in visible_names:
                     continue
                 visible_names.add(name)
-            visible[app_id] = f"{name} ({rank})" if rank else name
+            visible[app_id] = game_entry(app_id, name, rank)
+        extra = [game_entry(entry.app_id, entry.game.name) for entry in selected if entry.app_id not in visible]
         return {
             "id": user.id,
             "name": user.name,
@@ -275,8 +277,11 @@ class ProfileService:
             "steam_game_count": len(imported),
             "dota_match_estimate": any(item.dota_match_minutes and not item.minutes for item in automatic),
             "game_ids": [entry.app_id for entry in selected],
-            "games": list(visible.values()),
-            "additional_games": [entry.game.name for entry in selected if entry.app_id not in visible],
+            "games": [f"{game['name']} ({game['rank']['label']})" if game["rank"] else game["name"]
+                      for game in visible.values()],
+            "additional_games": [game["name"] for game in extra],
+            "game_entries": list(visible.values()),
+            "additional_game_entries": extra,
             "games_count": len(visible),
         }
 

@@ -85,7 +85,9 @@ async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(we
     offer = (await result.json())["id"]
     assert (await client.post(join, headers=b, json=request)).status == 201
     assert (await client.post(f"{path}/accept/{offer}", headers=c)).status == 409
-    assert (await (await client.get(path, headers=a)).json())["incoming"][0]["ranks"] == ["FACEIT 8"]
+    incoming = (await (await client.get(path, headers=a)).json())["incoming"][0]
+    assert incoming["ranks"] == ["FACEIT 8"]
+    assert incoming["rank_entries"] == [{"label": "FACEIT 8", "id": "8"}]
     assert "ranks" not in (await (await client.get(path, headers=b)).json())["outgoing"][0]
     assert not (await (await client.get(path, headers=c)).json())["incoming"]
     pending = await (await client.get(f"{path}/notices", headers=a)).json()

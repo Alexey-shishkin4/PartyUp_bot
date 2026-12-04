@@ -69,6 +69,11 @@ h1 { font-size: clamp(34px, 5vw, 54px); }
 h3, legend { font-size: 13px; font-weight: 650; color: var(--muted); margin-bottom: 8px; }
 .tags { display: flex; flex-wrap: wrap; gap: 7px; }
 .tag, .choice span { border: 1px solid var(--line); border-radius: 8px; padding: 5px 9px; font-size: 13px; }
+.game-media-icon { display: inline-block; margin-inline-end: .32em; vertical-align: -.22em; object-fit: contain; }
+.game-media-icon[data-kind="platform"] { padding: 2px; border-radius: 3px; background: #eff0f1; }
+.game-media-icon[src*="/game-4294967296."] { padding: 2px; border-radius: 3px; background: #232328; }
+.game-media-unavailable { visibility: hidden; }
+.party-game-glyph > .game-media-icon { margin: 0; }
 #common .tag, [data-card-field="common"] .tag, .choice input:checked + span { background: var(--tint-strong); border-color: var(--accent-line); color: var(--tint-ink); }
 .hint, #match-empty, .status { color: var(--muted); }
 .swipe-hint { display: flex; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); font-size: .76rem; }
