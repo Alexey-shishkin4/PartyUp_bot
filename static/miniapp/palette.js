@@ -111,7 +111,8 @@ function paintPalette() {
     button.style.setProperty("--swatch-value", edit[role] || paletteBase[role]);
   }
   paletteInput.reset.disabled = !Object.keys(edit).length;
-  paletteArtColours = Object.fromEntries(Object.entries(edit).map(([role, colour]) => [role, rgbChannels(colour)]));
+  const artColours = paletteMode === "soft-pink" ? {ink, accent, signal, bg, surface} : edit;
+  paletteArtColours = Object.fromEntries(Object.entries(artColours).map(([role, colour]) => [role, rgbChannels(colour)]));
   requestBrandRepaint();
 }
 

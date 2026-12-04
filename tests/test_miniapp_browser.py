@@ -487,6 +487,76 @@ async def test_theme_palette_updates_artwork_and_keeps_profile_photos_original()
             await browser.close()
 
 
+async def test_soft_pink_theme_persists_and_resets_to_its_own_palette():
+    async with TestServer(create_web_app()) as server, async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+
+            async def ranked_deck(route):
+                response = await route.fetch()
+                cards = await response.json()
+                cards[0]["game_entries"][0] = {
+                    "id": 4294967298, "name": "Valorant", "rank": {"id": "diamond-1", "label": "Diamond 1"},
+                }
+                await route.fulfill(json=cards)
+
+            await page.route("**/miniapp/deck", ranked_deck)
+            await page.goto(str(server.make_url("/miniapp/demo")))
+            await expect(page.locator("#photo")).to_be_visible()
+            original_art = await page.locator("#photo, #games img").evaluate_all("images => images.map(img => img.src)")
+            await page.locator("#open-settings").click()
+            soft_pink = page.get_by_role("button", name="Нежно-розовая")
+            await soft_pink.click()
+            await expect(soft_pink).to_have_attribute("aria-pressed", "true")
+            await expect(page.locator("body")).to_have_css("background-color", "rgb(28, 30, 46)")
+            await expect(page.locator("body")).to_have_css("color", "rgb(236, 235, 254)")
+            await expect(page.locator("nav button[aria-current]")).to_have_css("background-color", "rgb(59, 63, 91)")
+            await expect(page.locator("#save-profile")).to_have_css("background-color", "rgb(244, 206, 239)")
+            await expect(page.locator("#save-profile")).to_have_css("color", "rgb(28, 30, 46)")
+            await expect(page.locator(".logo")).to_have_attribute("src", re.compile(r"^blob:"))
+            assert await page.locator("#photo, #games img").evaluate_all(
+                "images => images.map(img => [img.src, getComputedStyle(img).filter])"
+            ) == [[src, "none"] for src in original_art]
+            ratios = await page.evaluate("""() => {
+                const css = getComputedStyle(document.documentElement);
+                const pairs = [["ink", "bg"], ["ink", "surface"], ["muted", "surface"],
+                    ["ink", "input-bg"], ["primary-ink", "mint"]];
+                return pairs.map(pair => {
+                    const [a, b] = pair.map(token => colourLuminance(css.getPropertyValue(`--${token}`).trim()));
+                    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+                });
+            }""")
+            assert min(ratios) >= 4.5
+
+            await page.locator("#palette-editor summary").click()
+            hex_input = page.locator("#palette-hex")
+            await expect(hex_input).to_have_css("background-color", "rgb(41, 44, 64)")
+            await expect(hex_input).to_have_css("border-top-color", "rgb(119, 127, 165)")
+            await page.locator('[data-color-role="accent"]').click()
+            await expect(hex_input).to_have_value("#F4CEEF")
+            await hex_input.fill("#AACCEE")
+            await hex_input.press("Enter")
+            await page.locator('[data-theme-choice="light"]').click()
+            await expect(hex_input).to_have_value("#7734AC")
+            await expect(page.locator(".logo")).to_have_attribute("src", "/static/miniapp/alttab.png")
+            await soft_pink.click()
+            await expect(hex_input).to_have_value("#AACCEE")
+
+            await page.reload()
+            await expect(page.locator("html")).to_have_attribute("data-palette", "soft-pink")
+            await expect(page.locator("#save-profile")).to_have_css("background-color", "rgb(170, 204, 238)")
+            await page.locator("#open-settings").click()
+            await expect(soft_pink).to_have_attribute("aria-pressed", "true")
+            await page.locator("#palette-editor summary").click()
+            await page.locator("#palette-reset").click()
+            await page.locator('[data-color-role="accent"]').click()
+            await expect(hex_input).to_have_value("#F4CEEF")
+            await expect(page.locator(".logo")).to_have_attribute("src", re.compile(r"^blob:"))
+        finally:
+            await browser.close()
+
+
 async def touch_swipe(page, session, distance, *, dy=0, release=True):
     portrait = page.locator("#player .portrait")
     await portrait.scroll_into_view_if_needed()

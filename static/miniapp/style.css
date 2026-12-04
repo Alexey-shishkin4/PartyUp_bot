@@ -260,7 +260,7 @@ nav button { min-width: 0; padding-inline: 4px; }
 #count { position: absolute; top: 2px; margin-left: 34px; color: var(--mint); }
 #editor { max-width: 650px; display: grid; gap: 10px; }
 #editor > label { display: grid; gap: 6px; font-weight: 600; }
-input, textarea { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--ink); background: var(--bg); width: 100%; }
+input, textarea { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--ink); background: var(--input-bg, var(--bg)); width: 100%; }
 textarea { resize: vertical; }
 #editor input[type=checkbox] { width: auto; }
 #empty { display: flex; align-items: center; gap: 24px; }
@@ -350,7 +350,7 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 .profile-save .primary { grid-column: 1 / -1; }
 .profile-save button { width: 100%; min-height: 49px; }
 :is(#registration-accounts, #registration-playtime) { margin: 0; padding: 1rem; }
-#registration-provider { padding: .65rem; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+#registration-provider { padding: .65rem; background: var(--input-bg, var(--surface)); color: var(--ink); border: 1px solid var(--line); }
 #found-games { margin: .4rem 0 0; padding-inline-start: 1.25rem; }
 #playtime-entries { margin: 0; }
 #playtime-entries legend { font-weight: 700; }
@@ -392,6 +392,7 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 .swatch-dark { --swatch: linear-gradient(140deg, #181121 52%, #a4ff46 53%, #b86eec 90%); }
 .swatch-light { --swatch: linear-gradient(140deg, #fff8ff 52%, #ebd7f7 53%, #a860c9 90%); }
 .swatch-sunset { --swatch: linear-gradient(150deg, #3b1958, #ab3489 43%, #ee6b8e 66%, #ffc369); }
+.swatch-soft-pink { --swatch: linear-gradient(140deg, #1C1E2E 30%, #3B3F5B 31% 48%, #A6B2E9 49% 69%, #F4CEEF 70%); }
 .achievement-heading h3 { margin: 0; }
 #personal-achievements > .hint { margin: 4px 0; font-size: .8rem; }
 .achievement-grid { display: grid; gap: 8px; list-style: none; padding: 0; margin: 12px 0 0; }

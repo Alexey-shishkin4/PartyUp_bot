@@ -34,6 +34,7 @@ from .telegram.contacts import current_username
 from .telegram.ui import MAX_PHOTO_SIZE, USERNAME_REQUIRED
 
 STATIC = ROOT / "static/miniapp"
+GAME_ARTWORK_CONTENT_TYPES = {".webp": "image/webp", ".svg": "image/svg+xml", ".png": "image/png"}
 DECK = ("mira", "nika", "mark", "asya", "artem", "sonya")
 ACCOUNT_PLATFORMS = {
     "steam": "steam", "riot": "riot", "xbox": "xbox", "psn": "psn",
@@ -170,7 +171,10 @@ def create_web_app(
         path = STATIC / "game-media" / request.match_info["filename"]
         if not path.is_file():
             raise web.HTTPNotFound()
-        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+        return web.FileResponse(path, headers={
+            "Content-Type": GAME_ARTWORK_CONTENT_TYPES[path.suffix],
+            "Cache-Control": "public, max-age=31536000, immutable",
+        })
 
     app.router.add_get("/miniapp", page)
     app.router.add_get("/miniapp/", page)

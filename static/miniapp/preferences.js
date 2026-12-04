@@ -1,6 +1,6 @@
 "use strict";
 
-const paletteChoices = new Set(["auto", "dark", "light", "sunset"]);
+const paletteChoices = new Set(["auto", "dark", "light", "sunset", "soft-pink"]);
 const themeControls = [...document.querySelectorAll("[data-theme-choice]")];
 const themeRoot = document.documentElement;
 const validThemeColor = value => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);

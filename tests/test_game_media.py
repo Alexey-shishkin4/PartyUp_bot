@@ -1,7 +1,9 @@
 import json
 from hashlib import sha256
+from mimetypes import MimeTypes
 from xml.etree import ElementTree
 
+from aiohttp import web_fileresponse
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
@@ -97,15 +99,24 @@ def test_xbox_and_discord_use_flat_brand_colors():
         assert {element.tag.split("}")[-1] for element in logo.iter()} <= {"svg", "title", "path"}
 
 
-async def test_only_versioned_game_images_have_immutable_cache():
+async def test_only_versioned_game_images_have_immutable_cache(monkeypatch):
+    mime_types = MimeTypes()
+    for extensions in mime_types.types_map:
+        extensions.pop(".webp", None)
+    monkeypatch.setattr(web_fileresponse, "CONTENT_TYPES", mime_types)
     async with TestClient(TestServer(create_web_app())) as client:
         base = "/static/miniapp/game-media/"
         manifest = media_index()
-        for file in (manifest["rank"]["730:10"], manifest["platform"]["steam"], manifest["rank"][f"{VALORANT_GAME_ID}:radiant"]):
+        examples = {
+            manifest["rank"]["730:10"]: "image/webp",
+            manifest["platform"]["steam"]: "image/svg+xml",
+            manifest["rank"][f"{VALORANT_GAME_ID}:radiant"]: "image/png",
+        }
+        for file, content_type in examples.items():
             response = await client.get(base + file)
             assert response.status == 200
             assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
-            assert response.content_type.startswith("image/")
+            assert response.content_type == content_type
             assert await response.read() == (MEDIA / file).read_bytes()
             cached = await client.get(base + file, headers={"If-None-Match": response.headers["ETag"]})
             assert cached.status == 304 and "immutable" in cached.headers["Cache-Control"]

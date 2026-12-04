@@ -89,6 +89,45 @@
   --backdrop: #130719d4;
 }
 
+:root[data-palette="soft-pink"] {
+  color-scheme: dark;
+  --bg: #1C1E2E;
+  --surface: #3B3F5B;
+  --purple: #A6B2E9;
+  --mint: #F4CEEF;
+  --ink: #ECEBFE;
+  --muted: #C6C9DF;
+  --input-bg: #292C40;
+  --line: #777FA5;
+  --primary-ink: #1C1E2E;
+  --link: var(--mint);
+  --positive-ink: var(--purple);
+  --button: color-mix(in srgb, var(--surface) 88%, var(--purple));
+  --nav: var(--bg);
+  --panel-dark: var(--input-bg);
+  --raised: var(--surface);
+  --panel-open: color-mix(in srgb, var(--surface) 90%, var(--purple));
+  --panel-hover: color-mix(in srgb, var(--surface) 84%, var(--purple));
+  --tint: color-mix(in srgb, var(--surface) 90%, var(--mint));
+  --tint-strong: color-mix(in srgb, var(--surface) 87%, var(--mint));
+  --tint-ink: var(--ink);
+  --tint-line: var(--line);
+  --accent-line: var(--purple);
+  --arcade-signal: var(--purple);
+  --detail-light: var(--ink);
+  --glow: color-mix(in srgb, var(--purple) 30%, transparent);
+  --glow-end: transparent;
+  --portrait-top: var(--tint-strong);
+  --portrait-base: var(--surface);
+  --portrait-shade: linear-gradient(0deg, color-mix(in srgb, var(--bg) 92%, transparent),
+    color-mix(in srgb, var(--bg) 64%, transparent) 20%, transparent 57%);
+  --counter-bg: color-mix(in srgb, var(--bg) 91%, transparent);
+  --backdrop: color-mix(in srgb, var(--bg) 84%, transparent);
+}
+
+:root[data-palette="soft-pink"] button.primary { background: var(--mint); }
+:root[data-palette="soft-pink"] :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
 :root[data-theme="telegram"] {
   --bg: var(--native-bg);
   --surface: var(--native-surface);
