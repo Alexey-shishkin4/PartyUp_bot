@@ -19,7 +19,6 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const dialogSubmit = el("party-action-submit");
   const picker = bindPartyPicker(el("party-picker"), updateDraft);
   const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => render(payload));
-  const createDiscord = discordInput(el("party-create-discord"));
   const announced = new Set();
   const expanded = new Set();
   const urls = new Set();
@@ -68,29 +67,6 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     return {container, input};
   }
 
-  function discordInput(container) {
-    const choice = check(setPlatformLabel(node("span"), "Поделиться Discord после принятия", "discord"));
-    const label = node("label", "Имя Discord", "party-field");
-    const input = node("input");
-    input.type = "text";
-    input.autocomplete = "off";
-    input.maxLength = 32;
-    input.pattern = "[A-Za-z0-9_.]{2,32}";
-    input.disabled = true;
-    label.hidden = true;
-    label.append(input);
-    container.append(choice.container, label);
-    const sync = () => {
-      label.hidden = !choice.input.checked;
-      input.required = choice.input.checked;
-      input.disabled = !choice.input.checked;
-    };
-    choice.input.addEventListener("input", sync);
-    if (container.closest("form") === form) form.addEventListener("reset", () => queueMicrotask(sync));
-    return {choice: choice.input, input};
-  }
-
-  const discordData = fields => ({share_discord: fields.choice.checked, discord: fields.input.value.trim()});
   const space = lobby => lobby.used + "/" + lobby.capacity;
   const leader = lobby => lobby?.leader_id === payload.viewer_id;
 
@@ -137,7 +113,6 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     if (!game) missing.push("Выбери игру.");
     if (!validCounts) missing.push("Проверь размер компании и число свободных мест.");
     if (!consent.checked) missing.push("Подтверди согласие на обмен контактами.");
-    if (!createDiscord.input.validity.valid) missing.push("Проверь имя Discord.");
     submit.disabled = writing || form.hidden || missing.length > 0;
     const hint = el("party-missing");
     hint.textContent = missing.join(" ");
@@ -173,22 +148,6 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     } catch { /* Keep the default portrait. */ }
   }
 
-  function contactLink(contact) {
-    const link = node("a", contact.label, "party-contact");
-    link.href = contact.url;
-    link.rel = "noreferrer";
-    if (contact.url.startsWith("https://t.me/")) {
-      link.onclick = event => {
-        const telegram = window.Telegram?.WebApp;
-        if (telegram?.openTelegramLink) {
-          event.preventDefault();
-          telegram.openTelegramLink(contact.url);
-        }
-      };
-    }
-    return link;
-  }
-
   function members(lobby) {
     const list = node("div", undefined, "party-results");
     for (const member of lobby.members) {
@@ -203,12 +162,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       const tags = node("div", undefined, "party-stat-list");
       statTags(tags, lobby.game_id, member.stats);
       info.append(tags);
-      if (member.contact) {
-        info.append(contactLink(member.contact.telegram));
-        if (member.contact.discord) {
-          info.append(setPlatformLabel(node("p", undefined, "hint"), "Discord: " + member.contact.discord, "discord"));
-        }
-      }
+      if (member.contact) info.append(...contactElements(member.contact));
       if (lobby.id === payload.mine?.id && leader(lobby) && member.id !== payload.viewer_id) {
         info.append(button("Исключить компанию", () => actionForm("kick", lobby, member)));
       }
@@ -397,7 +351,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     dialogSubmit.textContent = copy[action][1];
     dialogStatus.textContent = "";
     dialogFields.replaceChildren();
-    let count, share, agreed;
+    let count, agreed;
     const merging = action === "merge";
     const resizing = action === "resize";
     if (["join", "merge", "resize"].includes(action)) {
@@ -416,13 +370,8 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       info.id = "party-action-count-hint";
       dialogFields.append(field, info);
       count = dialogForm.elements.namedItem("party-action-count");
-      if (action === "join") {
-        const options = node("div");
-        dialogFields.append(options);
-        share = discordInput(options);
-      }
       if (!resizing) {
-        agreed = check("Согласен на обмен контактами после принятия", true);
+        agreed = check("Согласен поделиться контактами из настроек анкеты после принятия", true);
         dialogFields.append(agreed.container);
       }
       function summary() {
@@ -445,7 +394,6 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       capacity: merging ? +count.value : undefined,
       peer_id: member?.id,
       consent: agreed?.input.checked,
-      ...(share ? discordData(share) : {}),
     }, dialogStatus);
     dialog.showModal();
     onDialogOpen();
@@ -575,7 +523,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     if (submit.disabled) return;
     change("party", {
       game_id: picker.selected().id, seats: +seats.value, wanted: +wanted.value,
-      description: description.value, consent: consent.checked, ...discordData(createDiscord),
+      description: description.value, consent: consent.checked,
     });
   });
 

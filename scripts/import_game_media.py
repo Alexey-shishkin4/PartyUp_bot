@@ -55,6 +55,7 @@ PLATFORMS = {
     "riot": SIMPLE + "riotgames",
     "faceit": SIMPLE + "faceit",
     "discord": SIMPLE + "discord/5865F2",
+    "telegram": SIMPLE + "telegram/26A5E4",
 }
 FILENAME_RE = re.compile(r"(?:platform|game|rank)-[a-z0-9-]+\.[a-f0-9]{12}\.(?:webp|svg|png)")
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -207,6 +208,15 @@ def optimize(data, source):
                     raise ValueError(f"Unsafe SVG attribute: {attribute}")
         if source.fill:
             root.set("fill", source.fill)
+        if source.kind == "platform" and source.key == "telegram":
+            path = root.find(f"{{{SVG_NS}}}path")
+            drawing = path.get("d", "") if path is not None else ""
+            circle, separator, plane = drawing.partition("zm4.962 7.224")
+            if not circle.startswith("M11.944 0") or not separator:
+                raise ValueError("Unsupported Telegram logo geometry")
+            # The plane starts with a relative move from the closed circle's origin.
+            path.set("d", "M16.906 7.224" + plane)
+            root.set("viewBox", "4.5 5.5 14 14")
         ElementTree.register_namespace("", SVG_NS)
         return "svg", ElementTree.tostring(root, encoding="utf-8")
     with Image.open(BytesIO(data)) as original:

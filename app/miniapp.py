@@ -26,12 +26,13 @@ from .domain.profiles import ProfileInput
 from .domain.registration_games import ReportedPlaytime
 from .domain.matching import steam_card_game_ids
 from .miniapp_avatar import pixel_avatar
+from .miniapp_discord import register_discord_routes
 from .persistence.models import Event
 from .services.achievements import achievements_for
 from .services.fixture_catalog import fixture_definitions, fixture_photo
 from .services.game_accounts import GameAccounts, REFRESH_INTERVAL
-from .telegram.contacts import current_username
-from .telegram.ui import MAX_PHOTO_SIZE, USERNAME_REQUIRED
+from .telegram.contacts import ContactUnavailable, format_channels, like_contact_error, match_contacts
+from .telegram.ui import MAX_PHOTO_SIZE
 
 STATIC = ROOT / "static/miniapp"
 GAME_ARTWORK_CONTENT_TYPES = {".webp": "image/webp", ".svg": "image/svg+xml", ".png": "image/png"}
@@ -124,6 +125,7 @@ async def headers(request, handler):
 
 def create_web_app(
     services=None, bot=None, *, debug=None, test_feed_telegram_id=None, fetch_steam_profile=None, accounts=None,
+    discord_oauth=None, bot_username=None,
 ):
     @web.middleware
     async def local_only(request, handler):
@@ -192,6 +194,8 @@ def create_web_app(
         return app
 
     profiles, discovery = services.profiles, services.discovery
+    contacts = services.contacts
+    discord_enabled = contacts.discord_enabled and discord_oauth is not None
     accounts = accounts or GameAccounts(services)
     photo_cache = OrderedDict()
     avatar_cache = OrderedDict()
@@ -403,6 +407,7 @@ def create_web_app(
             "matches": match_cards(user.id) if user else [],
             "likes": liked_cards(user.id) if user else [],
             "can_undo": can_undo(user) if user else False,
+            "features": {"discord": discord_enabled},
         })
 
     async def edit(request):
@@ -418,6 +423,7 @@ def create_web_app(
             raise web.HTTPBadRequest(text="Подтверди публикацию анкеты.")
         reported_playtime = data.pop("reported_playtime", {}) if creating else {}
         linked = data.pop("linked", []) if creating else []
+        contact_mode = data.pop("contact_mode", None) if creating else None
         if data.keys() - {"name", "age", "timezone", "purpose", "bio", "game_ids"}:
             raise web.HTTPBadRequest(text="Неизвестное поле анкеты.")
         if creating:
@@ -434,11 +440,21 @@ def create_web_app(
             registration, steam, links = registration_payload(account.id)
             if linked and linked != registration["linked"]:
                 raise web.HTTPConflict(text="Данные импорта изменились. Обнови анкету и проверь аккаунты.")
+            discord_identity = None
+            if discord_enabled:
+                draft_mode, discord_identity = discord_oauth.draft(account.id)
+                contact_mode = draft_mode if contact_mode is None else contact_mode
+                contacts.validate_mode(contact_mode, discord_identity)
+            else:
+                contact_mode = None
             profiles.save_profile(account.id, profile, username=account.username, share_username=True,
                                   photo_file_id=None, use_default_avatar=True, schedule_set=False, create_only=True,
                                   allow_empty_games=True, steam_profile=steam, game_links_draft=links,
-                                  reported_playtime=reported_playtime)
+                                  reported_playtime=reported_playtime, contact_mode=contact_mode,
+                                  discord_identity=discord_identity)
             registration_imports.pop(account.id, None)
+            if discord_enabled:
+                discord_oauth.clear(account.id)
         else:
             profiles.save_profile(user.telegram_id, None, username=account.username, changes=data)
         return web.json_response({"saved": True})
@@ -472,18 +488,18 @@ def create_web_app(
             raise web.HTTPBadRequest(text="Некорректная реакция.")
         if data["kind"] == "like":
             peer = profiles.user(data["target"])
-            if peer and not peer.is_test and not account.username:
-                raise DomainError(USERNAME_REQUIRED)
+            if peer and not peer.is_test and not contacts.can_like(user, account.username):
+                raise DomainError(like_contact_error(contacts))
         gallery = test_feed(user)
         result = discovery.react(user.id, data["target"], data["kind"], fresh=True,
                                  gallery=gallery, allow_test_profiles=gallery)
         if result["new"]:
             message = "💜 У тебя новая взаимность! Открой /matches."
             try:
-                username = await current_username(bot, user)
-                if username:
-                    message = f'💜 Взаимная симпатия! Написать в Telegram: <a href="https://t.me/{username}">@{username}</a>'
-            except (TelegramAPIError, TimeoutError):
+                channels = await match_contacts(bot, contacts, discovery, data["target"], result["match_id"])
+                if links := format_channels(channels):
+                    message = f"💜 Взаимная симпатия!\n{links}"
+            except DomainError:
                 pass
             try:
                 peer = discovery.match_peer(user.id, result["match_id"])
@@ -546,9 +562,11 @@ def create_web_app(
     async def party_start(request):
         user, account = viewer(request)
         data = await body(request)
+        if {"discord", "share_discord"} & data.keys():
+            raise web.HTTPBadRequest(text="Способы связи задаются в настройках анкеты.")
         lobby_id = services.party.create(
             user.id, data.get("game_id"), data.get("seats"), data.get("wanted"), data.get("description", ""),
-            data.get("consent"), account.username, data.get("discord"), data.get("share_discord"),
+            data.get("consent"), account.username,
         )
         return web.json_response({"id": lobby_id}, status=201)
 
@@ -559,13 +577,14 @@ def create_web_app(
         if action in {"join", "merge", "resize", "kick"}:
             data = await body(request)
         if action in {"join", "merge"}:
+            if {"discord", "share_discord"} & data.keys():
+                raise web.HTTPBadRequest(text="Способы связи задаются в настройках анкеты.")
             if action == "merge" and type(data.get("capacity")) is not int:
                 raise web.HTTPBadRequest(text="Укажи итоговый размер лобби.")
             offer_id = services.party.propose(
                 user.id, ident, seats=data.get("seats"),
                 capacity=data.get("capacity") if action == "merge" else None,
-                consent=data.get("consent"), username=account.username, discord=data.get("discord"),
-                share_discord=data.get("share_discord"),
+                consent=data.get("consent"), username=account.username,
             )
             return web.json_response({"id": offer_id}, status=201)
         if action in {"accept", "reject", "withdraw"}:
@@ -592,13 +611,13 @@ def create_web_app(
     async def contact(request):
         user, _ = viewer(request)
         match_id = int(request.match_info["id"])
-        peer = discovery.match_peer(user.id, match_id)
         try:
-            username = await current_username(bot, peer)
-        except (TelegramAPIError, TimeoutError):
-            raise web.HTTPServiceUnavailable(text="Telegram пока не ответил. Попробуй ещё раз.") from None
-        discovery.match_peer(user.id, match_id)
-        return web.json_response({"username": username})
+            channels = await match_contacts(bot, contacts, discovery, user.id, match_id)
+        except ContactUnavailable as error:
+            raise web.HTTPServiceUnavailable(text=str(error)) from None
+        telegram = channels["telegram"]
+        payload = {"username": telegram["label"].removeprefix("@") if telegram else None}
+        return web.json_response({**payload, **channels} if discord_enabled else payload)
 
     async def photo(request):
         user, _ = viewer(request)
@@ -698,11 +717,14 @@ def create_web_app(
         web.get(r"/miniapp/api/contact/{id:[0-9]{1,10}}", contact),
         web.get(r"/miniapp/api/photo/{id:[0-9]{1,10}}", photo),
     ])
+    if discord_enabled:
+        register_discord_routes(app, discord_oauth, contacts, viewer, body, bot_username)
     return app
 
 
 @asynccontextmanager
-async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, accounts=None):
+async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, accounts=None,
+                         discord_oauth=None, bot_username=None):
     if not settings.miniapp_url and not settings.miniapp_debug:
         yield
         return
@@ -712,6 +734,7 @@ async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, a
         create_web_app(
             services, bot, debug=debug, test_feed_telegram_id=test_id if test_id in settings.developers else None,
             fetch_steam_profile=fetch_steam_profile, accounts=accounts,
+            discord_oauth=discord_oauth, bot_username=bot_username,
         ),
         access_log=None,
     )

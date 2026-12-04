@@ -2,13 +2,12 @@ from asyncio import Event
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import UTC, timedelta
-import re
 
 from sqlalchemy import case, delete, func, null, or_, select, update
 
 from app.domain.errors import DomainError
 from app.domain.party_ranking import lobby_sort_key
-from app.domain.party_search import GAME_IDS, MAX_CAPACITY, REMINDER_WINDOW, SEARCH_TIME, contact_link
+from app.domain.party_search import GAME_IDS, MAX_CAPACITY, REMINDER_WINDOW, SEARCH_TIME
 from app.domain.ranks import MODE_RANK_GAMES, ranked_positions
 from app.domain.registration_games import title_key
 from app.persistence.game_stats import writable_user
@@ -17,6 +16,8 @@ from app.persistence.models import (
     PsnTitle, User, UserGame, XboxTitle, utcnow,
 )
 
+from .contacts import ContactService
+
 
 def number(value, minimum=1):
     if type(value) is not int or not minimum <= value <= MAX_CAPACITY:
@@ -24,21 +25,15 @@ def number(value, minimum=1):
     return value
 
 
-def identity(consent, username, discord, share_discord):
+def require_consent(consent):
     if consent is not True:
         raise DomainError("Подтверди согласие на обмен контактами.")
-    if share_discord is True:
-        if not isinstance(discord, str) or not re.fullmatch(r"[a-zA-Z0-9_.]{2,32}", discord.strip()):
-            raise DomainError("Проверь имя пользователя Discord.")
-        discord = discord.strip()
-    else:
-        discord = None
-    return username, discord
 
 
 class PartyFinder:
-    def __init__(self, db, lock):
+    def __init__(self, db, lock, contacts=None):
         self.db, self.lock = db, lock
+        self.contacts = contacts or ContactService()
         self.changed = Event()
 
     @contextmanager
@@ -133,12 +128,21 @@ class PartyFinder:
                                     .order_by(PartyMember.joined_at, PartyMember.user_id)))
 
     @staticmethod
-    def blocked_peers(session, users):
-        return {
-            target if actor in users else actor for actor, target in session.execute(
-                select(Block.actor_id, Block.target_id).where(or_(Block.actor_id.in_(users), Block.target_id.in_(users)))
-            )
-        }
+    def blocked_by_user(session, users):
+        blocked = defaultdict(set)
+        pairs = session.execute(
+            select(Block.actor_id, Block.target_id).where(or_(Block.actor_id.in_(users), Block.target_id.in_(users)))
+        )
+        for actor, target in pairs:
+            if actor in users:
+                blocked[actor].add(target)
+            if target in users:
+                blocked[target].add(actor)
+        return blocked
+
+    @classmethod
+    def blocked_peers(cls, session, users):
+        return set().union(*cls.blocked_by_user(session, users).values())
 
     @staticmethod
     def notice(session, now, user_ids, kind, lobby, *, offer_id=None, reminder=False, contact_ids=()):
@@ -148,8 +152,7 @@ class PartyFinder:
             reminder_lobby=lobby.id if reminder else None, send_after=now, created_at=now, contact_ids=list(contact_ids),
         ) for user_id in user_ids)
 
-    def create(self, user_id, game_id, seats, wanted, description, consent, username=None, discord=None,
-               share_discord=False):
+    def create(self, user_id, game_id, seats, wanted, description, consent, username=None):
         seats, wanted = number(seats), number(wanted)
         if seats + wanted > MAX_CAPACITY:
             raise DomainError(f"В лобби может быть не больше {MAX_CAPACITY} игроков.")
@@ -157,7 +160,7 @@ class PartyFinder:
             raise DomainError("Выбери игру из списка.")
         if not isinstance(description, str) or len(description.strip()) > 200 or "\x00" in description:
             raise DomainError("Описание должно быть не длиннее 200 символов.")
-        username, discord = identity(consent, username, discord, share_discord)
+        require_consent(consent)
         with self.write() as (session, now):
             writable_user(session, user_id)
             existing = session.get(PartyMember, user_id)
@@ -174,20 +177,16 @@ class PartyFinder:
                                description=description.strip(), expires_at=now + SEARCH_TIME)
             session.add(lobby)
             session.flush()
-            session.add(PartyMember(user_id=user_id, lobby_id=lobby.id, seats=seats, username=username,
-                                    discord=discord, joined_at=now))
+            session.add(PartyMember(user_id=user_id, lobby_id=lobby.id, seats=seats, username=username, joined_at=now))
             return lobby.id
 
-    def propose(self, user_id, target_id, *, seats=None, capacity=None, consent=None, username=None,
-                discord=None, share_discord=False):
+    def propose(self, user_id, target_id, *, seats=None, capacity=None, consent=None, username=None):
+        require_consent(consent)
         if capacity is None:
             seats = number(seats)
-            username, discord = identity(consent, username, discord, share_discord)
         else:
             capacity = number(capacity, 2)
-            if consent is not True:
-                raise DomainError("Подтверди согласие на обмен контактами.")
-            seats = username = discord = None
+            seats = username = None
         with self.write() as (session, now):
             writable_user(session, user_id)
             member = session.get(PartyMember, user_id)
@@ -195,7 +194,7 @@ class PartyFinder:
                 raise DomainError("Сначала создай своё лобби.")
             offer = PartyOffer(
                 sender_id=user_id, source_id=member.lobby_id if capacity is not None else None, target_id=target_id,
-                seats=seats, capacity=capacity, username=username, discord=discord, created_at=now,
+                seats=seats, capacity=capacity, username=username, created_at=now,
             )
             if self.compatible_offer(session, offer, now) is None:
                 raise DomainError("Предложение недоступно. Проверь игру, состав и количество мест.")
@@ -203,9 +202,7 @@ class PartyFinder:
                 PartyOffer.sender_id == user_id, PartyOffer.target_id == target_id,
             ))
             if previous:
-                if (previous.capacity, previous.seats, previous.username, previous.discord) == (
-                    capacity, seats, username, discord,
-                ):
+                if (previous.capacity, previous.seats, previous.username) == (capacity, seats, username):
                     return previous.id
                 raise DomainError("Сначала отзови текущее предложение этому лобби.")
             session.add(offer)
@@ -249,11 +246,14 @@ class PartyFinder:
                     self.notice(session, now, (offer.sender_id,), "outdated", target)
                 session.delete(offer)
 
-    @staticmethod
-    def contact(session, member):
+    def contact(self, session, member):
         user = session.get(User, member.user_id)
-        return {"user_id": user.id, "name": user.name, "telegram": contact_link(user.telegram_id, member.username),
-                "discord": member.discord}
+        if not user or user.banned or user.is_test:
+            return None
+        return {
+            "user_id": user.id, "name": user.name,
+            **self.contacts.channels(user, member.username, lobby=True),
+        }
 
     def respond(self, user_id, offer_id, action, *, expected=None):
         if action not in {"accept", "reject", "withdraw"}:
@@ -301,7 +301,7 @@ class PartyFinder:
                 self.remove_lobby(session, now, source)
             else:
                 incoming = [PartyMember(user_id=offer.sender_id, lobby_id=target.id, seats=offer.seats,
-                                        username=offer.username, discord=offer.discord, joined_at=now)]
+                                        username=offer.username, joined_at=now)]
                 session.add_all(incoming)
                 session.delete(offer)
             joined = [row.user_id for row in incoming]
@@ -424,7 +424,9 @@ class PartyFinder:
                 groups[member.lobby_id].append((member, name))
             mine_id = own.lobby_id if own else None
             related = {user_id} | {member.user_id for member, _ in groups[mine_id]}
-            blocked = self.blocked_peers(session, related)
+            blocked_by_user = self.blocked_by_user(session, related)
+            blocked = set().union(*blocked_by_user.values())
+            blocked_contacts = blocked_by_user[user_id]
             visible, mine = [], None
             rankings = defaultdict(dict)
             stats = self.statistics(session, {user_id} | {m.user_id for group in groups.values() for m, _ in group},
@@ -451,7 +453,7 @@ class PartyFinder:
                         "id": member.user_id, "name": display, "seats": member.seats,
                         "stats": stats[member.user_id, lobby.game_id],
                         "contact": self.contact(session, member) if own_lobby and member.user_id != user_id
-                        and member.user_id not in blocked else None,
+                        and member.user_id not in blocked_contacts else None,
                     } for member, display in rows],
                 }
                 if own_lobby:
@@ -543,7 +545,10 @@ class PartyFinder:
                 member = session.get(PartyMember, row.user_id)
                 peers = self.members(session, member.lobby_id) if member else []
                 eligible = set(row.contact_ids) - self.blocked_peers(session, {row.user_id})
-                contacts = [self.contact(session, peer) for peer in peers if peer.user_id in eligible]
+                contacts = [
+                    contact for peer in peers
+                    if peer.user_id in eligible and (contact := self.contact(session, peer)) is not None
+                ]
             row.contact_ids = []
             return {"id": row.id, "telegram_id": telegram_id, "kind": row.kind, "game": row.game,
                     "lobby_id": row.lobby_id, "offer_id": row.offer_id,

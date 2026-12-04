@@ -25,9 +25,13 @@ function setMediaLabel(element, text, kind, key) {
 
 const platformGameIds = {fortnite: 4294967296, pubg: 578080, deadlock: 1422450};
 
-function setPlatformLabel(element, text, platform) {
-  const id = platformGameIds[platform];
-  return setMediaLabel(element, text, id ? "game" : "platform", id || platform);
+function setPlatformLabel(element, text, ...platforms) {
+  const icons = platforms.map(platform => {
+    const id = platformGameIds[platform];
+    return gameMediaImage(id ? "game" : "platform", id || platform);
+  });
+  element.replaceChildren(...icons.filter(Boolean), text);
+  return element;
 }
 
 function gameRankLabel(gameId, rank, prefix = "", className = "") {

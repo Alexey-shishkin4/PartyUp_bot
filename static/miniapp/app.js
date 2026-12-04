@@ -133,7 +133,7 @@ function navigate(tab) {
   }
   if (tab === "profile") renderEditor();
   if (tab === "party") {
-    byId("party-unregistered").textContent = "Открой AltTab в Telegram, чтобы найти тиммейтов.";
+    setPlatformLabel(byId("party-unregistered"), "Открой AltTab в Telegram, чтобы найти тиммейтов.", "telegram");
     byId("party-unregistered").hidden = false;
   }
   byId("status").textContent = "";
@@ -151,7 +151,8 @@ function react(kind) {
   renderMatches();
   window.scrollTo(0, 0);
   if (kind === "like" && chosen.incoming_like) {
-    byId("match-message").textContent = "У тебя взаимный лайк с игроком «" + chosen.name + "». Теперь доступен пример Telegram-контакта.";
+    setPlatformLabel(byId("match-message"),
+      "У тебя взаимный лайк с игроком «" + chosen.name + "». Теперь доступен пример Telegram-контакта.", "telegram");
     byId("mutual").showModal();
     syncBackButton();
   }

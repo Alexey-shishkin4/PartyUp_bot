@@ -128,6 +128,8 @@ function renderAchievements(items) {
 
 function bindAppSettings(load, syncBack) {
   const dialog = document.getElementById("app-settings");
+  const autoTheme = dialog.querySelector('[data-theme-choice="auto"]');
+  setPlatformLabel(autoTheme, autoTheme.textContent, "telegram");
   document.getElementById("personal-achievements").hidden = !load;
   document.getElementById("open-settings").addEventListener("click", () => {
     dialog.showModal();

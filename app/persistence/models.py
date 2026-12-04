@@ -30,10 +30,14 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("discord_id", name="uq_users_discord_id"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     username: Mapped[str | None] = mapped_column(String(64))
     share_username: Mapped[bool] = mapped_column(Boolean, default=False)
+    discord_id: Mapped[int | None] = mapped_column(BigInteger)
+    discord_username: Mapped[str | None] = mapped_column(String(32))
+    share_discord: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     looking_for_game: Mapped[int | None] = mapped_column(BigInteger)
     looking_until: Mapped[datetime | None] = mapped_column(DateTime)
     notify_new_profiles: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -204,7 +208,6 @@ class PartyMember(Base):
     lobby_id: Mapped[int] = mapped_column(ForeignKey("party_lobbies.id", ondelete="CASCADE"), index=True)
     seats: Mapped[int]
     username: Mapped[str | None] = mapped_column(String(64))
-    discord: Mapped[str | None] = mapped_column(String(32))
     joined_at: Mapped[datetime] = mapped_column(DateTime)
 
 
@@ -226,7 +229,6 @@ class PartyOffer(Base):
     seats: Mapped[int | None]
     capacity: Mapped[int | None]
     username: Mapped[str | None] = mapped_column(String(64))
-    discord: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 

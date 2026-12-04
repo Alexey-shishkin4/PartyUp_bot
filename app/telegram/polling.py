@@ -56,6 +56,8 @@ async def run_polling(bot, dispatcher, settings, discovery, *, party=None):
         commands.append(BotCommand(command="test", description="Тестовые анкеты с фотографиями"))
     if settings.miniapp_url or settings.miniapp_debug:
         commands.append(BotCommand(command="miniapp", description="Открыть AltTab"))
+    if discovery.profiles.contacts.discord_enabled:
+        commands.append(BotCommand(command="contacts", description="Способы связи в AltTab"))
     await bot.set_my_commands(commands)
     menu_button = (
         MenuButtonWebApp(text="Открыть AltTab", web_app=WebAppInfo(url=settings.miniapp_url))

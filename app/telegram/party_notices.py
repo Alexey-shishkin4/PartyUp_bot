@@ -6,6 +6,8 @@ from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, Telegra
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy.exc import SQLAlchemyError
 
+from .contacts import format_channels
+
 log = logging.getLogger(__name__)
 
 MESSAGES = {
@@ -26,9 +28,8 @@ def format_contact(contact, limit=32):
     name = contact["name"]
     if len(name) > limit:
         name = name[:limit] + "…"
-    url = escape(contact["telegram"]["url"], quote=True)
-    discord = f" · Discord: {escape(contact['discord'])}" if contact["discord"] else ""
-    return f'<a href="{url}">{escape(name)}</a>{discord}'
+    channels = format_channels(contact).replace("\n", " · ")
+    return f"{escape(name)} · {channels}" if channels else escape(name)
 
 
 def format_rank(ranks):

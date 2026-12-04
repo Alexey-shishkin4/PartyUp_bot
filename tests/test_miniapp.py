@@ -61,7 +61,6 @@ async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(we
     await h.update(first.telegram_id, callback="party:game:730")
     await h.update(first.telegram_id, "3 2")
     await h.update(first.telegram_id, "Без рейтинга")
-    await h.update(first.telegram_id, callback="party:skipdiscord")
     confirm = h.sent()[-1].reply_markup.inline_keyboard[0][0].callback_data
     await h.update(first.telegram_id, callback=confirm, username="party601")
     assert "Лобби создано" in h.sent()[-1].text
@@ -81,7 +80,9 @@ async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(we
     join = f"{path}/join/{target}"
     assert (await client.post(join, headers=b, json={"seats": 2})).status == 409
     assert (await client.post(join, headers=b, json={"seats": 3, "consent": True})).status == 409
-    request = {"seats": 2, "consent": True, "discord": "guest.602", "share_discord": True}
+    request = {"seats": 2, "consent": True}
+    spoofed = await client.post(join, headers=b, json={**request, "discord": "guest.602", "share_discord": True})
+    assert spoofed.status == 400
     result = await client.post(join, headers=b, json=request)
     assert result.status == 201
     offer = (await result.json())["id"]
@@ -107,14 +108,14 @@ async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(we
     assert state["mine"]["used"] == 5
     assert state["mine"]["members"][0]["contact"]["telegram"]["url"] == "https://t.me/party601"
     own = (await (await client.get(path, headers=a)).json())["mine"]
-    assert own["members"][1]["contact"]["discord"] == "guest.602"
+    assert own["members"][1]["contact"]["discord"] is None
     assert (await client.get(image, headers=c)).status == 404
     assert (await client.get(image, headers=b)).status == 200
     await send_party_notices(h.bot, service.party)
     await send_party_notices(h.bot, service.party)
     sent = {item.chat_id: item.text for item in h.sent() if "Контакты игроков" in item.text}
     assert sorted(sent) == [601, 602]
-    assert "guest.602" in sent[601] and "https://t.me/party601" in sent[602]
+    assert "https://t.me/player602" in sent[601] and "https://t.me/party601" in sent[602]
     assert len([item for item in h.sent() if "Контакты игроков" in item.text]) == 2
     assert (await client.post(f"{path}/leave/{target}", headers=b)).status == 200
     after = await (await client.get(path, headers=b)).json()

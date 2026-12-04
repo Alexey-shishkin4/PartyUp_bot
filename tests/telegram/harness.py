@@ -89,12 +89,14 @@ class Harness:
         deadlock=None,
         xbox=None,
         psn=None,
+        discord_oauth=None,
     ):
         settings = Settings(
             _env_file=None,
             bot_token="123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
             developer_ids=developer_ids,
             admin_ids=admin_ids,
+            miniapp_url=discord_oauth.redirect_uri.removesuffix("/discord/callback") if discord_oauth else "",
         )
         self.settings = settings
 
@@ -112,6 +114,7 @@ class Harness:
             fetch_deadlock_profile=deadlock,
             fetch_xbox_profile=xbox,
             fetch_psn_profile=psn,
+            discord_oauth=discord_oauth,
         )
         self.session = FakeSession()
         self.bot.session = self.session

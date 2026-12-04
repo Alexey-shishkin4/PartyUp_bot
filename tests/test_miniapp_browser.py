@@ -227,6 +227,7 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
             await expect(page.locator("#party-offers .game-media-icon[data-kind=rank]")).to_be_visible()
             await page.get_by_role("button", name="Принять", exact=True).click()
             await expect(page.get_by_role("link", name="@teammate702")).to_have_attribute("href", "https://t.me/teammate702")
+            await expect(page.get_by_role("link", name="@teammate702").locator('img[data-platform="telegram"]')).to_be_visible()
             await expect(page.locator("#party-active .party-lobby-count")).to_have_text("5/5")
             await expect(page.get_by_text("Лобби заполнено", exact=True)).to_be_visible()
             await page.get_by_role("button", name="Закрыть лобби", exact=True).click()
@@ -295,10 +296,8 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
             await expect(dialog.get_by_role("radio", name="4", exact=True)).to_be_disabled()
             await dialog.get_by_text("2", exact=True).tap()
-            await expect(dialog.locator('img[data-platform="discord"]')).to_be_visible()
-            await dialog.get_by_role("checkbox", name="Поделиться Discord после принятия").check()
-            await dialog.get_by_role("textbox", name="Имя Discord").fill("party.guest")
-            await dialog.get_by_role("checkbox", name="Согласен на обмен контактами после принятия").check()
+            await expect(dialog.get_by_role("textbox", name="Имя Discord")).to_have_count(0)
+            await dialog.get_by_role("checkbox", name="Согласен поделиться контактами").check()
             await dialog.get_by_role("button", name="Отправить заявку").click()
             await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
             offer = party.state(b.id)["incoming"][0]
@@ -306,7 +305,7 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             assert offer["size"] == 2
             assert party.respond(b.id, offer["id"], "accept")
             player = next(member for member in party.state(b.id)["mine"]["members"] if member["id"] == a.id)
-            assert player["contact"]["discord"] == "party.guest"
+            assert player["contact"]["discord"] is None
         finally:
             await browser.close()
 
@@ -799,6 +798,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await touch_swipe(page, touch, 128)
             await expect(page.locator("#mutual")).to_be_visible()
             await expect(page.locator("#mutual-contact a")).to_have_text("@current502")
+            await expect(page.locator('#mutual-contact img[data-platform="telegram"]')).to_be_visible()
             await page.locator("#show-matches").click()
             await expect(page.get_by_role("link", name="@current502")).to_have_attribute("href", "https://t.me/current502")
             await expect(page.locator("#match-list .liked-avatar img")).to_be_visible()

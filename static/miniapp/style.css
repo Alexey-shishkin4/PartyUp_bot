@@ -376,19 +376,23 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
   color: var(--ink);
 }
 
-#app-settings { width: min(530px, calc(100% - 24px)); max-height: min(790px, 88svh); padding: 0; text-align: left; overflow: hidden; }
-#app-settings[open] { display: flex; flex-direction: column; }
+:is(#app-settings, #contact-settings) { width: min(530px, calc(100% - 24px)); max-height: min(790px, 88svh); padding: 0; text-align: left; overflow: hidden; }
+:is(#app-settings, #contact-settings)[open] { display: flex; flex-direction: column; }
+.contact-mode-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.contact-mode-options button[aria-pressed="true"] { border-color: var(--accent-line); background: var(--tint); }
+.contact-channel { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
+.contact-channel button { width: auto; }
 .settings-head, .achievement-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .settings-head { padding: 10px 15px 10px 19px; border-bottom: 1px solid var(--line); background: var(--raised); }
 .settings-head h2 { margin: 0; font-size: 1.4rem; }
 .settings-head button { min-height: 40px; color: var(--link); margin: 0; padding-inline: 8px; }
 .settings-body { display: grid; gap: 24px; padding: 18px; min-height: 0; overflow: auto; }
+.contact-settings-body { gap: 14px; }
 .settings-body h3 { color: var(--ink); font-size: .95rem; margin-bottom: 8px; }
 .theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 #app-settings .theme-options button { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 48px; padding: 7px; text-align: left; font-size: .8rem; background: var(--raised); }
 #app-settings .theme-options button[aria-pressed="true"] { border-color: var(--accent-line); box-shadow: inset 0 0 0 1px var(--accent-line); background: var(--tint); }
 .theme-swatch { width: 26px; height: 27px; flex: 0 0 26px; background: var(--swatch); border: 1px solid var(--tint-line); border-radius: 7px; }
-.swatch-auto { --swatch: linear-gradient(140deg, #d9f0ff 42%, #68adf2 43%, #306496 73%); }
 .swatch-dark { --swatch: linear-gradient(140deg, #181121 52%, #a4ff46 53%, #b86eec 90%); }
 .swatch-light { --swatch: linear-gradient(140deg, #fff8ff 52%, #ebd7f7 53%, #a860c9 90%); }
 .swatch-sunset { --swatch: linear-gradient(150deg, #3b1958, #ab3489 43%, #ee6b8e 66%, #ffc369); }

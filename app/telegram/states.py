@@ -23,5 +23,4 @@ class GameLink(StatesGroup):
 class PartyForm(StatesGroup):
     count = State()
     description = State()
-    discord = State()
     consent = State()

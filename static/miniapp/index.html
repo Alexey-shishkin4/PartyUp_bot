@@ -22,6 +22,7 @@
   <script defer src="/static/miniapp/game-media/index.js"></script>
   <script defer src="/static/miniapp/game-media.js"></script>
   <script defer src="/static/miniapp/game-accounts.js"></script>
+  <script defer src="/static/miniapp/contacts.js"></script>
   <script defer src="/static/miniapp/game-picker.js"></script>
   <script defer src="/static/miniapp/edition-date.js"></script>
   <script defer src="/static/miniapp/party-picker.js"></script>
@@ -122,7 +123,7 @@
               <div class="card-footer">
                 <div class="card-bio"><h3>О себе</h3><p id="bio"></p></div>
                 <div class="hint swipe-hint" id="swipe-help"><span>← Пропуск</span><span>Лайк →</span></div>
-                <small class="hint" id="like-contact-note" hidden>При взаимном лайке вы увидите @username друг друга.</small>
+                <small class="hint" id="like-contact-note" hidden>При взаимном лайке вы увидите контакты друг друга.</small>
               </div>
             </div>
           </div>
@@ -222,7 +223,8 @@
           <strong>Сколько ты играл?</strong>
           <div id="playtime-entries" class="profile-fields"></div>
         </section>
-        <label id="consent-line" hidden><span><input id="consent" type="checkbox"> Мне есть 18 лет. Соглашаюсь на публикацию анкеты, обработку данных для подбора и показ моего @username при взаимном лайке. Подробнее в /privacy.</span></label>
+        <button id="registration-contact-settings" type="button" hidden>Способы связи</button>
+        <label id="consent-line" hidden><span><input id="consent" type="checkbox"> Мне есть 18 лет. Соглашаюсь на публикацию анкеты, обработку данных для подбора и показ выбранных контактов при взаимном лайке. Подробнее в /privacy.</span></label>
         <p id="demo-storage" class="hint">Эта анкета хранится только в этом браузере.</p>
         <div class="profile-save">
           <button id="registration-back" type="button" hidden>Назад</button>
@@ -319,9 +321,8 @@
           <div id="party-preview-stats" class="party-stat-list" hidden></div>
           <p id="party-preview-description" class="party-description" hidden></p>
         </article>
-        <div id="party-create-discord"></div>
         <label class="party-consent"><input id="party-consent" type="checkbox" required>
-          Согласен поделиться своим Telegram с участниками после принятия заявки или объединения
+          Согласен поделиться контактами из настроек анкеты после принятия заявки или объединения
         </label>
         <div class="party-submit">
           <button id="party-submit" class="primary" type="submit" aria-describedby="party-missing" disabled>Открыть на 60 минут</button>
@@ -362,9 +363,10 @@
   <dialog id="app-settings" aria-labelledby="settings-title">
     <div class="settings-head"><h2 id="settings-title">Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки">Готово</button></form></div>
     <div class="settings-body">
+      <button id="open-contact-settings" type="button" hidden>Способы связи</button>
       <section aria-labelledby="themes-title"><h3 id="themes-title">Тема оформления</h3>
         <div class="theme-options" aria-label="Тема оформления">
-          <button type="button" data-theme-choice="auto" aria-pressed="true"><span class="theme-swatch swatch-auto" aria-hidden="true"></span>Как в Telegram</button>
+          <button type="button" data-theme-choice="auto" aria-pressed="true">Как в Telegram</button>
           <button type="button" data-theme-choice="dark" aria-pressed="false"><span class="theme-swatch swatch-dark" aria-hidden="true"></span>Тёмная</button>
           <button type="button" data-theme-choice="light" aria-pressed="false"><span class="theme-swatch swatch-light" aria-hidden="true"></span>Светлая</button>
           <button type="button" data-theme-choice="sunset" aria-pressed="false"><span class="theme-swatch swatch-sunset" aria-hidden="true"></span>Закат Вайс-Сити</button>
@@ -406,6 +408,30 @@
         <p>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc.
           All rights reserved by Epic. This material is not official and is not endorsed by Epic.</p>
       </details>
+    </div>
+  </dialog>
+  <dialog id="contact-settings" aria-labelledby="contact-settings-title">
+    <div class="settings-head"><h2 id="contact-settings-title">Способы связи</h2><form method="dialog"><button class="subtle">Готово</button></form></div>
+    <div class="settings-body contact-settings-body">
+      <p class="hint">Эти контакты увидят только взаимные симпатии и участники твоего лобби +1 после принятия заявки или объединения.</p>
+      <div class="contact-mode-options" role="group" aria-label="Какие контакты показывать">
+        <button type="button" data-contact-mode="telegram" aria-pressed="false">Только Telegram</button>
+        <button type="button" data-contact-mode="discord" aria-pressed="false">Только Discord</button>
+        <button type="button" data-contact-mode="both" aria-pressed="false">Telegram и Discord</button>
+      </div>
+      <div>
+        <h3 id="contact-discord-heading">Discord</h3>
+        <p id="contact-discord-account"></p>
+        <div class="contact-mode-options">
+          <button type="button" id="start-discord" hidden>Подключить Discord</button>
+          <a id="open-discord" hidden>Продолжить в Discord</a>
+          <button type="button" id="unlink-discord" hidden>Отвязать Discord</button>
+          <button type="button" id="check-discord" hidden>Проверить привязку</button>
+          <button type="button" id="confirm-discord" class="primary" hidden>Подтвердить привязку</button>
+          <button type="button" id="cancel-discord" hidden>Отменить авторизацию</button>
+        </div>
+      </div>
+      <p id="contact-settings-status" class="hint" role="status"></p>
     </div>
   </dialog>
   <dialog id="mutual" aria-labelledby="mutual-title"><div class="match-icon"><svg class="icon"><use href="#heart"/></svg></div>

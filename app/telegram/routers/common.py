@@ -1,7 +1,7 @@
 from html import escape
 
 from aiogram import F, Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
@@ -9,8 +9,24 @@ from app.config import RESOURCES
 from app.telegram.ui import buttons, menu
 
 
-def build_common_router(profiles, settings):
+def build_common_router(profiles, settings, *, discord_oauth=None):
     router = Router(name="common")
+
+    if discord_oauth:
+        async def open_contacts(message):
+            button = InlineKeyboardButton(text="Способы связи", web_app=WebAppInfo(url=f"{settings.miniapp_url}?view=contacts"))
+            await message.answer(
+                "Выбери, как с тобой связываться после взаимного лайка или при вступлении в лобби +1.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]]),
+            )
+
+        router.message.register(open_contacts, Command("contacts"))
+        router.message.register(open_contacts, CommandStart(deep_link=True, magic=F.args == "contacts"))
+
+        @router.callback_query(F.data == "contacts:open")
+        async def contacts_callback(callback):
+            await callback.answer()
+            await open_contacts(callback.message)
 
     @router.message(Command("miniapp"))
     async def open_miniapp(message: Message):
@@ -28,6 +44,11 @@ def build_common_router(profiles, settings):
 
     @router.message(Command("privacy"))
     async def privacy(message: Message):
+        discord_notice = (
+            "При привязке Discord получаем ID и имя аккаунта. Токены авторизации удаляются после запроса профиля. "
+            "Способы связи можно изменить, а привязку удалить через /contacts.\n\n"
+            if discord_oauth else ""
+        )
         await message.answer(
             "<b>Данные и видимость</b>\n"
             "Храним анкету, Telegram ID, username, ссылку Telegram на фото анкеты, предпочтения, выбор игр, реакции, жалобы и события показов. "
@@ -43,14 +64,15 @@ def build_common_router(profiles, settings):
             "Привязки можно удалить через «Добавить игры» → «Управлять привязками».\n\n"
             "В +1 до закрытия лобби храним игру, описание, состав, число мест и предложения. "
             "В списке лобби показываем имена, фото и доступную статистику участников по игре. "
-            "После принятия заявки или объединения участникам доступны Telegram-контакты и Discord тех, кто им поделился. "
+            "После принятия заявки или объединения участникам доступны контакты по настройкам анкеты. "
             "Внутри AltTab контакты доступны только в текущем лобби.\n\n"
             "В карточке показываем загруженное фото, имя, часовой пояс, описание и список игр с доступными рангами. "
             "Наигрыш, счётчики матчей и игровые идентификаторы остаются в базе. "
             "Людям в подборке также показываем до пяти общих с ними игр, повлиявших на подбор. "
-            "Telegram ID и SteamID публично не показываем. При взаимном лайке бот и Mini App покажут каждому собеседнику актуальный @username другого. "
+            "Telegram ID и SteamID публично не показываем. При взаимном лайке бот и Mini App покажут выбранные способы связи. "
             "Назначенные операторы и разработчики могут просматривать и исправлять анкеты через закрытую панель; изменения журналируются. "
-            "После совпадения общение идёт напрямую в личных сообщениях Telegram.\n\n"
+            "После совпадения вы общаетесь напрямую в выбранном мессенджере.\n\n"
+            + discord_notice +
             f"Хранение: {escape(settings.data_location)}. Контакт: {escape(settings.operator_contact)}.\n"
             "Анкеты без активности 30 дней скрываются. /pause — пауза, /steam — отключение Steam, "
             "/photo — заменить или убрать фото, /delete — удаление анкеты и связанных записей из рабочей БД. "
@@ -106,6 +128,8 @@ def build_common_router(profiles, settings):
         if callback.data == "delete:yes":
             await state.clear()
             profiles.delete_user(callback.from_user.id)
+            if discord_oauth:
+                discord_oauth.clear(callback.from_user.id)
             await callback.message.answer("Данные удалены. /start — создать новую анкету.")
         else:
             await callback.message.answer("Удаление отменено.", reply_markup=menu())

@@ -12,7 +12,8 @@ from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID
 MEDIA = ROOT / "static/miniapp/game-media"
 AUDIT = ROOT / "docs/game-media-audit.html"
 PLATFORM_LABELS = {
-    "steam": "Steam", "xbox": "Xbox", "psn": "PlayStation", "riot": "Riot Games", "faceit": "FACEIT", "discord": "Discord",
+    "steam": "Steam", "xbox": "Xbox", "psn": "PlayStation", "riot": "Riot Games", "faceit": "FACEIT",
+    "discord": "Discord", "telegram": "Telegram",
 }
 TIERS = (
     "iron", "bronze", "silver", "gold", "platinum", "emerald", "crystal", "diamond", "ascendant",

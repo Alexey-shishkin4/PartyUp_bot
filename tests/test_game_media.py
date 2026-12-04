@@ -23,7 +23,7 @@ def media_index():
 def test_game_media_uses_stable_ids_and_versioned_local_files():
     manifest = media_index()
     assert set(map(int, manifest["game"])) == set(GAME_IDS)
-    assert set(manifest["platform"]) == {"steam", "psn", "xbox", "riot", "faceit", "discord"}
+    assert set(manifest["platform"]) == {"steam", "psn", "xbox", "riot", "faceit", "discord", "telegram"}
     files = {filename for group in manifest.values() for filename in group.values()}
     provenance = json.loads((MEDIA / "sources.json").read_text(encoding="utf-8"))
     assert set(provenance) == files
@@ -91,9 +91,9 @@ def test_selected_game_and_rank_icons_have_transparent_backgrounds():
         assert max(red, green, blue) < 32 and opacity > 220
 
 
-def test_xbox_and_discord_use_flat_brand_colors():
+def test_color_platform_logos_use_flat_brand_colors():
     manifest = media_index()["platform"]
-    for platform, color in (("xbox", "#107C10"), ("discord", "#5865F2")):
+    for platform, color in (("xbox", "#107C10"), ("discord", "#5865F2"), ("telegram", "#26A5E4")):
         logo = ElementTree.parse(MEDIA / manifest[platform]).getroot()
         assert logo.get("fill") == color
         assert {element.tag.split("}")[-1] for element in logo.iter()} <= {"svg", "title", "path"}

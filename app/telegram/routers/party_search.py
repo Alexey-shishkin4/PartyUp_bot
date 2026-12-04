@@ -133,22 +133,15 @@ def build_party_router(party, profiles):
             await clear_draft(state)
             await home(message, user)
 
-    async def ask_discord(message, state):
-        await state.set_state(PartyForm.discord)
-        await message.answer("Введи имя Discord, если хочешь поделиться им после принятия заявки.",
-                             reply_markup=buttons([[("Пропустить Discord", "party:skipdiscord")], BACK]))
-
-    async def confirm(message, state, discord=None):
+    async def confirm(message, state):
         draft = await state.get_data()
         nonce = 10_000_000 + randbelow(90_000_000)
-        await state.update_data(party_discord=discord, party_nonce=nonce)
+        await state.update_data(party_nonce=nonce)
         await state.set_state(PartyForm.consent)
         if draft["party_action"] == "merge":
             text = f"Итоговый состав: {draft['party_total']}/{draft['party_capacity']}.\n{CONSENT}"
         else:
             text = CONSENT
-            if discord:
-                text += f"\nПоделиться Discord: <b>{escape(discord)}</b>."
         await message.answer(text, reply_markup=buttons([[("Согласен, продолжить", f"party:submit:{nonce}")], BACK]))
 
     @router.message(PartyForm.count, F.text, ~F.text.startswith("/"))
@@ -177,7 +170,7 @@ def build_party_router(party, profiles):
                                  reply_markup=buttons([[("Пропустить описание", "party:skipdescription")], BACK]))
         elif action == "join":
             await state.update_data(party_seats=seats)
-            await ask_discord(message, state)
+            await confirm(message, state)
         elif action == "merge":
             if seats < draft["party_total"]:
                 await message.answer(f"Нужно как минимум {draft['party_total']} мест для обеих компаний.")
@@ -201,17 +194,7 @@ def build_party_router(party, profiles):
             await message.answer("Сократи описание до 200 символов.")
             return
         await state.update_data(party_description=description)
-        await ask_discord(message, state)
-
-    @router.message(PartyForm.discord, F.text, ~F.text.startswith("/"))
-    async def receive_discord(message, state):
-        username = message.text.strip()
-        if not 2 <= len(username) <= 32 or any(
-            not char.isascii() or not (char.isalnum() or char in "_.") for char in username
-        ):
-            await message.answer("Введи имя Discord из 2–32 латинских букв, цифр, точек или подчёркиваний.")
-            return
-        await confirm(message, state, username)
+        await confirm(message, state)
 
     async def start_draft(message, state, user, action, ident):
         data = party.state(user.id)
@@ -280,17 +263,13 @@ def build_party_router(party, profiles):
                 await start_draft(message, state, user, action, ident)
             elif action == "skipdescription" and current == PartyForm.description.state:
                 await state.update_data(party_description="")
-                await ask_discord(message, state)
-            elif action == "skipdiscord" and current == PartyForm.discord.state:
                 await confirm(message, state)
             elif action == "submit" and current == PartyForm.consent.state:
                 draft = await state.get_data()
                 if ident != draft.get("party_nonce"):
                     raise DomainError("Подтверди условия в последнем сообщении о заявке.")
                 target = draft["party_id"]
-                discord = draft["party_discord"]
-                identity = {"consent": True, "username": query.from_user.username,
-                            "discord": discord, "share_discord": bool(discord)}
+                identity = {"consent": True, "username": query.from_user.username}
                 if draft["party_action"] == "create":
                     target = party.create(user.id, target, draft["party_seats"], draft["party_wanted"],
                                           draft["party_description"], **identity)

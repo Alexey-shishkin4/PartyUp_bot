@@ -129,8 +129,7 @@ def test_merge_rechecks_every_member_and_transfers_leadership(service, users, mo
     assert party.respond(a.id, party.propose(b.id, target, seats=1, consent=True, username="guest_b"), "accept")
     now += timedelta(minutes=10)
     source = party.create(c.id, 730, 1, 4, "", True, username="leader_c")
-    assert party.respond(c.id, party.propose(d.id, source, seats=1, consent=True, discord="shared.d",
-                                             share_discord=True), "accept")
+    assert party.respond(c.id, party.propose(d.id, source, seats=1, consent=True), "accept")
     other = party.create(another.id, 730, 1, 3, "", True)
     with pytest.raises(DomainError, match="от 2 до 5"):
         party.propose(c.id, target, capacity=6, consent=True)
@@ -155,7 +154,7 @@ def test_merge_rechecks_every_member_and_transfers_leadership(service, users, mo
     mine = party.state(c.id)["mine"]
     assert (mine["id"], mine["leader_id"], mine["used"], mine["capacity"]) == (target, a.id, 5, 5)
     assert mine["expires_at"] == "2026-12-03T13:10:00+00:00"
-    assert next(m["contact"]["discord"] for m in mine["members"] if m["id"] == d.id) == "shared.d"
+    assert next(m["contact"]["discord"] for m in mine["members"] if m["id"] == d.id) is None
     assert next(m["contact"]["telegram"]["url"] for m in mine["members"] if m["id"] == a.id) == "https://t.me/leader_a"
     assert party.manage(a.id, target, "leave")
     assert party.state(b.id)["mine"]["leader_id"] == b.id
@@ -177,7 +176,7 @@ def test_offer_rejection_and_concurrent_merges_are_idempotent(service, users):
     left = party.create(a.id, 730, 1, 2, "", True)
     right = party.create(b.id, 730, 1, 2, "", True)
     source = party.create(c.id, 730, 1, 2, "", True)
-    join = party.propose(guest.id, left, seats=1, consent=True, discord="private.discord")
+    join = party.propose(guest.id, left, seats=1, consent=True)
     assert party.respond(a.id, join, "reject")
     assert not party.respond(a.id, join, "reject")
     assert [notice["kind"] for notice in party.notices(guest.id)] == ["rejected"]

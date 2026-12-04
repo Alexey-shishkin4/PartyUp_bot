@@ -27,10 +27,11 @@ from .xbox import XboxProfiles
 
 
 class ProfileService:
-    def __init__(self, db, lock, steam):
+    def __init__(self, db, lock, steam, contacts=None):
         self.db = db
         self.lock = lock
         self.steam = steam
+        self.contacts = contacts
 
     def catalog(self):
         return self.db.catalog()
@@ -61,6 +62,8 @@ class ProfileService:
         allow_empty_games=False,
         test_library=(),
         create_only=False,
+        contact_mode=None,
+        discord_identity=None,
     ):
         if photo_file_id is not PHOTO_UNCHANGED:
             self.validate_photo(photo_file_id)
@@ -146,6 +149,8 @@ class ProfileService:
             user.username = username
             if share_username is not None:
                 user.share_username = share_username
+            if creating and contact_mode is not None:
+                self.contacts.apply(session, user, mode=contact_mode, identity=discord_identity)
             if photo_file_id is not PHOTO_UNCHANGED:
                 user.photo_file_id = photo_file_id
                 user.use_default_avatar = use_default_avatar and photo_file_id is None

@@ -19,7 +19,6 @@ const accountLabels = {
 };
 let ownProfile;
 const photos = new WeakMap();
-const contacts = new Map();
 const socialThumbs = new Map();
 const thumbJobs = [];
 let activeThumbs = 0;
@@ -60,7 +59,8 @@ function backButton() {
   const inner = trail.length > 0 || tab === "accounts" || profileMode === "edit" ||
     (profileMode === "create" && registrationStep > 0) || Boolean(openDialog());
   if (localDebug) el("go-back").hidden = !inner;
-  el("go-back").textContent = inner ? "← Назад" : "← В чат";
+  if (inner) el("go-back").textContent = "← Назад";
+  else setPlatformLabel(el("go-back"), "В чат", "telegram");
   if (tg?.isVersionAtLeast("6.1")) {
     if (inner) tg.BackButton.show(); else tg.BackButton.hide();
   }
@@ -245,20 +245,18 @@ function loadAchievements(force = false) {
   return achievementRequest;
 }
 
-async function showContact(slot, id, refresh = false) {
+async function showContact(slot, id) {
   slot.textContent = "Загружаем контакт…";
   try {
-    if (refresh || !contacts.has(id)) contacts.set(id, api("contact/" + id));
-    const { username } = await contacts.get(id);
-    if (!username) { slot.textContent = "У игрока пока нет @username."; return; }
-    const link = node("a", "@" + username);
-    link.href = "https://t.me/" + username;
-    if (tg) link.onclick = event => { event.preventDefault(); tg.openTelegramLink(link.href); };
-    else { link.target = "_blank"; link.rel = "noopener"; }
-    slot.replaceChildren(link);
+    const data = await api("contact/" + id);
+    if (!data.telegram && data.username) {
+      data.telegram = {label: "@" + data.username, url: "https://t.me/" + data.username};
+    }
+    const links = contactElements(data);
+    slot.replaceChildren(...(links.length ? links : ["У игрока пока нет @username."]));
   } catch (error) {
     const retry = node("button", "Обновить контакт");
-    retry.onclick = () => showContact(slot, id, true);
+    retry.onclick = () => showContact(slot, id);
     slot.replaceChildren(node("small", error.message), retry);
   }
 }
@@ -362,6 +360,7 @@ function showRegistrationStep(step) {
   el("registration-accounts").hidden = step !== 0 || !ownProfile.providers?.length;
   el("games-group").hidden = step !== 1;
   el("registration-playtime").hidden = step !== 2;
+  contactSettings.registrationStep(step === 3);
   el("consent-line").hidden = step !== 3;
   el("consent").required = step === 3;
   el("registration-back").hidden = step === 0;
@@ -433,7 +432,7 @@ function editor(profile) {
   if (profile.registered) {
     for (const id of ["about-group", "zone-group", "purpose-group", "avatar-tools", "games-group"]) el(id).hidden = false;
     for (const id of ["registration-accounts", "registration-found", "registration-playtime",
-      "registration-back", "registration-skip"]) el(id).hidden = true;
+      "registration-back", "registration-skip", "registration-contact-settings"]) el(id).hidden = true;
     renderGamePicker(profile.catalog, profile.game_ids || []);
   } else {
     const provider = el("registration-provider");
@@ -514,6 +513,7 @@ async function action(task) {
 
 const gameAccounts = bindGameAccounts({api, labels: accountLabels, action, onDialogOpen: backButton,
   updateProfile: profile => renderProfile({...ownProfile, ...profile})});
+const contactSettings = bindContactSettings(api, backButton);
 
 function react(kind, animation) {
   return action(async () => {
@@ -539,6 +539,7 @@ function react(kind, animation) {
 
 async function prepareTabs() {
   const initial = await api("bootstrap");
+  contactSettings.setEnabled(Boolean(initial.features?.discord));
   el("undo-button").hidden = !initial.can_undo;
   const readyFeed = renderQueue(initial.feed);
   const readyProfile = renderProfile(initial.profile);
@@ -555,7 +556,7 @@ async function start() {
   if (!tg?.initData && !localDebug) {
     el("startup-animation").hidden = true;
     el("startup-spinner").hidden = true;
-    el("loading").querySelector("p").textContent = "Открой AltTab через /miniapp в личном чате с ботом.";
+    setPlatformLabel(el("loading").querySelector("p"), "Открой AltTab через /miniapp в личном чате с ботом.", "telegram");
     el("preview").hidden = false;
     return;
   }
@@ -572,6 +573,7 @@ async function start() {
     if (!localDebug) el("go-back").hidden = false;
     navigate(ownProfile.registered ? "feed" : "profile", false);
     partySearch.start();
+    if (new URLSearchParams(location.search).get("view") === "contacts") contactSettings.open();
   } catch (e) {
     el("startup-animation").hidden = true;
     el("startup-spinner").hidden = true;
@@ -652,7 +654,6 @@ el("refresh-profile").onclick = () => action(async () => {
 });
 el("refresh-matches").onclick = () => action(async () => {
   const [matches, likes] = await Promise.all([api("matches"), api("likes")]);
-  contacts.clear();
   renderLikes(likes);
   await renderMatches(matches);
 });
@@ -691,7 +692,7 @@ el("editor").onsubmit = event => {
       name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
       timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value, game_ids: ids,
       ...(creating ? {consent: el("consent").checked, linked: ownProfile.linked || [],
-        reported_playtime: reportedPlaytime()} : {})
+        reported_playtime: reportedPlaytime(), contact_mode: contactSettings.mode()} : {})
     });
     let message = creating ? "Анкета опубликована." : "Анкета сохранена.";
     if (file) {
