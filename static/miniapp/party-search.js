@@ -17,8 +17,8 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const dialogFields = el("party-action-fields");
   const dialogStatus = el("party-action-status");
   const dialogSubmit = el("party-action-submit");
-  const picker = bindPartyPicker(el("party-picker"), updateDraft);
   const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => render(payload));
+  const chooseGame = "Выберите игру.";
   const announced = new Set();
   const expanded = new Set();
   const urls = new Set();
@@ -99,9 +99,14 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     return line;
   }
 
+  function selectedGame() {
+    const game = lobbyPicker.selected();
+    return game?.id ? game : null;
+  }
+
   function updateDraft() {
     if (!payload) return;
-    const game = picker.selected();
+    const game = selectedGame();
     const missing = [];
     const occupied = +seats.value;
     const additional = +wanted.value;
@@ -110,7 +115,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     const validCounts = occupied > 0 && additional > 0 && capacity <= limit;
     for (const option of seats) option.disabled = +option.value + additional > limit;
     for (const option of wanted) option.disabled = occupied + +option.value > limit;
-    if (!game) missing.push("Выбери игру.");
+    if (!game) missing.push(chooseGame);
     if (!validCounts) missing.push("Проверь размер компании и число свободных мест.");
     if (!consent.checked) missing.push("Подтверди согласие на обмен контактами.");
     submit.disabled = writing || form.hidden || missing.length > 0;
@@ -283,7 +288,6 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     form.hidden = !payload?.registered || Boolean(payload?.mine) || !drafting;
     newLobby.textContent = form.hidden ? "Создать лобби" : "Отменить создание";
     newLobby.setAttribute("aria-expanded", String(!form.hidden));
-    if (form.hidden) picker.close();
     updateDraft();
   }
 
@@ -293,10 +297,10 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     el("party-public").hidden = !payload.registered;
     newLobby.hidden = !payload.registered || Boolean(payload.mine);
     el("party-capacity-hint").textContent = "Максимум мест в лобби — " + payload.max_capacity + ".";
-    picker.update(payload.games);
+    lobbyPicker.update([{id: "", name: "Все игры"}, ...payload.games]);
+    const game = selectedGame()?.id;
+    if (game && status.textContent === chooseGame) status.textContent = "";
     syncForm();
-    lobbyPicker.update([{id: "", name: "Все игры"}, ...payload.games.map(({id, name, aliases}) => ({id, name, aliases}))]);
-    const game = lobbyPicker.selected()?.id;
     const nextSignature = JSON.stringify([payload.mine, payload.lobbies, payload.incoming, payload.outgoing, game]);
     if (nextSignature === signature) return;
     signature = nextSignature;
@@ -493,7 +497,6 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       if (path === "party") {
         drafting = false;
         form.reset();
-        picker.reset();
       }
       if (message === dialogStatus) dialog.close();
     } catch (error) {
@@ -507,9 +510,13 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   }
 
   newLobby.onclick = () => {
+    if (!drafting && !selectedGame()) {
+      status.textContent = chooseGame;
+      el("party-lobby-filter").focus();
+      return;
+    }
     drafting = !drafting;
     syncForm();
-    if (drafting) el("party-game-trigger").focus();
   };
   el("party-action-cancel").onclick = () => dialog.close();
   dialogForm.onsubmit = event => {
@@ -522,7 +529,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     updateDraft();
     if (submit.disabled) return;
     change("party", {
-      game_id: picker.selected().id, seats: +seats.value, wanted: +wanted.value,
+      game_id: selectedGame().id, seats: +seats.value, wanted: +wanted.value,
       description: description.value, consent: consent.checked,
     });
   });
@@ -536,7 +543,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   }
 
   function closePicker(focus = false) {
-    return picker.close(focus) || lobbyPicker.close(focus);
+    return lobbyPicker.close(focus);
   }
 
   return {start, refresh, closePicker};

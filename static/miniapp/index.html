@@ -277,24 +277,6 @@
       </div>
       <button id="party-new" class="primary" type="button" aria-controls="party-form" aria-expanded="false" hidden>Создать лобби</button>
       <form id="party-form" class="panel party-form" hidden>
-        <div class="party-field">
-          <label id="party-game-label" for="party-game-trigger">Игра <span class="party-required" aria-hidden="true">*</span></label>
-          <div class="party-picker" id="party-picker">
-            <button id="party-game-trigger" class="party-game-trigger" type="button" aria-expanded="false"
-                    aria-controls="party-game-panel" aria-labelledby="party-game-label party-game-value">
-              <span class="party-game-glyph" aria-hidden="true"><svg class="icon"><use href="#deck-icon"/></svg></span>
-              <span id="party-game-value" class="party-game-value">Выбери игру</span>
-              <svg class="icon party-chevron" aria-hidden="true"><use href="#chevron"/></svg>
-            </button>
-            <div id="party-game-panel" class="party-game-panel" hidden>
-              <input id="party-game-filter" type="search" role="combobox" aria-label="Найти игру"
-                     aria-autocomplete="list" aria-controls="party-game-list" aria-expanded="true"
-                     placeholder="Найти игру" autocomplete="off">
-              <div id="party-game-list" class="party-game-list" role="listbox" aria-label="Игры"></div>
-              <p class="hint party-game-empty" hidden>Такой игры в списке нет.</p>
-            </div>
-          </div>
-        </div>
         <p id="party-capacity-hint" class="hint"></p>
         <fieldset class="party-count" aria-describedby="party-capacity-hint">
           <legend>Сколько вас сейчас, включая тебя?</legend>
