@@ -19,7 +19,7 @@ async def test_alembic_schema_matches_models_and_initialization_is_idempotent(se
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
         schema = inspect(connection)
         assert {"user_games", "game_accounts", "game_stats", "games", "users"} <= set(schema.get_table_names())
         assert "coop" not in {column["name"] for column in schema.get_columns("games")}
@@ -47,13 +47,39 @@ async def test_alembic_upgrade_preserves_the_existing_game_catalog(postgres_url)
             await connection.run_sync(create_initial_catalog)
         await db.initialize()
         def check_catalog(connection):
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
             assert connection.scalar(text("SELECT name FROM games WHERE app_id = 730")) == "Existing CS2 entry"
 
         async with db.engine.connect() as connection:
             await connection.run_sync(check_catalog)
     finally:
         await db.engine.dispose()
+
+
+async def test_block_index_round_trip_preserves_primary_key_and_data(service, users):
+    actor, target = await users(1001), await users(1002)
+
+    def check_round_trip(connection):
+        config = Config(str(ROOT / "alembic.ini"))
+        config.attributes["connection"] = connection
+        connection.execute(
+            text("INSERT INTO blocks (actor_id, target_id) VALUES (:actor, :target)"),
+            {"actor": actor.id, "target": target.id},
+        )
+        for revision, migrate in (("0013", command.downgrade), ("0014", command.upgrade)):
+            migrate(config, revision)
+            schema = inspect(connection)
+            indexes = {index["name"]: index["column_names"] for index in schema.get_indexes("blocks")}
+            assert schema.get_pk_constraint("blocks")["constrained_columns"] == ["actor_id", "target_id"]
+            assert connection.execute(text("SELECT actor_id, target_id FROM blocks")).one() == (actor.id, target.id)
+            if revision == "0013":
+                assert "ix_blocks_target_actor" not in indexes
+            else:
+                assert indexes["ix_blocks_target_actor"] == ["target_id", "actor_id"]
+        command.check(config)
+
+    async with service.db.engine.begin() as connection:
+        await connection.run_sync(check_round_trip)
 
 
 async def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, users, steam_library):
@@ -114,7 +140,7 @@ async def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0014"
         assert connection.scalar(text("SELECT data FROM fsm_records WHERE key = 'draft'")) == {"selected": [570]}
         assert connection.execute(text(
             "SELECT minutes, recent_minutes, dota_match_minutes FROM user_games WHERE user_id = :id AND game_id = 570"

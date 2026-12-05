@@ -2,6 +2,7 @@ from asyncio import Event
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import UTC, timedelta
+from time import monotonic
 
 from sqlalchemy import BigInteger, delete, func, literal, null, or_, select, true, union_all, update
 from sqlalchemy.orm import load_only, raiseload
@@ -12,13 +13,19 @@ from app.domain.party_search import GAME_IDS, MAX_CAPACITY, REMINDER_WINDOW, SEA
 from app.domain.ranks import RANK_SCALES, ranked_positions
 from app.domain.registration_games import title_key
 from app.persistence.models import (
-    Block, Game, GameAccount, GameStats, PartyLobby, PartyMember, PartyNotice, PartyOffer,
+    Block, Game, GameAccount, GameStats, PartyLobby, PartyMember, PartyNotice, PartyOffer, PartyOfferActivity,
     PsnTitle, User, UserGame, XboxTitle, utcnow,
 )
 from app.persistence.transactions import lock_key, retry_transaction
 
 from .contacts import ContactService
 from .party_queries import public_rooms, rank_rows, room_rank_rows
+
+ACTIVE_OFFER_LIMIT = 5
+NEW_OFFER_LIMIT = 5
+OFFER_RATE_WINDOW = timedelta(minutes=1)
+OFFER_SWEEP_INTERVAL = 10
+OFFER_SWEEP_BATCH = 250
 
 
 def number(value, minimum=1):
@@ -37,6 +44,7 @@ class PartyFinder:
         self.db = db
         self.contacts = contacts or ContactService()
         self.changed = Event()
+        self._next_offer_sweep = 0.0
 
     @asynccontextmanager
     async def write(self, *, user_id=None, lobby_id=None, offer_id=None, include_own=False, wake=True):
@@ -253,12 +261,27 @@ class PartyFinder:
                 if (previous.capacity, previous.seats, previous.username) == (capacity, seats, username):
                     return previous.id
                 raise DomainError("Сначала отзови текущее предложение этому лобби.")
+            await self.reserve_offer_slot(session, user_id, now)
             session.add(offer)
             await session.flush()
             target = await session.get(PartyLobby, target_id)
             await self.notice(session, now, (target.leader_id,), "merge" if offer.source_id else "join",
                         target, offer_id=offer.id)
             return offer.id
+
+    async def reserve_offer_slot(self, session, user_id, now):
+        # write() already holds the sender's row lock across this read and the insert.
+        activity = await session.get(PartyOfferActivity, user_id)
+        recent = [stamp for stamp in activity.submitted_at if stamp > now - OFFER_RATE_WINDOW] if activity else []
+        if len(recent) >= NEW_OFFER_LIMIT:
+            raise DomainError(f"За минуту можно отправить до {NEW_OFFER_LIMIT} заявок. Попробуй чуть позже.")
+        pending = await session.scalar(select(func.count()).select_from(PartyOffer).where(PartyOffer.sender_id == user_id))
+        if pending >= ACTIVE_OFFER_LIMIT:
+            raise DomainError(f"У тебя уже {ACTIVE_OFFER_LIMIT} активных заявок. Отзови одну, чтобы отправить новую.")
+        if activity is None:
+            session.add(PartyOfferActivity(user_id=user_id, submitted_at=[now]))
+        else:
+            activity.submitted_at = [*recent, now]
 
     async def compatible_offer(self, session, offer, now):
         _, valid = await self.check_offers(session, [offer], now)
@@ -491,14 +514,38 @@ class PartyFinder:
             banned_member = select(PartyMember.user_id).join(User, User.id == PartyMember.user_id).where(
                 PartyMember.lobby_id == PartyLobby.id, User.banned.is_(True),
             ).exists()
-            has_offer = select(PartyOffer.id).where(PartyOffer.target_id == PartyLobby.id).exists()
             ids = (await session.scalars(select(PartyLobby.id).where(or_(
                 PartyLobby.expires_at <= now,
                 (PartyLobby.expires_at <= now + REMINDER_WINDOW) & PartyLobby.reminded.is_(False),
-                PartyLobby.leader_id.is_(None), banned_member, has_offer,
+                PartyLobby.leader_id.is_(None), banned_member,
             )).order_by(PartyLobby.id))).all()
         for lobby_id in ids:
             await self.tick_lobby(lobby_id)
+        if monotonic() >= self._next_offer_sweep:
+            self._next_offer_sweep = monotonic() + OFFER_SWEEP_INTERVAL
+            try:
+                for lobby_id in await self.invalid_offer_targets():
+                    # The normal write path checks compatibility again under locks.
+                    await self.tick_lobby(lobby_id)
+            except BaseException:
+                self._next_offer_sweep = 0.0
+                raise
+
+    async def invalid_offer_targets(self):
+        async with self.db.session() as session:
+            upper = await session.scalar(select(func.max(PartyOffer.id)))
+        targets, after = set(), 0
+        while upper is not None and after < upper:
+            async with self.read_view() as (session, now):
+                offers = (await session.scalars(select(PartyOffer).where(
+                    PartyOffer.id > after, PartyOffer.id <= upper,
+                ).order_by(PartyOffer.id).limit(OFFER_SWEEP_BATCH))).all()
+                if not offers:
+                    break
+                _, valid = await self.check_offers(session, offers, now)
+                targets.update(offer.target_id for offer in offers if offer.id not in valid)
+                after = offers[-1].id
+        return sorted(targets)
 
     @retry_transaction
     async def tick_lobby(self, lobby_id):

@@ -165,6 +165,89 @@ async def test_offer_reads_batch_eligibility_independently_of_public_list(servic
     assert query_count == same_count
 
 
+async def test_offer_limits_are_shared_by_concurrent_requests_and_survive_withdrawal(service, users, monkeypatch):
+    sender, *hosts = [await users(i) for i in range(670, 678)]
+    party = service.party
+    now = datetime(2026, 12, 3, 12)
+    monkeypatch.setattr("app.services.party_search.utcnow", lambda: now)
+    rooms = [await party.create(host.id, 730, 1, 1, "", True) for host in hosts]
+    outcomes = await gather(*(PartyFinder(service.db).propose(sender.id, room, seats=1, consent=True)
+                              for room in rooms), return_exceptions=True)
+    successful = {room: ident for room, ident in zip(rooms, outcomes, strict=True) if isinstance(ident, int)}
+    rejected = [room for room in rooms if room not in successful]
+    assert len(successful) == 5
+    assert all(isinstance(outcome, DomainError) and "За минуту" in str(outcome)
+               for outcome in outcomes if not isinstance(outcome, int))
+    duplicate, first = next(iter(successful.items()))
+    assert await PartyFinder(service.db).propose(sender.id, duplicate, seats=1, consent=True) == first
+
+    now += timedelta(seconds=60)
+    with pytest.raises(DomainError, match="5 активных заявок"):
+        await party.propose(sender.id, rejected[0], seats=1, consent=True)
+    assert await party.respond(sender.id, first, "withdraw")
+    for _ in range(5):
+        created = await party.propose(sender.id, rejected[0], seats=1, consent=True)
+        assert await party.respond(sender.id, created, "withdraw")
+    with pytest.raises(DomainError, match="За минуту"):
+        await PartyFinder(service.db).propose(sender.id, rejected[1], seats=1, consent=True)
+    now += timedelta(seconds=60)
+    assert await party.propose(sender.id, rejected[1], seats=1, consent=True)
+
+
+async def test_party_tick_only_locks_lobbies_with_invalid_offers_and_throttles_sweep(service, users, monkeypatch):
+    leader_a, leader_b, sender_a, sender_b = [await users(i) for i in range(680, 684)]
+    party = service.party
+    clock = 100.0
+    monkeypatch.setattr("app.services.party_search.monotonic", lambda: clock)
+    a = await party.create(leader_a.id, 730, 1, 1, "", True)
+    b = await party.create(leader_b.id, 730, 1, 1, "", True)
+    keep = await party.propose(sender_a.id, a, seats=1, consent=True)
+    stale = await party.propose(sender_b.id, b, seats=1, consent=True)
+    tick_lobby = party.tick_lobby
+    processed = []
+
+    async def record(lobby_id):
+        processed.append(lobby_id)
+        await tick_lobby(lobby_id)
+
+    monkeypatch.setattr(party, "tick_lobby", record)
+    await party.tick()
+    assert processed == []
+    async with service.db.session.begin() as session:
+        session.add(Block(actor_id=leader_b.id, target_id=sender_b.id))
+    await party.tick()
+    assert processed == []
+    clock += 10
+    await party.tick()
+    assert processed == [b]
+    async with service.db.session() as session:
+        assert await session.get(PartyOffer, keep) is not None
+        assert await session.get(PartyOffer, stale) is None
+
+
+async def test_party_tick_rechecks_an_offer_that_becomes_valid_before_write(service, users, monkeypatch):
+    leader, sender = [await users(i) for i in range(685, 687)]
+    party = service.party
+    target = await party.create(leader.id, 730, 1, 1, "", True)
+    offer = await party.propose(sender.id, target, seats=1, consent=True)
+    async with service.db.session.begin() as session:
+        session.add(Block(actor_id=leader.id, target_id=sender.id))
+    tick_lobby = party.tick_lobby
+    processed = []
+
+    async def restore_before_write(lobby_id):
+        processed.append(lobby_id)
+        async with service.db.session.begin() as session:
+            await session.delete(await session.get(Block, (leader.id, sender.id)))
+        await tick_lobby(lobby_id)
+
+    monkeypatch.setattr(party, "tick_lobby", restore_before_write)
+    await party.tick()
+    assert processed == [target]
+    async with service.db.session() as session:
+        assert await session.get(PartyOffer, offer) is not None
+
+
 async def test_party_expiry_reminder_and_extension_are_idempotent(service, users, monkeypatch):
     user, guest = await users(301), await users(302)
     now = datetime(2026, 12, 3, 12)
