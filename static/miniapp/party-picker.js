@@ -66,9 +66,9 @@ function bindPartyPicker(picker, changed) {
   }
 
   function choose(game) {
-    selectedId = game?.id;
+    selectedId = game.id;
     syncLabel();
-    close(Boolean(game));
+    close(true);
     changed();
   }
 
@@ -115,7 +115,6 @@ function bindPartyPicker(picker, changed) {
 
   return {
     selected, close,
-    reset: () => choose(null),
     update(next) {
       const nextSignature = JSON.stringify(next);
       if (nextSignature === signature) return;
