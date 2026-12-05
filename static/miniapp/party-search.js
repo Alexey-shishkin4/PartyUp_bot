@@ -18,9 +18,10 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const dialogStatus = el("party-action-status");
   const dialogSubmit = el("party-action-submit");
   const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => {
-    render(payload);
-    void refresh(true);
+    navigatePage(0);
   });
+  const listings = el("party-lobbies");
+  const pagination = el("party-pagination");
   const chooseGame = "Выберите игру.";
   const announced = new Set();
   const expanded = new Set();
@@ -31,6 +32,10 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   let running = false;
   let drafting = false;
   let signature;
+  let page = 0;
+  let revision = 0;
+  let catalogNeeded = true;
+  let cached;
   let end = 0;
   let previewStats;
   let dialogAction;
@@ -300,11 +305,13 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     el("party-public").hidden = !payload.registered;
     newLobby.hidden = !payload.registered || Boolean(payload.mine);
     el("party-capacity-hint").textContent = "Максимум мест в лобби — " + payload.max_capacity + ".";
-    lobbyPicker.update([{id: "", name: "Все игры"}, ...payload.games]);
+    if (payload.games) lobbyPicker.update([{id: "", name: "Все игры"}, ...payload.games]);
     const game = selectedGame()?.id;
     if (game && status.textContent === chooseGame) status.textContent = "";
     syncForm();
-    const nextSignature = JSON.stringify([payload.mine, payload.lobbies, payload.incoming, payload.outgoing, game]);
+    const nextSignature = JSON.stringify([
+      payload.mine, payload.lobbies, payload.incoming, payload.outgoing, payload.pagination, game,
+    ]);
     if (nextSignature === signature) return;
     signature = nextSignature;
     for (const id of expanded) if (!payload.lobbies.some(lobby => lobby.id === id)) expanded.delete(id);
@@ -319,9 +326,28 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     ]) {
       if (list.length) offers.append(node("h2", label), ...list.map(offer => offerRow(offer, incoming)));
     }
-    const lobbies = payload.lobbies.filter(lobby => !game || lobby.game_id === game);
-    el("party-lobbies").replaceChildren(...(lobbies.length
+    const lobbies = payload.lobbies;
+    listings.replaceChildren(...(lobbies.length
       ? lobbies.map(publicLobby) : [node("p", "Свободных лобби пока нет.", "hint")]));
+    const {size, total, has_next: more} = payload.pagination;
+    page = payload.pagination.page;
+    pagination.hidden = !page && !more;
+    const previous = button("← Назад", () => navigatePage(page - 1));
+    previous.disabled = page === 0;
+    const nextPage = button("Дальше →", () => navigatePage(page + 1));
+    nextPage.disabled = !more;
+    pagination.replaceChildren(previous, node("span", (page + 1) + " / " + Math.max(1, Math.ceil(total / size))), nextPage);
+  }
+
+  function navigatePage(next) {
+    page = next;
+    revision++;
+    cached = null;
+    signature = undefined;
+    listings.replaceChildren(node("p", "Загружаем лобби…", "hint"));
+    pagination.hidden = true;
+    syncForm();
+    void refresh(true);
   }
 
   function countChoices(title, {first, last, min, max, selected}) {
@@ -450,23 +476,32 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   }
 
   async function load(foreground) {
+    const requestRevision = revision;
     try {
       if (!isOpen()) {
         const {notices: items} = await api("party/notices");
         return announce(items);
       }
-      const game = selectedGame();
-      const state = await api(game ? "party?game=" + game.id : "party");
-      announce(state.notices);
-      if (isOpen()) {
+      const query = new URLSearchParams();
+      if (page) query.set("page", page);
+      if (selectedGame()) query.set("game", selectedGame().id);
+      if (!catalogNeeded) query.set("catalog", "0");
+      const path = query.size ? "party?" + query : "party";
+      const {state, etag} = await api(path, "GET", undefined, {etag: cached?.path === path ? cached.etag : null});
+      if (!isOpen() || requestRevision !== revision || writing) return;
+      if (state) {
+        cached = {path, etag};
+        if (state.games) catalogNeeded = false;
+        announce(state.notices);
         render(state);
-        if (state.notices.length) {
-          await api("party/seen", "POST", {ids: state.notices.map(notice => notice.id)});
-          badge.hidden = true;
-        }
+      }
+      const items = state?.notices || payload?.notices || [];
+      if (items.length) {
+        await api("party/seen", "POST", {ids: items.map(notice => notice.id)});
+        badge.hidden = true;
       }
     } catch (error) {
-      if (foreground && isOpen()) status.textContent = error.message;
+      if (foreground && isOpen() && requestRevision === revision) status.textContent = error.message;
     }
   }
 
@@ -491,6 +526,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   async function change(path, data, message = status) {
     if (writing) return;
     writing = true;
+    revision++;
     updateDraft();
     dialogSubmit.disabled = true;
     message.textContent = "";
@@ -550,5 +586,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     return lobbyPicker.close(focus);
   }
 
-  return {start, refresh, closePicker};
+  function enter() {
+    revision++;
+    catalogNeeded = true;
+    cached = null;
+    void refresh(true);
+  }
+
+  return {start, enter, closePicker};
 }

@@ -40,19 +40,22 @@ function node(tag, text, cls) {
   return out;
 }
 
-async function api(path, method = "GET", data) {
+async function api(path, method = "GET", data, conditional = null) {
   const file = data instanceof Blob;
   const identity = localDebug ? { "X-PartyUp-Debug": "1" } : { Authorization: "tma " + tg.initData };
   const response = await fetch("/miniapp/api/" + path, {
-    method, headers: { ...identity, "Content-Type": file ? data.type : "application/json" },
+    method, headers: { ...identity, "Content-Type": file ? data.type : "application/json",
+      ...(conditional?.etag ? {"If-None-Match": conditional.etag} : {}) },
     body: file ? data : (data === undefined ? undefined : JSON.stringify(data)),
     signal: method === "GET" ? AbortSignal.timeout?.(/^(photo|contact)\//.test(path) ? 8000 : 15000) : undefined
   });
+  if (conditional && response.status === 304) return {state: null, etag: conditional.etag};
   if (!response.ok) {
     throw new Error(response.status >= 500 ? "Сервис временно недоступен. Попробуй ещё раз."
       : (await response.text()) || "Не удалось выполнить запрос.");
   }
   if (path === "feed") el("undo-button").hidden = response.headers.get("X-Can-Undo") !== "1";
+  if (conditional) return {state: await response.json(), etag: response.headers.get("ETag")};
   return path.startsWith("photo/") ? response.blob() : response.json();
 }
 
@@ -500,7 +503,7 @@ function navigate(next, remember = true) {
     el("game-accounts-title").focus({preventScroll: true});
     void gameAccounts.open();
   }
-  if (tab === "party") partySearch.refresh(true);
+  if (tab === "party") partySearch.enter();
   else partySearch.closePicker();
   backButton();
   window.scrollTo(0, 0);

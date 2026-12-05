@@ -26,10 +26,9 @@ def build_party_router(party, profiles):
     router = Router(name="party_search")
 
     async def home(message, user, game=0, page=0):
-        data = await party.state(user.id, game or None)
+        data = await party.state(user.id, game or None, page=page, size=PAGE_SIZE, include_offers=False)
         listings = data["lobbies"]
-        page = min(page, max(0, (len(listings) - 1) // PAGE_SIZE))
-        start = page * PAGE_SIZE
+        page = data["pagination"]["page"]
         own = data["mine"]
         rows = [[("Создать лобби", "party:new")]] if not own else [
             [(f"Моё лобби · {own['game']} · {own['used']}/{own['capacity']}", f"party:view:{own['id']}:0")]
@@ -37,12 +36,12 @@ def build_party_router(party, profiles):
         rows.append([("Фильтр по игре", "party:filter"), ("Заявки", "party:offers:0")])
         rows.extend(
             [(f"{lobby['game']} · {lobby['used']}/{lobby['capacity']} · {lobby['members'][0]['name']}",
-              f"party:view:{lobby['id']}:0")] for lobby in listings[start:start + PAGE_SIZE]
+              f"party:view:{lobby['id']}:0")] for lobby in listings
         )
         paging = []
-        if start:
+        if page:
             paging.append(("←", f"party:list:{game}:{page - 1}"))
-        if start + PAGE_SIZE < len(listings):
+        if data["pagination"]["has_next"]:
             paging.append(("→", f"party:list:{game}:{page + 1}"))
         if paging:
             rows.append(paging)
@@ -94,7 +93,7 @@ def build_party_router(party, profiles):
         await message.answer("\n".join(text), reply_markup=buttons([*rows, BACK]))
 
     async def show_offers(message, user, page):
-        data = await party.state(user.id)
+        data = await party.offers(user.id)
         offers = [(True, offer) for offer in data["incoming"]] + [(False, offer) for offer in data["outgoing"]]
         page = min(page, max(0, (len(offers) - 1) // PAGE_SIZE))
         start = page * PAGE_SIZE
@@ -197,9 +196,7 @@ def build_party_router(party, profiles):
         await confirm(message, state)
 
     async def start_draft(message, state, user, action, ident):
-        data = await party.state(user.id)
-        mine = data["mine"]
-        target = next((lobby for lobby in data["lobbies"] if lobby["id"] == ident), None)
+        mine, target = await party.lobby_details(user.id, ident if action in {"join", "merge"} else None)
         prompt, total = "", 0
         if action == "game" and not mine:
             game = next((item for item in await party.games(user.id) if item["id"] == ident), None)
@@ -210,7 +207,8 @@ def build_party_router(party, profiles):
                 action = "create"
         elif action == "join" and not mine and target:
             prompt = f"Укажи размер своей компании, включая себя. Свободно мест: {target['capacity'] - target['used']}."
-        elif action == "merge" and mine and target and mine["leader_id"] == user.id and mine["game_id"] == target["game_id"]:
+        elif (action == "merge" and mine and target and target["id"] != mine["id"]
+              and mine["leader_id"] == user.id and mine["game_id"] == target["game_id"]):
             total = mine["used"] + target["used"]
             prompt = f"Вместе вас {total}. Введи итоговое число мест в лобби, от {total} до {MAX_CAPACITY}."
         elif action == "resize" and mine and mine["id"] == ident:
@@ -249,11 +247,7 @@ def build_party_router(party, profiles):
                     rows.insert(0, [("Все игры", "party:home")])
                 await message.answer("Выбери игру.", reply_markup=buttons([*rows, BACK]))
             elif action == "view":
-                data = await party.state(user.id)
-                own = data["mine"]
-                lobby = own if own and own["id"] == ident else next(
-                    (card for card in data["lobbies"] if card["id"] == ident), None,
-                )
+                own, lobby = await party.lobby_details(user.id, ident)
                 if not lobby:
                     raise DomainError("Лобби больше недоступно.")
                 await show_lobby(message, user, lobby, own, page)

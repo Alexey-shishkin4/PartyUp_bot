@@ -33,6 +33,7 @@ PREFIX = "/miniapp/api/"
 ROUTES = {
     "bootstrap": ("GET", "bootstrap"), "feed": ("GET", "feed"), "me": ("GET", "me"),
     "party": ("GET", "party"), "party-filter": ("GET", "party?game=730"),
+    "party-poll": ("GET", "party?catalog=0"),
     "matches": ("GET", "matches"), "patch": ("PATCH", "me"),
 }
 REQUEST_METRICS = ContextVar("bench_metrics", default=None)
@@ -118,6 +119,7 @@ class Sample:
     acquire_ms: float | None = None
     connection_ms: float | None = None
     handler_ms: float | None = None
+    response_bytes: int | None = None
 
 
 def percentile(values,p):
@@ -130,8 +132,10 @@ async def hit(client,token,tg,route,index,scenario,concurrency):
     t=perf_counter()
     metrics={}
     detail=None
+    response_bytes = None
     try:
         response=await client.request(method,PREFIX+path,headers=signed(token,tg),json=payload)
+        response_bytes = len(response.content)
         status=str(response.status_code)
         if "X-Bench-Metrics" in response.headers:
             metrics = json.loads(response.headers["X-Bench-Metrics"])
@@ -155,7 +159,8 @@ async def hit(client,token,tg,route,index,scenario,concurrency):
         status=type(e).__name__
         ok=False
         detail=str(e)[:300]
-    return Sample(scenario,concurrency,route,1000*(perf_counter()-t),status,ok,detail=detail,**metrics)
+    return Sample(scenario,concurrency,route,1000*(perf_counter()-t),status,ok,
+                  detail=detail,response_bytes=response_bytes,**metrics)
 
 
 async def run_load(client,token,actors,args,scenario,concurrency):
@@ -197,11 +202,12 @@ async def run_load(client,token,actors,args,scenario,concurrency):
                  mean_sql=round(sum(sql)/len(sql),2) if sql else None,route_breakdown=breakdown)
     summary.update(
         cpu_percent_one_core=round(cpu_percent, 1),
+        cpu_ms_per_request=round(1000 * (time.process_time() - cpu_start) / len(samples), 3),
         loop_lag_p95_ms=percentile(lag, .95),
         loop_lag_max_ms=round(max(lag), 3) if lag else None,
         warmup_errors=dict(Counter(s.status for s in warmup if not s.ok)),
     )
-    for metric in ("sql_ms", "acquire_ms", "connection_ms", "handler_ms"):
+    for metric in ("sql_ms", "acquire_ms", "connection_ms", "handler_ms", "response_bytes"):
         values = [getattr(s, metric) for s in samples if s.ok and getattr(s, metric) is not None]
         summary[f"{metric}_p95"] = percentile(values, .95)
     print(json.dumps(summary,ensure_ascii=False),flush=True)

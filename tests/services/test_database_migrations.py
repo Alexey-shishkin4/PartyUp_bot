@@ -189,7 +189,10 @@ async def test_party_migration_drops_legacy_history_and_preserves_profiles(servi
         await connection.run_sync(check_party_schema)
     assert (await service.profiles.user(first.id)).steam_id == steam.steam_id
     assert (await service.profiles.user(second.id)).name == second.name
-    assert await service.party.state(first.id) == {"lobbies": [], "mine": None, "incoming": [], "outgoing": []}
+    assert await service.party.state(first.id) == {
+        "lobbies": [], "mine": None, "incoming": [], "outgoing": [],
+        "pagination": {"page": 0, "size": 20, "total": 0, "has_next": False},
+    }
     assert not await service.party.take_notice()
 
 

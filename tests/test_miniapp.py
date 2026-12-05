@@ -46,6 +46,28 @@ async def web_bot(service):
     await harness.bot.session.close()
 
 
+async def test_party_poll_omits_catalog_and_validates_etag_after_change(web_bot, service, users):
+    client, harness = web_bot
+    leader, viewer = await users(597), await users(598)
+    auth = signed(harness.bot.token, viewer.telegram_id)
+    room = await service.party.create(leader.id, 730, 1, 1, "Открыто", True)
+    route = "/miniapp/api/party"
+    initial = await client.get(route, headers=auth)
+    assert (await initial.json())["games"]
+    poll = await client.get(route + "?catalog=0", headers=auth)
+    data = await poll.json()
+    assert "games" not in data and data["lobbies"][0]["id"] == room
+    last_page = await client.get(route + "?catalog=0&page=999999999", headers=auth)
+    assert (await last_page.json())["pagination"]["page"] == 0
+    cache_headers = {**auth, "If-None-Match": poll.headers["ETag"]}
+    unchanged = await client.get(route + "?catalog=0", headers=cache_headers)
+    assert unchanged.status == 304 and await unchanged.read() == b""
+    assert unchanged.headers["Cache-Control"] == "no-store"
+    assert await service.party.manage(leader.id, room, "stop")
+    changed = await client.get(route + "?catalog=0", headers=cache_headers)
+    assert changed.status == 200 and (await changed.json())["lobbies"] == []
+
+
 async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(web_bot, service, users, steam_library):
     client, h = web_bot
     first, second, outsider = await users(601), await users(602), await users(603)

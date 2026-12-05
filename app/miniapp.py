@@ -1,5 +1,6 @@
 """HTTP entry points for the Telegram Mini App and its separate fixture preview."""
 import json
+from hashlib import sha256
 import time
 from asyncio import to_thread, wait_for
 from collections import OrderedDict
@@ -538,13 +539,20 @@ def create_web_app(
         user, _ = await viewer(request, allow_new=True, include_games=False)
         raw_game = request.query.get("game", "")
         game = int(raw_game) if raw_game.isascii() and raw_game.isdecimal() and len(raw_game) <= 10 else None
-        state = await services.party.state(user.id, game) if user else {
-            "lobbies": [], "mine": None, "incoming": [], "outgoing": [],
+        raw_page = request.query.get("page", "0")
+        if not (raw_page.isascii() and raw_page.isdecimal() and len(raw_page) <= 9):
+            raise web.HTTPBadRequest(text="Некорректная страница лобби.")
+        include_catalog = request.query.get("catalog") != "0"
+        state = await services.party.state(
+            user.id, game, page=int(raw_page), catalog=include_catalog, notices=True,
+        ) if user else {
+            "lobbies": [], "mine": None, "incoming": [], "outgoing": [], "notices": [],
+            "pagination": {"page": 0, "size": 20, "total": 0, "has_next": False},
         }
-        games = await services.party.games(user.id) if user else []
-        for item in games:
-            if stats := item["stats"]:
-                stats["rank_entries"] = [rank_entry(item["id"], label) for label in stats["ranks"]]
+        if include_catalog:
+            for item in state.setdefault("games", []):
+                if stats := item["stats"]:
+                    stats["rank_entries"] = [rank_entry(item["id"], label) for label in stats["ranks"]]
         for lobby in [*state["lobbies"], state["mine"]]:
             if lobby:
                 for member in lobby["members"]:
@@ -552,15 +560,18 @@ def create_web_app(
                     stats["rank_entries"] = [rank_entry(lobby["game_id"], label) for label in stats["ranks"]]
         for offer in state["incoming"]:
             offer["rank_entries"] = [rank_entry(offer["game_id"], label) for label in offer["ranks"]]
-        return web.json_response({
+        response = web.json_response({
             "registered": user is not None, "viewer_id": user.id if user else None, **state,
             "max_capacity": MAX_CAPACITY,
-            "games": games,
-            "notices": await services.party.notices(user.id) if user else [],
         })
+        tag = sha256(response.body).hexdigest()
+        if any(match.value == tag or match.value == "*" for match in request.if_none_match or ()):
+            response = web.Response(status=304)
+        response.etag = tag
+        return response
 
     async def party_unread(request):
-        user, _ = await viewer(request, allow_new=True)
+        user, _ = await viewer(request, allow_new=True, include_games=False)
         notices = await services.party.notices(user.id) if user else []
         return web.json_response({"unread": len(notices), "notices": notices})
 
