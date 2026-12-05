@@ -27,6 +27,7 @@
   <script defer src="/static/miniapp/edition-date.js"></script>
   <script defer src="/static/miniapp/party-picker.js"></script>
   <script defer src="/static/miniapp/party-search.js"></script>
+  <script defer src="/static/miniapp/city-panorama.js"></script>
   <script defer src="/static/miniapp/{{entry}}.js"></script>
 </head>
 <body data-local-debug="{{local_debug}}">
@@ -354,7 +355,15 @@
     </form>
   </dialog>
   <ul id="party-notices" class="party-notices" aria-live="polite" aria-label="Уведомления +1" hidden></ul>
-  <nav aria-label="Разделы"><div>
+  <nav aria-label="Разделы">
+    <svg class="city-panorama" aria-hidden="true" focusable="false">
+      <g class="city-track">
+        <path class="city-distant"/>
+        <path class="city-walls"/>
+        <path class="city-windows"/>
+      </g>
+    </svg>
+    <div>
     <button data-tab="feed" aria-current="page"><svg class="icon"><use href="#deck-icon"/></svg>Подбор</button>
     <button data-tab="matches"><svg class="icon"><use href="#heart"/></svg>Взаимности<span id="count" hidden></span></button>
     <button data-tab="party"><strong class="party-tab-icon" aria-hidden="true">+</strong>+1<span id="party-count" class="segment-count" hidden></span></button>

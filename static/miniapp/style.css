@@ -1,5 +1,6 @@
 :root {
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
+  --city-height: 42px;
   font: 16px/1.45 "Inter", "Segoe UI", sans-serif;
   scrollbar-width: none;
 }
@@ -27,7 +28,8 @@ h1 span { color: var(--purple); }
 #go-back:not([hidden]) + .gear-button { margin-left: 0; }
 .demo, .counter { font: 600 11px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .06em; }
 .demo { color: var(--muted); border: 1px solid var(--line); border-radius: 30px; padding: 7px 11px; }
-main { padding-bottom: calc(100px + var(--safe-bottom)); }
+body:has(nav:not([hidden])) { --city-reserve: var(--city-height); }
+main { padding-bottom: calc(100px + var(--safe-bottom) + var(--city-reserve, 0px)); }
 .heading { justify-content: space-between; gap: 8px; margin: 32px 0 22px; }
 h1,h2,h3,p { margin: 0; }
 h1,h2 { line-height: 1.05; letter-spacing: -.055em; }
@@ -105,6 +107,18 @@ a { color: var(--link); }
 @media (prefers-reduced-motion: reduce) { .spinner, .portrait[aria-busy="true"]::before { animation: none; } }
 .status { min-height: 24px; font-size: 14px; margin-top: 12px; }
 nav { position: fixed; bottom: 0; width: 100%; z-index: 3; padding: 6px 8px calc(6px + var(--safe-bottom)); background: var(--nav); border-top: 1px solid var(--line); }
+.city-panorama {
+  display: block; width: calc(100% + 16px); height: var(--city-height);
+  margin: -6px -8px 5px; overflow: hidden; pointer-events: none;
+  background: linear-gradient(var(--bg), var(--nav));
+}
+.city-track { transform: translateX(var(--city-offset, 0px)); }
+.city-distant { fill: color-mix(in srgb, var(--nav) 76%, var(--muted)); }
+.city-walls { fill: color-mix(in srgb, var(--nav) 53%, var(--arcade-signal)); }
+.city-windows { fill: color-mix(in srgb, var(--detail-light, var(--ink)) 68%, var(--arcade-signal)); }
+@media (prefers-reduced-motion: no-preference) {
+  .city-panorama:not([data-resizing]) .city-track { transition: transform 480ms cubic-bezier(.25,.68,.28,1); }
+}
 nav > div { display: flex; max-width: 550px; margin: auto; gap: 4px; }
 nav button { flex: 1; flex-direction: column; justify-content: center; position: relative; gap: 3px; border: 0; background: none; color: var(--muted); font-size: 12px; }
 nav button[aria-current] { background: var(--tint); color: var(--tint-ink); box-shadow: inset 0 -2px var(--accent-line); }

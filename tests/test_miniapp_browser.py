@@ -18,6 +18,43 @@ from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
 
 
+async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens():
+    async with TestServer(create_web_app()) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            await page.goto(str(server.make_url("/miniapp/demo")))
+            city = page.locator(".city-panorama")
+            track = city.locator(".city-track")
+            await expect(city).to_be_visible()
+            await expect(track.locator(".city-walls")).to_have_attribute("d", re.compile(r".+"))
+            mobile = await city.bounding_box()
+            assert mobile["x"] == 0 and mobile["width"] == 390
+            assert mobile["y"] + mobile["height"] < (await page.locator("nav button").first.bounding_box())["y"]
+            mobile_buildings = await track.locator(".city-walls").get_attribute("d")
+            for index, name in enumerate(("feed", "matches", "party", "profile")):
+                await page.locator(f"[data-tab={name}]").click()
+                await expect(track).to_have_css("transform", f"matrix(1, 0, 0, 1, {-index * 390}, 0)")
+
+            await page.set_viewport_size({"width": 1920, "height": 1080})
+            await expect(track).to_have_css("transform", "matrix(1, 0, 0, 1, -5760, 0)")
+            desktop = await city.bounding_box()
+            assert desktop["width"] == 1920 and desktop["height"] == mobile["height"]
+            assert len(await track.locator(".city-walls").get_attribute("d")) > len(mobile_buildings)
+            assert await page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+            await page.emulate_media(reduced_motion="no-preference")
+            await page.locator("[data-tab=party]").click()
+            await page.wait_for_function("""() => {
+                const track = document.querySelector(".city-track");
+                const x = new DOMMatrix(getComputedStyle(track).transform).m41;
+                return x > -5760 && x < -3840;
+            }""")
+            await expect(track).to_have_css("transform", "matrix(1, 0, 0, 1, -3840, 0)")
+        finally:
+            await browser.close()
+
+
 async def test_game_accounts_is_opened_from_profile_and_updates_linked_logos(service, users):
     player = users(714)
     calls = []
