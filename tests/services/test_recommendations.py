@@ -2,9 +2,11 @@ from datetime import datetime, timezone
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.domain.matching import compatible, schedule_slots, score
 from app.domain.profiles import ProfileInput
+from app.persistence.models import Block, Event
 
 
 @pytest.mark.parametrize("values", [
@@ -102,3 +104,35 @@ async def test_secondary_shared_game_contributes_with_both_players_hours(service
     result = score(await service.profiles.user(a.id), await service.profiles.user(b.id))
     assert result["common_games"] == ["Dota 2", "Counter-Strike 2"]
     assert 0 < result["components"]["other_games"] < result["components"]["main_game"]
+
+
+async def test_feed_compact_scores_match_full_profiles(service, users, steam_library):
+    actor = await users(1, game_ids=[570, 730], timezone="Asia/Novosibirsk", start_hour=22, end_hour=2)
+    peer = await users(2, game_ids=[730, 105600], timezone="Europe/Moscow", start_hour=18, end_hour=22)
+    await steam_library(actor.id, [{"appid": 105600, "playtime_forever": 20 * 60},
+                                  {"appid": 730, "playtime_2weeks": 90}])
+    await steam_library(peer.id, [{"appid": 730, "playtime_forever": 45 * 60}])
+    now = datetime.now(timezone.utc)
+    expected = score(await service.profiles.user(actor.id), await service.profiles.user(peer.id), now)
+    row, = await service.discovery.feed(actor.id, record_impressions=False)
+    assert {key: row[key] for key in expected} == expected
+
+
+async def test_feed_rechecks_block_after_candidate_read_and_refills(service, users, monkeypatch):
+    actor = await users(1, game_ids=[570])
+    blocked = await users(2, game_ids=[570])
+    fallback = await users(3, game_ids=[730])
+    read_libraries = service.discovery._feed_libraries
+
+    async def libraries_with_concurrent_block(session, user_ids):
+        libraries = await read_libraries(session, user_ids)
+        async with service.db.session.begin() as writer:
+            writer.add(Block(actor_id=blocked.id, target_id=actor.id))
+        return libraries
+
+    monkeypatch.setattr(service.discovery, "_feed_libraries", libraries_with_concurrent_block)
+    row, = await service.discovery.feed(actor.id, limit=1)
+    assert row["profile"]["id"] == fallback.id
+    async with service.db.session() as session:
+        impressions = await session.scalars(select(Event.target_id).where(Event.actor_id == actor.id))
+        assert list(impressions) == [fallback.id]

@@ -8,8 +8,14 @@ from app.persistence.models import Game, GameAccount, GameStats, PsnTitle, XboxT
 RIOT_GAME_NAMES = {RiotGame.VALORANT: "Valorant", RiotGame.LEAGUE: "League of Legends"}
 
 
-async def read_game_labels(session, user_ids):
+async def read_game_labels(session, users=(), *, refresh_ids=()):
     labels = defaultdict(dict)
+    refresh_ids = set(refresh_ids)
+    accounts = defaultdict(set)
+    for user in users:
+        for account in user.accounts:
+            accounts[account.platform].add(user.id)
+    user_ids = refresh_ids.union(*accounts.values())
     if not user_ids:
         return labels
     query = (
@@ -24,7 +30,10 @@ async def read_game_labels(session, user_ids):
     for platform, title, playtime in (
         ("xbox", XboxTitle, XboxTitle.minutes), ("psn", PsnTitle, PsnTitle.playtime_seconds),
     ):
-        for owner, title_id, name in await read_console_titles(session, user_ids, platform, title, playtime):
+        platform_users = refresh_ids | accounts[platform]
+        if not platform_users:
+            continue
+        for owner, title_id, name in await read_console_titles(session, platform_users, platform, title, playtime):
             labels[owner][(platform, title_id)] = (name, None)
     return labels
 

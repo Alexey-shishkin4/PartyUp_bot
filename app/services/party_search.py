@@ -102,13 +102,17 @@ class PartyFinder:
         return ranks
 
     @classmethod
-    async def statistics(cls, session, users, game_ids, *, linked_only=False, rankings=None, catalog=None):
+    async def statistics(cls, session, users, game_ids, *, linked_only=False, rankings=None, catalog=None,
+                         members_by_game=None):
         stats = defaultdict(lambda: {"ranks": [], "minutes": None, "matches": None})
         if not users or not game_ids:
             return stats
         mode_ranks = (case((GameStats.game_id.in_(MODE_RANK_GAMES), GameStats.details["ranks"]))
                       if rankings is not None else null())
         rows = cls.account_stats(users, game_ids).add_columns(GameStats.scope, mode_ranks)
+        if members_by_game is not None:
+            rows = rows.where(or_(*( (GameStats.game_id == game) & GameAccount.user_id.in_(members)
+                                    for game, members in members_by_game.items())))
         for user_id, game_id, rank, minutes, matches, scope, modes in await session.execute(rows):
             item = stats[user_id, game_id]
             if rank and rank not in item["ranks"]:
@@ -120,17 +124,21 @@ class PartyFinder:
                 if value is not None and (item[key] is None or value > item[key]):
                     item[key] = value
         steam = select(GameAccount.user_id).where(GameAccount.user_id.in_(users), GameAccount.platform == "steam")
-        rows = select(UserGame).options(raiseload("*")).where(
+        rows = select(UserGame.user_id, UserGame.app_id, UserGame.minutes, UserGame.dota_match_minutes,
+                      UserGame.reported_hours).where(
             UserGame.user_id.in_(users), UserGame.app_id.in_(game_ids),
         )
+        if members_by_game is not None:
+            rows = rows.where(or_(*( (UserGame.app_id == game) & UserGame.user_id.in_(members)
+                                    for game, members in members_by_game.items())))
         if linked_only:
             rows = rows.where(UserGame.user_id.in_(steam))
-        for row in await session.scalars(rows):
-            minutes = row.effective_minutes
+        for user_id, game_id, steam_minutes, dota_minutes, reported_hours in await session.execute(rows):
+            minutes = steam_minutes or dota_minutes or 0
             if not linked_only and not minutes:
-                minutes = (row.reported_hours or 0) * 60
+                minutes = (reported_hours or 0) * 60
             if minutes:
-                item = stats[row.user_id, row.app_id]
+                item = stats[user_id, game_id]
                 item["minutes"] = max(minutes, item["minutes"] or 0)
         names = {}
         if catalog is None:
@@ -145,7 +153,8 @@ class PartyFinder:
                 .where(GameAccount.user_id.in_(users), func.lower(func.btrim(title.name)).in_(names))
             ):
                 game_id = names.get(title_key(name))
-                if game_id is not None and playtime is not None:
+                if (game_id is not None and playtime is not None
+                        and (members_by_game is None or user_id in members_by_game[game_id])):
                     item = stats[user_id, game_id]
                     item["minutes"] = max(playtime, item["minutes"] or 0)
         return stats
@@ -495,9 +504,14 @@ class PartyFinder:
             blocked_contacts = blocked_by_user[user_id]
             visible, mine = [], None
             rankings = defaultdict(dict)
-            stats = await self.statistics(session, {user_id} | {m.user_id for group in groups.values() for m, _ in group},
-                                    {lobby.game_id for lobby, _ in lobbies}, linked_only=True, rankings=rankings,
-                                    catalog={game.app_id: game for _, game in lobbies}.values())
+            members_by_game = defaultdict(lambda: {user_id})
+            for lobby, _ in lobbies:
+                members_by_game[lobby.game_id].update(member.user_id for member, _ in groups[lobby.id])
+            stats = await self.statistics(
+                session, set().union(*members_by_game.values()), members_by_game,
+                linked_only=True, rankings=rankings, members_by_game=members_by_game,
+                catalog={game.app_id: game for _, game in lobbies}.values(),
+            )
             counters = {}
             for lobby, game in lobbies:
                 rows = groups[lobby.id]

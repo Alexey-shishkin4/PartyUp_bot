@@ -74,7 +74,7 @@ class DeveloperService:
             rows = list(
                 await session.scalars(select(User).where(*conditions).order_by(User.id).offset(offset).limit(limit))
             )
-            labels = await read_game_labels(session, [row.id for row in rows])
+            labels = await read_game_labels(session, rows)
             return {
                 "total": count,
                 "offset": offset,

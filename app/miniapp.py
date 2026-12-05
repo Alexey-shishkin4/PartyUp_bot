@@ -217,17 +217,17 @@ def create_web_app(
         linked = [name for name in providers if (steam if name == "steam" else links and getattr(links, name))]
         return {"providers": providers, "found": games, "linked": linked}, steam, links
 
-    async def viewer(request, *, allow_new=False):
+    async def viewer(request, *, allow_new=False, include_games=True):
         if debug:
             if request.headers.get("X-PartyUp-Debug") != "1":
                 raise web.HTTPUnauthorized()
             telegram_id = debug.miniapp_debug_telegram_id
-            user = await profiles.user_by_telegram(telegram_id)
+            user = await profiles.user_by_telegram(telegram_id, include_games=include_games)
             account = WebAppUser(id=telegram_id, first_name=user.name if user else "Игрок",
                                  username=user.username if user else None)
         else:
             account = authenticate(request, bot)
-            user = await profiles.user_by_telegram(account.id)
+            user = await profiles.user_by_telegram(account.id, include_games=include_games)
         if not user and not allow_new:
             raise web.HTTPForbidden(text="Сначала создай анкету командой /start в боте.")
         if user and (user.banned or user.is_test):
@@ -252,19 +252,19 @@ def create_web_app(
         return {provider: row for provider, platform in ACCOUNT_PLATFORMS.items()
                 if (row := user.game_account(platform)) is not None}
 
-    async def registered_profile(user):
-        own = await profiles.public_profile(user)
+    async def registered_profile(user, *, linked_games=None):
+        own = await profiles.public_profile(user, linked_games=linked_games)
         return {**card(own), "registered": True, "purpose": user.purpose, "purpose_label": own["purpose_label"],
                 "game_ids": own["game_ids"], "active": user.active,
                 "use_default_avatar": own["use_default_avatar"], "steam_connected": own["steam_connected"],
                 "linked": list(linked_game_accounts(user))}
 
-    async def profile_payload(user, account):
+    async def profile_payload(user, account, *, linked_games=None):
         catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in await profiles.catalog()]
         if user is None:
             registration, _, _ = await registration_payload(account.id)
             return {"registered": False, "name": account.first_name, "catalog": catalog, **registration}
-        return {**await registered_profile(user), "catalog": catalog}
+        return {**await registered_profile(user, linked_games=linked_games), "catalog": catalog}
 
     async def me(request):
         return web.json_response(await profile_payload(*await viewer(request, allow_new=True)))
@@ -405,18 +405,19 @@ def create_web_app(
 
     async def bootstrap(request):
         user, account = await viewer(request, allow_new=True)
+        labels, matches, likes = await discovery.bootstrap_profiles(user) if user else (None, [], [])
         return web.json_response({
-            "profile": await profile_payload(user, account),
+            "profile": await profile_payload(user, account, linked_games=labels),
             "feed": await feed_cards(user) if user else [],
-            "matches": await match_cards(user.id) if user else [],
-            "likes": await liked_cards(user.id) if user else [],
+            "matches": [{"id": match["id"], "profile": card(match["profile"])} for match in matches],
+            "likes": [card(row) for row in likes],
             "can_undo": await can_undo(user) if user else False,
             "features": {"discord": discord_enabled},
         })
 
     async def edit(request):
         creating = request.method == "POST"
-        user, account = await viewer(request, allow_new=creating)
+        user, account = await viewer(request, allow_new=creating, include_games=False)
         data = await body(request)
         base = {"name", "bio", "game_ids"}
         if request.method != "PATCH" and not base <= data.keys():
@@ -482,7 +483,7 @@ def create_web_app(
         return web.json_response({"saved": True})
 
     async def feed(request):
-        user, _ = await viewer(request)
+        user, _ = await viewer(request, include_games=False)
         return web.json_response(await feed_cards(user), headers={"X-Can-Undo": "1" if await can_undo(user) else "0"})
 
     async def react(request):
@@ -514,7 +515,7 @@ def create_web_app(
                                   **({"match_id": result["match_id"]} if result["matched"] else {})})
 
     async def undo(request):
-        user, _ = await viewer(request)
+        user, _ = await viewer(request, include_games=False)
         target = await discovery.undo_skip(user.id, test_only=test_feed(user))
         rows = await feed_cards(user, preferred_id=target) if target else []
         if rows:
@@ -522,11 +523,11 @@ def create_web_app(
         return web.json_response({"undone": target is not None, "card": rows[0] if rows else None, "feed": rows})
 
     async def matches(request):
-        user, _ = await viewer(request)
+        user, _ = await viewer(request, include_games=False)
         return web.json_response(await match_cards(user.id))
 
     async def likes(request):
-        user, _ = await viewer(request)
+        user, _ = await viewer(request, include_games=False)
         return web.json_response(await liked_cards(user.id))
 
     async def achievements(request):
@@ -534,7 +535,7 @@ def create_web_app(
         return web.json_response(await achievements_for(services.db, user.id if user else None))
 
     async def party_state(request):
-        user, _ = await viewer(request, allow_new=True)
+        user, _ = await viewer(request, allow_new=True, include_games=False)
         raw_game = request.query.get("game", "")
         game = int(raw_game) if raw_game.isascii() and raw_game.isdecimal() and len(raw_game) <= 10 else None
         state = await services.party.state(user.id, game) if user else {

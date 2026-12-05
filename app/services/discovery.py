@@ -1,10 +1,12 @@
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
+from itertools import islice
 
 from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import raiseload
 
 from app.domain.errors import DomainError
-from app.domain.matching import compatible, score
+from app.domain.matching import Matcher, cached_library_signals, compatible, library_signals
 from app.persistence.models import Block, Event, Game, Match, Reaction, Report, User, UserGame, utcnow
 from app.persistence.transactions import retry_transaction
 
@@ -20,8 +22,8 @@ class DiscoveryService:
         self.include_test_profiles = include_test_profiles
 
     @staticmethod
-    def current_game(user):
-        if user.looking_until and user.looking_until > utcnow():
+    def current_game(user, now=None):
+        if user.looking_until and user.looking_until > (now or utcnow()):
             return user.looking_for_game
         return None
 
@@ -89,6 +91,64 @@ class DiscoveryService:
     async def blocked(cls, session, left: int, right: int):
         return await session.scalar(select(cls.block_exists(left, right)))
 
+    def _eligible_feed(self, actor, now, *, test_only, real_only, preferred_id, allow_test_profiles):
+        reacted = select(Reaction.actor_id).where(
+            Reaction.actor_id == actor.id, Reaction.target_id == User.id,
+        ).exists()
+        query = select(User).where(
+            User.active.is_(True), User.banned.is_(False),
+            User.id != actor.id, ~reacted, ~self.block_exists(actor.id, User.id),
+            User.last_active >= now - timedelta(days=30),
+        )
+        focus = None if test_only else self.current_game(actor, now)
+        if test_only:
+            query = query.where(User.is_test.is_(True))
+        else:
+            query = query.where(
+                User.age.between(actor.age_min, actor.age_max), User.language == actor.language,
+                User.age_min <= actor.age, User.age_max >= actor.age,
+                or_(User.looking_for == "any", User.looking_for == actor.gender),
+            )
+            if actor.looking_for != "any":
+                query = query.where(User.gender == actor.looking_for)
+            if actor.purpose != "both":
+                query = query.where(User.purpose.in_((actor.purpose, "both")))
+            if focus is not None:
+                plays_game = select(UserGame.user_id).where(
+                    UserGame.app_id == focus,
+                    or_(UserGame.selected.is_(True), UserGame.recent_minutes > 0),
+                )
+                query = query.where(
+                    User.is_test.is_(False),
+                    or_(
+                        User.id.in_(plays_game),
+                        (User.looking_for_game == focus) & (User.looking_until > now),
+                    ),
+                )
+        if real_only or not (self.include_test_profiles or (test_only and allow_test_profiles)):
+            query = query.where(User.is_test.is_(False))
+        if preferred_id is not None:
+            query = query.where(User.id == preferred_id)
+        return query, focus
+
+    @staticmethod
+    def _can_use_feed(actor, test_only):
+        return actor and not actor.banned and not actor.is_test and (actor.active or test_only)
+
+    @staticmethod
+    async def _feed_libraries(session, user_ids):
+        minutes = func.coalesce(func.nullif(UserGame.minutes, 0), UserGame.dota_match_minutes)
+        # A row per user keeps the candidate read compact. Align arrays by game ID.
+        columns = (UserGame.app_id, minutes, UserGame.recent_minutes, UserGame.selected)
+        query = select(UserGame.user_id, *(
+            func.array_agg(aggregate_order_by(column, UserGame.app_id)) for column in columns
+        )).where(
+            UserGame.user_id.in_(user_ids),
+            or_(minutes > 0, UserGame.recent_minutes > 0, UserGame.selected.is_(True)),
+        ).group_by(UserGame.user_id)
+        return {user_id: columns for user_id, *columns in await session.execute(query)}
+
+    @retry_transaction
     async def feed(
         self,
         actor_id: int,
@@ -102,77 +162,84 @@ class DiscoveryService:
         allow_test_profiles=False,
         impression_limit=None,
     ):
-        async with self.db.session.begin() as session:
-            actor = await session.get(User, actor_id)
-            if not actor or actor.banned or actor.is_test or (not actor.active and not test_only):
+        options = dict(test_only=test_only, real_only=real_only, preferred_id=preferred_id,
+                       allow_test_profiles=allow_test_profiles)
+        now = utcnow()
+        async with self.db.session() as session:
+            actor = await session.get(User, actor_id, options=(raiseload("*"),))
+            if not self._can_use_feed(actor, test_only):
                 return False if availability_only else []
-            reacted = select(Reaction.actor_id).where(
-                Reaction.actor_id == actor_id, Reaction.target_id == User.id,
-            ).exists()
-            query = select(User).where(
-                User.active.is_(True),
-                User.banned.is_(False),
-                User.id != actor_id, ~reacted, ~self.block_exists(actor_id, User.id),
-                User.last_active >= utcnow() - timedelta(days=30),
-            )
-            focus = None
-            if test_only:
-                query = query.where(User.is_test.is_(True))
-            else:
-                query = query.where(
-                    User.age.between(actor.age_min, actor.age_max), User.language == actor.language,
-                    User.age_min <= actor.age, User.age_max >= actor.age,
-                    or_(User.looking_for == "any", User.looking_for == actor.gender),
-                )
-                if actor.looking_for != "any":
-                    query = query.where(User.gender == actor.looking_for)
-                if actor.purpose != "both":
-                    query = query.where(User.purpose.in_((actor.purpose, "both")))
-                focus = self.current_game(actor)
-                if focus is not None:
-                    plays_game = select(UserGame.user_id).where(
-                        UserGame.app_id == focus,
-                        or_(UserGame.selected.is_(True), UserGame.recent_minutes > 0),
-                    )
-                    query = query.where(
-                        User.is_test.is_(False),
-                        or_(
-                            User.id.in_(plays_game),
-                            (User.looking_for_game == focus) & (User.looking_until > utcnow()),
-                        ),
-                    )
-            if real_only or not (self.include_test_profiles or (test_only and allow_test_profiles)):
-                query = query.where(User.is_test.is_(False))
-            if preferred_id is not None:
-                query = query.where(User.id == preferred_id)
+            query, focus = self._eligible_feed(actor, now, **options)
             if availability_only:
                 return bool(await session.scalar(select(query.with_only_columns(User.id).exists())))
-            candidates = await session.scalars(query.order_by(User.last_active.desc()).limit(2000))
-            now = datetime.now(timezone.utc)
-            ranked = [
-                dict(
-                    candidate=candidate,
-                    **score(actor, candidate, now),
-                    same_game_now=focus is not None and self.current_game(candidate) == focus,
-                )
-                for candidate in candidates
-                if test_only or compatible(actor, candidate)
-            ]
-            ranked.sort(
-                key=lambda row: (
-                    not row["same_game_now"],
-                    -row["score"],
-                    -row["components"]["time"],
-                    row["candidate"].id,
-                )
-            )
-            result = ranked[:limit]
-            labels = await read_game_labels(session, [row["candidate"].id for row in result])
+            candidates = (await session.execute(query.with_only_columns(
+                User.id, User.looking_for_game, User.looking_until, User.schedule_set,
+                User.timezone, User.start_hour, User.end_hour,
+            ).order_by(User.last_active.desc()).limit(2000))).all()
+            libraries = catalog = {}
+            if candidates and limit:
+                libraries = await self._feed_libraries(session, [actor_id, *(candidate.id for candidate in candidates)])
+                catalog = {app_id: (name, genres) for app_id, name, genres in await session.execute(
+                    select(Game.app_id, Game.name, Game.genres).where(Game.app_id.in_({
+                        app_id for ids, *_ in libraries.values() for app_id in ids
+                    }))
+                )}
+
+        score_at = now.replace(tzinfo=timezone.utc)
+        ranked = []
+        if candidates and limit:
+            genres = {app_id: frozenset(genres) for app_id, (_, genres) in catalog.items()}
+
+            def signals(user_id):
+                columns = libraries.get(user_id)
+                if not columns:
+                    return {}, {}
+                if len(columns[0]) > 200:
+                    return library_signals(zip(*columns), genres)
+                # Cache only pure computations keyed by freshly read playtime,
+                # selections and genres, so edits work across workers immediately.
+                return cached_library_signals(tuple(tuple(column) for column in columns),
+                                              tuple(genres[app_id] for app_id in columns[0]))
+
+            matcher = Matcher(library=signals(actor_id), schedule=actor, now=score_at)
+            for candidate in candidates:
+                score = matcher.score(signals(candidate.id), candidate)
+                same_game = focus is not None and self.current_game(candidate, now) == focus
+                ranked.append((same_game, candidate.id, score))
+            ranked.sort(key=lambda row: (not row[0], -row[2].score, -row[2].time, row[1]))
+        size = len(ranked[:limit])
+        if not size and not record_impressions:
+            return []
+        names = {app_id: name for app_id, (name, _) in catalog.items()}
+
+        async with self.db.session.begin() as session:
+            # Reactions and profile edits also lock the viewer. NO KEY UPDATE
+            # lets simultaneous feeds still take the FK locks for impressions.
+            actor_current = await session.get(User, actor_id, options=(raiseload("*"),),
+                                              with_for_update={"key_share": True} if record_impressions else None)
+            if not self._can_use_feed(actor_current, test_only):
+                return []
+            now = utcnow()
+            query, focus = self._eligible_feed(actor_current, now, **options)
+            selected = []
+            remaining = iter(ranked)
+            while len(selected) < size:
+                batch = list(islice(remaining, size - len(selected)))
+                if not batch:
+                    break
+                ready = {candidate.id: candidate for candidate in await session.scalars(
+                    query.where(User.id.in_([user_id for _, user_id, _ in batch]))
+                )}
+                selected.extend((ready[user_id], score) for _, user_id, score in batch if user_id in ready)
+            labels = await read_game_labels(session, [candidate for candidate, _ in selected])
             if record_impressions:
-                actor.last_active = utcnow()
-            for position, row in enumerate(result):
-                candidate = row.pop("candidate")
+                actor_current.last_active = utcnow()
+            result = []
+            for position, (candidate, score) in enumerate(selected):
+                row = score.payload(names, score_at, actor.timezone)
+                row["same_game_now"] = focus is not None and self.current_game(candidate, now) == focus
                 row["profile"] = await self.profiles.public_profile(candidate, linked_games=labels[candidate.id])
+                result.append(row)
                 if record_impressions and (impression_limit is None or position < impression_limit):
                     session.add(
                         Event(
@@ -241,7 +308,8 @@ class DiscoveryService:
             raise DomainError("Неизвестное действие")
         async with self.db.session.begin() as session:
             users = {user.id: user for user in await session.scalars(
-                select(User).where(User.id.in_((actor_id, target_id))).order_by(User.id).with_for_update(of=User)
+                select(User).where(User.id.in_((actor_id, target_id))).order_by(User.id)
+                .with_for_update(of=User, key_share=True)
             )}
             actor, target = users.get(actor_id), users.get(target_id)
             if (
@@ -331,12 +399,8 @@ class DiscoveryService:
 
     async def matches(self, user_id: int):
         async with self.db.session() as session:
-            if not await session.scalar(select(User.id).where(
-                User.id == user_id, User.banned.is_(False), User.is_test.is_(False),
-            )):
-                return []
-            result = (await session.execute(self.matched_users(user_id))).all()
-            labels = await read_game_labels(session, [peer.id for _, peer in result])
+            result = (await session.execute(self._visible_matches(user_id))).all()
+            labels = await read_game_labels(session, [peer for _, peer in result])
             return [
                 {"id": match_id, "profile": await self.profiles.public_profile(peer, linked_games=labels[peer.id])}
                 for match_id, peer in result
@@ -351,6 +415,13 @@ class DiscoveryService:
         ).order_by(Match.id)
 
     @classmethod
+    def _visible_matches(cls, user_id):
+        viewer_exists = select(User.id).where(
+            User.id == user_id, User.banned.is_(False), User.is_test.is_(False),
+        ).correlate(None).exists()
+        return cls.matched_users(user_id).where(viewer_exists)
+
+    @classmethod
     def _liked_users(cls, user_id):
         return select(User).join(Reaction, Reaction.target_id == User.id).where(
             Reaction.actor_id == user_id, Reaction.kind == "like",
@@ -359,10 +430,30 @@ class DiscoveryService:
 
     async def outgoing_likes(self, user_id):
         async with self.db.session() as session:
-            query = self._liked_users(user_id).order_by(Reaction.created_at.desc(), User.id.desc())
+            query = self._ordered_likes(user_id)
             peers = (await session.scalars(query)).all()
-            labels = await read_game_labels(session, [peer.id for peer in peers])
+            labels = await read_game_labels(session, peers)
             return [await self.profiles.public_profile(peer, linked_games=labels[peer.id]) for peer in peers]
+
+    @classmethod
+    def _ordered_likes(cls, user_id):
+        return cls._liked_users(user_id).order_by(Reaction.created_at.desc(), User.id.desc())
+
+    async def bootstrap_profiles(self, user):
+        async with self.db.session() as session:
+            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            matches = (await session.execute(self._visible_matches(user.id).with_only_columns(Match.id, User.id))).all()
+            likes = list(await session.scalars(self._ordered_likes(user.id).with_only_columns(User.id)))
+            peer_ids = set(likes) | {peer_id for _, peer_id in matches}
+            peers = list(await session.scalars(select(User).where(User.id.in_(peer_ids)))) if peer_ids else []
+            labels = await read_game_labels(session, peers, refresh_ids=(user.id,))
+            profiles = {peer.id: await self.profiles.public_profile(peer, linked_games=labels[peer.id])
+                        for peer in peers}
+            return (
+                labels[user.id],
+                [{"id": match_id, "profile": profiles[peer_id]} for match_id, peer_id in matches if peer_id in profiles],
+                [profiles[peer_id] for peer_id in likes if peer_id in profiles],
+            )
 
     async def can_view_liked_profile(self, user_id, peer_id):
         async with self.db.session() as session:
