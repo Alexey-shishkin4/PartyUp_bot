@@ -372,21 +372,22 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
                 await page.set_viewport_size({"width": width, "height": height})
                 await expect(page.locator("#photo")).to_have_css("object-fit", "contain")
                 await expect(page.locator("#card-stack .portrait-fallback")).to_have_count(0)
-                photo = await page.locator("#photo").bounding_box()
-                for selector in ("#common", "#games"):
-                    games = await page.locator(selector).bounding_box()
-                    assert photo["y"] < games["y"] < games["y"] + games["height"] <= photo["y"] + photo["height"]
                 await expect(page.locator("#player .info")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
                 footer = page.locator("#player .card-footer")
                 await expect(footer).to_have_css("background-color", "rgb(53, 66, 83)")
-                panel = await footer.bounding_box()
-                card = await page.locator("#player").bounding_box()
-                assert abs(panel["y"] - (photo["y"] + photo["height"])) <= 1
-                assert abs(panel["y"] + panel["height"] - (card["y"] + card["height"])) <= 1
+                # ResizeObserver can refit the card between separate Playwright measurements.
+                photo, common, games, panel, card, nav = await page.evaluate("""async () => {
+                    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    return ["#photo", "#common", "#games", "#player .card-footer", "#player", "nav"]
+                        .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON());
+                }""")
+                for tags in (common, games):
+                    assert photo["top"] < tags["top"] < tags["bottom"] <= photo["bottom"]
+                assert abs(panel["top"] - photo["bottom"]) <= 1
+                assert abs(panel["bottom"] - card["bottom"]) <= 1
                 assert abs(panel["width"] - photo["width"]) <= 1
                 assert abs(panel["width"] - (card["width"] - 2)) <= 1
-                nav = await page.locator("nav").bounding_box()
-                assert card["y"] + card["height"] <= nav["y"]
+                assert card["bottom"] <= nav["top"]
                 assert await page.evaluate("document.documentElement.scrollHeight <= innerHeight")
                 assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             await page.set_viewport_size({"width": 320, "height": 568})
