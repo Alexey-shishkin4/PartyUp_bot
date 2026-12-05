@@ -1,14 +1,313 @@
 import json
 import os
+import re
 from asyncio import Event, gather, wait_for
 
 from aiohttp.test_utils import TestServer
 from playwright.async_api import async_playwright, expect
 
 from app.config import ROOT
+from app.domain.errors import DomainError
+from app.domain.faceit import FaceitStats
+from app.domain.fortnite import EpicAccount, FortniteSnapshot
+from app.domain.xbox import XboxSnapshot
 from app.miniapp import create_web_app
+from app.persistence.models import utcnow
+from app.services.game_accounts import GameAccounts
 from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
+
+
+async def test_game_accounts_is_opened_from_profile_and_updates_linked_logos(service, users):
+    player = users(714)
+    calls = []
+
+    async def xbox(name, *, xuid, previous):
+        calls.append(name)
+        return XboxSnapshot("42", name, utcnow(), [])
+
+    accounts = GameAccounts(service, xbox=xbox)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with harness.bot.context(), TestServer(create_web_app(service, harness.bot, accounts=accounts)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=profile]").click()
+            manage = page.get_by_role("button", name="Управлять аккаунтами")
+            await expect(page.locator("nav button")).to_have_count(4)
+            async with page.expect_request("**/miniapp/api/accounts"):
+                await manage.click()
+            screen = page.locator("#game-accounts")
+            await expect(screen.get_by_role("heading", name="Игровые аккаунты.")).to_be_visible()
+            await expect(page.locator("#profile")).to_be_hidden()
+            assert calls == []
+            await screen.get_by_role("button", name="Подключить Xbox").click()
+            dialog = page.get_by_role("dialog", name="Подключить Xbox")
+            await dialog.get_by_role("textbox", name="Gamertag").fill("Player#1234")
+            await dialog.get_by_role("button", name="Подключить").click()
+            await expect(screen.get_by_text("Player#1234")).to_be_visible()
+            assert calls == ["Player#1234"]
+
+            await page.locator("#go-back").click()
+            await expect(manage).to_be_focused()
+            await expect(page.locator("#profile-account-logos").get_by_role("img", name="Xbox")).to_be_visible()
+            await manage.click()
+            await screen.get_by_role("button", name="Отключить Xbox").click()
+            dialog = page.get_by_role("dialog", name="Отключить Xbox")
+            await dialog.get_by_role("button", name="Отмена").click()
+            await expect(screen.get_by_text("Player#1234")).to_be_visible()
+            await screen.get_by_role("button", name="Отключить Xbox").click()
+            await dialog.get_by_role("button", name="Отключить").click()
+            await expect(screen.get_by_role("button", name="Подключить Xbox")).to_be_visible()
+            assert service.xbox.get(player.id) is None
+            assert calls == ["Player#1234"]
+        finally:
+            await browser.close()
+
+
+async def test_epic_account_errors_are_visible_without_closing_the_form(service, users):
+    player = users(715)
+    epic = EpicAccount("a" * 32, "ИГРОК ПРОФИЛЯ")
+    service.fortnite.save(player.id, FortniteSnapshot(epic, utcnow()))
+    calls = []
+
+    async def fortnite(nickname, *, account_id):
+        calls.append((nickname, account_id))
+        raise DomainError("Профиль Epic не найден.")
+
+    accounts = GameAccounts(service, fortnite=fortnite)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with harness.bot.context(), TestServer(create_web_app(service, harness.bot, accounts=accounts)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844})
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=profile]").click()
+            await expect(page.locator("#profile-account-logos").get_by_role("img", name="Fortnite")).to_be_visible()
+            await page.get_by_role("button", name="Управлять аккаунтами").click()
+            await expect(page.locator("#connected-game-accounts")).to_contain_text(epic.display_name)
+            await expect(page.get_by_role("button", name="Подключить Fortnite")).to_have_count(0)
+            await page.get_by_role("button", name="Сменить Fortnite").click()
+            dialog = page.get_by_role("dialog", name="Сменить Fortnite")
+            nickname = dialog.get_by_role("textbox", name="Ник Epic Games")
+            status = dialog.get_by_role("status")
+            await nickname.fill(epic.display_name.lower())
+            await dialog.get_by_role("button", name="Сохранить").click()
+            await expect(status).to_contain_text("Этот аккаунт Epic уже подключён.")
+            await expect(dialog).to_be_visible()
+            assert calls == []
+
+            await nickname.fill("Другой игрок")
+            await dialog.get_by_role("button", name="Сохранить").click()
+            await expect(status).to_have_text("Профиль Epic не найден.")
+            await expect(status).to_have_attribute("data-error", "")
+            await expect(nickname).to_have_value("Другой игрок")
+            assert calls == [("Другой игрок", None)]
+            assert service.fortnite.get(player.id).account.display_name == epic.display_name
+        finally:
+            await browser.close()
+
+
+async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, users, steam_library):
+    a, b, c = users(701), users(702), users(703)
+    steam_library(a.id, [{"appid": 730, "playtime_forever": 133}])
+    service.faceit.save(a.id, FaceitStats(
+        "1efd000a-30e6-408b-8aaa-dd8219860b4b", "AltTabPlayer", 7, 1600, 100, 55, 55,
+    ), expected_checked_at=None)
+    service.faceit.save(b.id, FaceitStats(
+        "2efd000a-30e6-408b-8aaa-dd8219860b4b", "Teammate", 4, 900, 100, 55, 55,
+    ), expected_checked_at=None)
+    service.party.create(c.id, 570, 3, 2, "Дота вечером", True)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, a.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with harness.bot.context(), TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce")
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=party]").click()
+            lobby_list = page.locator("#party-lobbies")
+            await expect(lobby_list.get_by_role("heading", name="Dota 2")).to_be_visible()
+            await expect(lobby_list.locator("h3 .game-media-icon")).to_have_attribute(
+                "src", re.compile(r"/game-media/game-570\.[0-9a-f]{12}\.webp$"),
+            )
+            await expect(lobby_list.get_by_text("Дота вечером")).to_be_visible()
+            await expect(lobby_list.locator(".party-lobby-count")).to_have_text("3/5")
+            await expect(lobby_list.locator(".party-seat.is-occupied")).to_have_count(3)
+            await expect(lobby_list.get_by_text("Ищут +2", exact=True)).to_be_visible()
+            await expect(lobby_list.get_by_role("button", name="Подать заявку")).to_be_visible()
+            filter_button = page.get_by_role("button", name="Фильтр по игре")
+            await filter_button.press("ArrowDown")
+            menu = page.get_by_role("listbox", name="Игры для фильтра")
+            assert (await menu.bounding_box())["width"] > 280
+            assert await menu.evaluate("(list) => list.scrollHeight > list.clientHeight")
+            await expect(menu.get_by_role("option", name="Все игры")).to_have_attribute("aria-selected", "true")
+            game_query = page.get_by_role("combobox", name="Поиск по играм")
+            await expect(game_query).to_be_focused()
+            await game_query.fill("cs2")
+            await expect(menu.get_by_role("option")).to_have_text("Counter-Strike 2")
+            await game_query.press("Enter")
+            await expect(filter_button).to_have_attribute("aria-expanded", "false")
+            await expect(lobby_list).to_contain_text("Свободных лобби пока нет.")
+            await filter_button.click()
+            await menu.get_by_role("option", name="Все игры").click()
+            await expect(lobby_list.get_by_role("heading", name="Dota 2")).to_be_visible()
+            await page.get_by_role("button", name="Создать лобби").click()
+            submit = page.locator("#party-submit")
+            await expect(submit).to_be_disabled()
+            await page.locator("#party-game-trigger").press("ArrowDown")
+            search = page.get_by_role("combobox", name="Найти игру")
+            await expect(search).to_be_focused()
+            await search.fill("cs2")
+            await expect(page.locator("#party-game-list").get_by_role("option")).to_have_count(1)
+            await search.press("Enter")
+            await expect(page.locator("#party-preview-stats")).to_contain_text("FACEIT 7")
+            await expect(page.locator("#party-preview-stats .game-media-icon")).to_have_attribute(
+                "alt", "",
+            )
+            await expect(page.locator("#party-preview-stats img")).not_to_have_js_property("naturalWidth", 0)
+            await expect(page.locator("#party-preview-stats")).to_contain_text("2 ч 13 мин")
+            seats = page.get_by_role("group", name="Сколько вас сейчас, включая тебя?")
+            wanted = page.get_by_role("group", name="Сколько игроков ищете?")
+            await expect(seats.get_by_role("radio")).to_have_count(4)
+            await expect(wanted.get_by_role("radio")).to_have_count(4)
+            await expect(seats.get_by_role("radio", name="1", exact=True)).to_be_checked()
+            await expect(wanted.get_by_role("radio", name="+1", exact=True)).to_be_checked()
+            await expect(page.locator("#party-preview-sizes")).to_have_text("1/2")
+            await wanted.get_by_text("+4", exact=True).tap()
+            await expect(seats.get_by_role("radio", name="2", exact=True)).to_be_disabled()
+            await expect(page.locator("#party-preview-sizes")).to_have_text("1/5")
+            await wanted.get_by_text("+1", exact=True).tap()
+            await seats.get_by_text("3", exact=True).tap()
+            await expect(wanted.get_by_role("radio", name="+3", exact=True)).to_be_disabled()
+            await expect(wanted.get_by_role("radio", name="+4", exact=True)).to_be_disabled()
+            await wanted.get_by_text("+2", exact=True).tap()
+            await expect(seats.get_by_role("radio", name="3", exact=True)).to_be_checked()
+            await expect(seats.get_by_role("radio", name="4", exact=True)).to_be_disabled()
+            await expect(wanted.get_by_role("radio", name="+2", exact=True)).to_be_checked()
+            await expect(seats.get_by_role("radio", checked=True)).to_have_count(1)
+            await expect(wanted.get_by_role("radio", checked=True)).to_have_count(1)
+            await expect(submit).to_be_disabled()
+            await page.locator("#party-consent").check()
+            await expect(submit).to_be_enabled()
+            await expect(page.locator("#party-preview-sizes")).to_have_text("3/5")
+            await submit.click()
+            await expect(page.get_by_role("heading", name="Моё лобби")).to_be_visible()
+            await expect(page.get_by_text("Лобби открыто для заявок")).to_be_visible()
+            radar = page.locator(".party-radar > span").first
+            await expect(radar).to_have_css("animation-name", "none")
+            await page.emulate_media(reduced_motion="no-preference")
+            await expect(radar).to_have_css("animation-name", "party-radar")
+            await page.locator("[data-tab=profile]").click()
+            own = service.party.state(a.id)["mine"]
+            service.party.propose(b.id, own["id"], seats=2, consent=True, username="teammate702")
+            toast = page.get_by_role("button", name="Новая заявка на вступление · Counter-Strike 2")
+            await expect(toast).to_be_visible(timeout=12000)
+            await expect(page.locator("[data-tab=profile]")).to_have_attribute("aria-current", "page")
+            await toast.click()
+            await expect(page.locator("[data-tab=party]")).to_have_attribute("aria-current", "page")
+            await expect(page.get_by_role("heading", name="Входящие заявки")).to_be_visible()
+            await expect(page.get_by_text("Игроков в компании: 2 · Итог: 5/5")).to_be_visible()
+            await expect(page.locator("#party-offers").get_by_text("Ранг: FACEIT 4")).to_be_visible()
+            await expect(page.locator("#party-offers .game-media-icon[data-kind=rank]")).to_be_visible()
+            await page.get_by_role("button", name="Принять", exact=True).click()
+            await expect(page.get_by_role("link", name="@teammate702")).to_have_attribute("href", "https://t.me/teammate702")
+            await expect(page.get_by_role("link", name="@teammate702").locator('img[data-platform="telegram"]')).to_be_visible()
+            await expect(page.locator("#party-active .party-lobby-count")).to_have_text("5/5")
+            await expect(page.get_by_text("Лобби заполнено", exact=True)).to_be_visible()
+            await page.get_by_role("button", name="Закрыть лобби", exact=True).click()
+            modal = page.get_by_role("dialog", name="Закрыть лобби?")
+            await modal.get_by_role("button", name="Закрыть лобби").click()
+            await expect(page.get_by_role("button", name="Создать лобби")).to_be_visible()
+            await expect(page.get_by_role("link", name="@teammate702")).to_have_count(0)
+        finally:
+            await browser.close()
+
+
+async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users):
+    a, b, viewer = users(711), users(712), users(713)
+    party = service.party
+    source = party.create(a.id, 730, 1, 2, "", True, username="source711")
+    target = party.create(b.id, 730, 2, 3, "Играем вечером", True, username="target712")
+    harness = Harness(service)
+    auth = signed(harness.bot.token, a.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with harness.bot.context(), TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce")
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=party]").click()
+            await page.get_by_role("button", name="Изменить размер компании").click()
+            dialog = page.get_by_role("dialog", name="Размер твоей компании")
+            await expect(dialog.get_by_role("radio", name="1", exact=True)).to_be_checked()
+            await dialog.get_by_text("2", exact=True).tap()
+            await dialog.get_by_role("button", name="Сохранить").click()
+            await expect(page.locator("#party-active .party-lobby-count")).to_have_text("2/3")
+            await page.locator(".party-lobby summary").click()
+            await expect(page.get_by_text("Играем вечером")).to_be_visible()
+            await page.get_by_role("button", name="Предложить объединение").click()
+            dialog = page.get_by_role("dialog", name="Объединить лобби")
+            await expect(dialog.get_by_text("2/3 + 2/5 → 4/5")).to_be_visible()
+            await expect(dialog.get_by_role("radio", name="2", exact=True)).to_be_disabled()
+            await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
+            await expect(dialog.get_by_role("radio", name="5", exact=True)).to_be_checked()
+            await dialog.get_by_text("4", exact=True).tap()
+            await expect(dialog.get_by_text("2/3 + 2/5 → 4/4")).to_be_visible()
+            await dialog.get_by_role("checkbox").check()
+            await dialog.get_by_role("button", name="Предложить объединение").click()
+            await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
+            offer = party.state(b.id)["incoming"][0]
+            assert (offer["used"], offer["capacity"]) == (4, 4)
+            assert party.state(a.id)["mine"]["id"] == source
+            assert party.respond(b.id, offer["id"], "accept")
+            assert not party.state(viewer.id)["lobbies"]
+            await page.reload()
+            await page.locator("[data-tab=party]").click()
+            await expect(page.get_by_role("link", name="@target712")).to_be_visible()
+            await page.get_by_role("button", name="Изменить размер компании").click()
+            dialog = page.get_by_role("dialog", name="Размер твоей компании")
+            await expect(dialog.get_by_role("radio", name="2", exact=True)).to_be_checked()
+            await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
+            await dialog.get_by_role("button", name="Отмена").click()
+            await page.get_by_role("button", name="Выйти", exact=True).click()
+            await page.get_by_role("dialog").get_by_role("button", name="Выйти", exact=True).click()
+            await page.locator(".party-lobby summary").click()
+            await page.get_by_role("button", name="Подать заявку").click()
+            dialog = page.get_by_role("dialog", name="Подать заявку")
+            await expect(dialog.get_by_role("radio", name="3", exact=True)).to_be_disabled()
+            await expect(dialog.get_by_role("radio", name="4", exact=True)).to_be_disabled()
+            await dialog.get_by_text("2", exact=True).tap()
+            await expect(dialog.get_by_role("textbox", name="Имя Discord")).to_have_count(0)
+            await dialog.get_by_role("checkbox", name="Согласен поделиться контактами").check()
+            await dialog.get_by_role("button", name="Отправить заявку").click()
+            await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
+            offer = party.state(b.id)["incoming"][0]
+            assert offer["target_id"] == target
+            assert offer["size"] == 2
+            assert party.respond(b.id, offer["id"], "accept")
+            player = next(member for member in party.state(b.id)["mine"]["members"] if member["id"] == a.id)
+            assert player["contact"]["discord"] is None
+        finally:
+            await browser.close()
 
 
 async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
@@ -21,6 +320,8 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
                 cards = await response.json()
                 cards[0]["bio"] = "Один два три четыре " + "Длинное описание " * 27
                 cards[1]["bio"] = "Один два три четыре пять"
+                ranked_game = next(game for game in cards[1]["game_entries"] if game["id"] == 730)
+                ranked_game["rank"] = {"id": "4", "label": "FACEIT 4"}
                 await route.fulfill(json=cards)
 
             await page.route("**/miniapp/deck", long_bio)
@@ -28,7 +329,7 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
             await expect(page.locator("#player")).to_be_visible()
             assert await page.locator("nav [data-tab]").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.tab)"
-            ) == ["feed", "matches", "profile"]
+            ) == ["feed", "matches", "party", "profile"]
             await page.evaluate("document.documentElement.style.setProperty('--surface', '#354253')")
             for width, height in ((320, 568), (390, 844), (480, 640), (600, 700)):
                 await page.set_viewport_size({"width": width, "height": height})
@@ -111,6 +412,9 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
             assert abs(opened["photo"] - closed["photo"]) <= 1
             await touch_swipe(page, touch, -128)
             await expect(page.locator("#position")).to_contain_text("2 /")
+            ranked_tag = page.locator("#games .tag").filter(has_text="Counter-Strike 2")
+            await expect(ranked_tag).to_have_text("Counter-Strike 2")
+            await expect(ranked_tag.get_by_role("img", name="FACEIT 4")).to_be_visible()
             await expect(player).not_to_have_attribute("data-bio-expanded", "")
             await page.set_viewport_size({"width": 1000, "height": 844})
             portrait = await page.locator("#photo").bounding_box()
@@ -182,6 +486,76 @@ async def test_theme_palette_updates_artwork_and_keeps_profile_photos_original()
             await browser.close()
 
 
+async def test_soft_pink_theme_persists_and_resets_to_its_own_palette():
+    async with TestServer(create_web_app()) as server, async_playwright() as playwright:
+        browser = await playwright.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+
+            async def ranked_deck(route):
+                response = await route.fetch()
+                cards = await response.json()
+                cards[0]["game_entries"][0] = {
+                    "id": 4294967298, "name": "Valorant", "rank": {"id": "diamond-1", "label": "Diamond 1"},
+                }
+                await route.fulfill(json=cards)
+
+            await page.route("**/miniapp/deck", ranked_deck)
+            await page.goto(str(server.make_url("/miniapp/demo")))
+            await expect(page.locator("#photo")).to_be_visible()
+            original_art = await page.locator("#photo, #games img").evaluate_all("images => images.map(img => img.src)")
+            await page.locator("#open-settings").click()
+            soft_pink = page.get_by_role("button", name="Нежно-розовая")
+            await soft_pink.click()
+            await expect(soft_pink).to_have_attribute("aria-pressed", "true")
+            await expect(page.locator("body")).to_have_css("background-color", "rgb(28, 30, 46)")
+            await expect(page.locator("body")).to_have_css("color", "rgb(236, 235, 254)")
+            await expect(page.locator("nav button[aria-current]")).to_have_css("background-color", "rgb(59, 63, 91)")
+            await expect(page.locator("#save-profile")).to_have_css("background-color", "rgb(244, 206, 239)")
+            await expect(page.locator("#save-profile")).to_have_css("color", "rgb(28, 30, 46)")
+            await expect(page.locator(".logo")).to_have_attribute("src", re.compile(r"^blob:"))
+            assert await page.locator("#photo, #games img").evaluate_all(
+                "images => images.map(img => [img.src, getComputedStyle(img).filter])"
+            ) == [[src, "none"] for src in original_art]
+            ratios = await page.evaluate("""() => {
+                const css = getComputedStyle(document.documentElement);
+                const pairs = [["ink", "bg"], ["ink", "surface"], ["muted", "surface"],
+                    ["ink", "input-bg"], ["primary-ink", "mint"]];
+                return pairs.map(pair => {
+                    const [a, b] = pair.map(token => colourLuminance(css.getPropertyValue(`--${token}`).trim()));
+                    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+                });
+            }""")
+            assert min(ratios) >= 4.5
+
+            await page.locator("#palette-editor summary").click()
+            hex_input = page.locator("#palette-hex")
+            await expect(hex_input).to_have_css("background-color", "rgb(41, 44, 64)")
+            await expect(hex_input).to_have_css("border-top-color", "rgb(119, 127, 165)")
+            await page.locator('[data-color-role="accent"]').click()
+            await expect(hex_input).to_have_value("#F4CEEF")
+            await hex_input.fill("#AACCEE")
+            await hex_input.press("Enter")
+            await page.locator('[data-theme-choice="light"]').click()
+            await expect(hex_input).to_have_value("#7734AC")
+            await expect(page.locator(".logo")).to_have_attribute("src", "/static/miniapp/alttab.png")
+            await soft_pink.click()
+            await expect(hex_input).to_have_value("#AACCEE")
+
+            await page.reload()
+            await expect(page.locator("html")).to_have_attribute("data-palette", "soft-pink")
+            await expect(page.locator("#save-profile")).to_have_css("background-color", "rgb(170, 204, 238)")
+            await page.locator("#open-settings").click()
+            await expect(soft_pink).to_have_attribute("aria-pressed", "true")
+            await page.locator("#palette-editor summary").click()
+            await page.locator("#palette-reset").click()
+            await page.locator('[data-color-role="accent"]').click()
+            await expect(hex_input).to_have_value("#F4CEEF")
+            await expect(page.locator(".logo")).to_have_attribute("src", re.compile(r"^blob:"))
+        finally:
+            await browser.close()
+
+
 async def touch_swipe(page, session, distance, *, dy=0, release=True):
     portrait = page.locator("#player .portrait")
     await portrait.scroll_into_view_if_needed()
@@ -222,7 +596,7 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
                 await page.goto(str(server.make_url("/miniapp")))
             await (await warmed.value).finished()
             await expect(page.locator("#name")).to_contain_text(first.name)
-            await expect(page.locator('#upcoming-player img:not([hidden])')).to_have_count(1)
+            await expect(page.locator('#upcoming-player img[data-card-field="photo"]:not([hidden])')).to_have_count(1)
             await touch_swipe(page, touch, -42, release=False)
             await page.wait_for_function("""() => {
                 const opacity = Number(getComputedStyle(document.querySelector('#player .swipe-skip')).opacity);
@@ -281,7 +655,9 @@ async def test_mobile_and_desktop_miniapp(service, users):
                 {"status": 200, "body": "not an image", "content_type": "image/webp"},
             ])
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.on("request", lambda request: requests.append(request.url))
+            # Separate background +1 badges from requests caused by feed and profile navigation.
+            page.on("request", lambda request: requests.append(request.url)
+                    if not request.url.endswith("/miniapp/api/party/notices") else None)
             intro_requested, bootstrap_requested = Event(), Event()
             release_intro, release_bootstrap = Event(), Event()
 
@@ -422,6 +798,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await touch_swipe(page, touch, 128)
             await expect(page.locator("#mutual")).to_be_visible()
             await expect(page.locator("#mutual-contact a")).to_have_text("@current502")
+            await expect(page.locator('#mutual-contact img[data-platform="telegram"]')).to_be_visible()
             await page.locator("#show-matches").click()
             await expect(page.get_by_role("link", name="@current502")).to_have_attribute("href", "https://t.me/current502")
             await expect(page.locator("#match-list .liked-avatar img")).to_be_visible()

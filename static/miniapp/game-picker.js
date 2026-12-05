@@ -6,7 +6,7 @@ function renderGamePicker(games, selected) {
   const status = document.getElementById("game-search-status");
   const normalise = text => text.trim().toLowerCase().replace(/ё/g, "е");
   const checked = new Set(selected);
-  const options = games.map(({id, name, aliases = []}) => {
+  const options = games.map(({id, name, aliases = [], media_id = id}) => {
     const label = document.createElement("label");
     label.className = "choice";
     const input = document.createElement("input");
@@ -14,7 +14,7 @@ function renderGamePicker(games, selected) {
     input.value = id;
     input.checked = checked.has(id);
     const title = document.createElement("span");
-    title.textContent = name;
+    setGameLabel(title, {id: media_id, name});
     label.append(input, title);
     return {label, input, names: [name, ...aliases].map(normalise)};
   });

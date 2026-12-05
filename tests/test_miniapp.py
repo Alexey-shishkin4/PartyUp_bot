@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import json
 import time
+from dataclasses import replace
+from datetime import timedelta
 from io import BytesIO
 from urllib.parse import urlencode
 from zlib import decompress
@@ -11,6 +13,8 @@ from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 from sqlalchemy import func, select
 
+from app.domain.faceit import FaceitStats
+from app.domain.fortnite import EpicAccount, FortniteSnapshot, Playtime
 from app.domain.psn import PsnSnapshot, PsnTitleData
 from app.domain.steam import PublicProfile
 from app.domain.xbox import XboxSnapshot, XboxTitleData
@@ -20,6 +24,7 @@ from app.persistence.models import Event, Match, Reaction, UserAchievement, utcn
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
 from app.services.game_accounts import GameAccounts
+from app.telegram.party_notices import send_party_notices
 from tests.telegram.harness import Harness, register
 
 
@@ -39,6 +44,84 @@ async def web_bot(service):
     async with TestClient(TestServer(create_web_app(service, harness.bot))) as client:
         yield client, harness
     await harness.bot.session.close()
+
+
+async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(web_bot, service, users, steam_library):
+    client, h = web_bot
+    first, second, outsider = users(601), users(602), users(603)
+    steam = steam_library(second.id, [])
+    service.steam.save_public_steam(second.id, replace(steam, dota_rank_tier=61, dota_rank_checked=True))
+    service.faceit.save(second.id, FaceitStats(
+        "1efd000a-30e6-408b-8aaa-dd8219860b4b", "Guest", 8, 1700, 100, 55, 55,
+    ), expected_checked_at=None)
+    path = "/miniapp/api/party"
+    await h.update(first.telegram_id, "/plusone")
+    assert "Игровые лобби" in h.sent()[-1].text
+    await h.update(first.telegram_id, callback="party:new")
+    await h.update(first.telegram_id, callback="party:game:730")
+    await h.update(first.telegram_id, "3 2")
+    await h.update(first.telegram_id, "Без рейтинга")
+    confirm = h.sent()[-1].reply_markup.inline_keyboard[0][0].callback_data
+    await h.update(first.telegram_id, callback=confirm, username="party601")
+    assert "Лобби создано" in h.sent()[-1].text
+
+    a, b, c = (signed(h.bot.token, user.telegram_id) for user in (first, second, outsider))
+    state = await (await client.get(path, headers=b)).json()
+    assert state["max_capacity"] == 5
+    lobby = state["lobbies"][0]
+    assert (lobby["used"], lobby["capacity"], lobby["description"]) == (3, 5, "Без рейтинга")
+    assert lobby["members"][0]["contact"] is None
+    target = lobby["id"]
+    invalid = await client.post(path, headers=b, json={"game_id": 730, "seats": 4, "wanted": 2, "consent": True})
+    assert invalid.status == 409 and "не больше 5" in await invalid.text()
+    assert (await client.post(f"{path}/resize/{target}", headers=a, json={"seats": 6})).status == 409
+    image = f"/miniapp/api/photo/{first.id}?party={target}&size=thumb"
+    assert (await client.get(image, headers=b)).status == 200
+    join = f"{path}/join/{target}"
+    assert (await client.post(join, headers=b, json={"seats": 2})).status == 409
+    assert (await client.post(join, headers=b, json={"seats": 3, "consent": True})).status == 409
+    request = {"seats": 2, "consent": True}
+    spoofed = await client.post(join, headers=b, json={**request, "discord": "guest.602", "share_discord": True})
+    assert spoofed.status == 400
+    result = await client.post(join, headers=b, json=request)
+    assert result.status == 201
+    offer = (await result.json())["id"]
+    assert (await client.post(join, headers=b, json=request)).status == 201
+    assert (await client.post(f"{path}/accept/{offer}", headers=c)).status == 409
+    incoming = (await (await client.get(path, headers=a)).json())["incoming"][0]
+    assert incoming["ranks"] == ["FACEIT 8"]
+    assert incoming["rank_entries"] == [{"label": "FACEIT 8", "id": "8"}]
+    assert "ranks" not in (await (await client.get(path, headers=b)).json())["outgoing"][0]
+    assert not (await (await client.get(path, headers=c)).json())["incoming"]
+    pending = await (await client.get(f"{path}/notices", headers=a)).json()
+    assert pending["unread"] == 1 and pending["notices"][0]["kind"] == "join"
+    await send_party_notices(h.bot, service.party)
+    assert [item.chat_id for item in h.sent() if "Поступила заявка" in item.text and "Ранг: FACEIT 8" in item.text] == [601]
+    assert (await client.post(f"{path}/seen", headers=a, json={"ids": [pending["notices"][0]["id"]]})).status == 200
+    await h.update(first.telegram_id, callback="party:offers:0")
+    assert "Ранг: FACEIT 8" in h.sent()[-1].text
+    accept = h.sent()[-1].reply_markup.inline_keyboard[0][0].callback_data
+    await h.update(first.telegram_id, callback=accept)
+    assert "Решение сохранено" in h.sent()[-1].text
+    assert not (await (await client.post(f"{path}/accept/{offer}", headers=a)).json())["ok"]
+    state = await (await client.get(path, headers=b)).json()
+    assert state["mine"]["used"] == 5
+    assert state["mine"]["members"][0]["contact"]["telegram"]["url"] == "https://t.me/party601"
+    own = (await (await client.get(path, headers=a)).json())["mine"]
+    assert own["members"][1]["contact"]["discord"] is None
+    assert (await client.get(image, headers=c)).status == 404
+    assert (await client.get(image, headers=b)).status == 200
+    await send_party_notices(h.bot, service.party)
+    await send_party_notices(h.bot, service.party)
+    sent = {item.chat_id: item.text for item in h.sent() if "Контакты игроков" in item.text}
+    assert sorted(sent) == [601, 602]
+    assert "https://t.me/player602" in sent[601] and "https://t.me/party601" in sent[602]
+    assert len([item for item in h.sent() if "Контакты игроков" in item.text]) == 2
+    assert (await client.post(f"{path}/leave/{target}", headers=b)).status == 200
+    after = await (await client.get(path, headers=b)).json()
+    assert after["mine"] is None and after["lobbies"][0]["members"][0]["contact"] is None
+    assert (await client.post(f"{path}/stop/{target}", headers=a)).status == 200
+    assert (await client.get(image, headers=b)).status == 404
 
 
 async def test_registration_combines_launchers_and_saves_reported_playtime(service):
@@ -87,6 +170,76 @@ async def test_registration_combines_launchers_and_saves_reported_playtime(servi
         assert games[halo_id].selected and games[halo_id].playtime_level == "high"
         skipped = {**payload, "game_ids": [], "reported_playtime": {}, "linked": []}
         assert (await client.post(path + "me", headers=signed(harness.bot.token, 802), json=skipped)).status == 200
+
+
+async def test_game_accounts_uses_saved_profile_and_only_fetches_on_mutations(service, users):
+    user, outsider = users(803), users(804)
+    stale = utcnow() - timedelta(hours=1)
+    service.xbox.save(user.id, XboxSnapshot("33", "Player#1234", stale, []), expected=None)
+    service.psn.save(user.id, PsnSnapshot("22", "PlayerPS", stale, []), expected=None)
+    epic = EpicAccount("a" * 32, "Игрок Epic")
+    service.fortnite.save(user.id, FortniteSnapshot(epic, stale, Playtime(60, {}, "osirion")))
+    calls = []
+
+    async def xbox(name, *, xuid, previous):
+        calls.append(("xbox", name))
+        assert xuid == "33" and not previous
+        return XboxSnapshot(xuid, name, utcnow(), [])
+
+    async def psn(name, *, account_id):
+        calls.append(("psn", name))
+        assert account_id is None
+        return PsnSnapshot("44", name, utcnow(), [])
+
+    async def steam(url):
+        calls.append(("steam", url))
+        return PublicProfile("76561198000000001", url, [], "library")
+
+    async def fortnite(name, *, account_id):
+        calls.append(("fortnite", name))
+        assert account_id == epic.account_id
+        return FortniteSnapshot(epic, utcnow(), Playtime(120, {}, "osirion"))
+
+    harness = Harness(service)
+    accounts = GameAccounts(service, xbox=xbox, psn=psn, fortnite=fortnite)
+    async with harness.bot.context(), TestClient(TestServer(
+        create_web_app(service, harness.bot, fetch_steam_profile=steam, accounts=accounts),
+    )) as client:
+        auth = signed(harness.bot.token, user.telegram_id)
+        path = "/miniapp/api/accounts"
+        assert (await client.get(path)).status == 401
+        assert (await client.get(path, headers=signed(harness.bot.token, 805))).status == 403
+        state = await (await client.get(path, headers=auth)).json()
+        assert state["available"] == ["steam"]
+        assert [row["provider"] for row in state["connected"]] == ["xbox", "psn", "fortnite"]
+        assert all(row["checked_at"].endswith("+00:00") for row in state["connected"])
+        other = signed(harness.bot.token, outsider.telegram_id)
+        assert not (await (await client.get(path, headers=other)).json())["connected"]
+        assert (await client.delete(f"{path}/xbox", headers=other)).status == 404
+        assert calls == []
+
+        refreshed = await client.post(f"{path}/xbox/refresh", headers=auth)
+        assert refreshed.status == 200
+        assert service.xbox.get(user.id).checked_at > stale
+        assert (await client.post(f"{path}/xbox/refresh", headers=auth)).status == 429
+        updated = await client.put(f"{path}/psn", headers=auth, json={"identity": "NewPlayer"})
+        assert updated.status == 200
+        assert (await updated.json())["connected"][1]["identity"] == "NewPlayer"
+        url = "https://steamcommunity.com/profiles/76561198000000001"
+        connected = await client.put(f"{path}/steam", headers=auth, json={"identity": url})
+        assert connected.status == 200
+        assert (await connected.json())["profile"]["linked"] == ["steam", "xbox", "psn", "fortnite"]
+        removed = await client.delete(f"{path}/steam", headers=auth)
+        assert removed.status == 200
+        assert (await removed.json())["profile"]["game_ids"] == [105600, 548430]
+        refreshed_epic = await client.post(f"{path}/fortnite/refresh", headers=auth)
+        assert refreshed_epic.status == 200
+        assert service.fortnite.get(user.id).playtime_minutes == 120
+        removed_epic = await client.delete(f"{path}/fortnite", headers=auth)
+        assert removed_epic.status == 200
+        assert "fortnite" in (await removed_epic.json())["available"]
+        assert service.fortnite.get(user.id) is None
+        assert calls == [("xbox", "Player#1234"), ("psn", "NewPlayer"), ("steam", url), ("fortnite", epic.display_name)]
 
 
 async def test_demo_and_auth(web_bot, users):

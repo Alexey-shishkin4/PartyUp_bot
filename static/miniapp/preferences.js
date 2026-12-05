@@ -1,6 +1,6 @@
 "use strict";
 
-const paletteChoices = new Set(["auto", "dark", "light", "sunset"]);
+const paletteChoices = new Set(["auto", "dark", "light", "sunset", "soft-pink"]);
 const themeControls = [...document.querySelectorAll("[data-theme-choice]")];
 const themeRoot = document.documentElement;
 const validThemeColor = value => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
@@ -128,6 +128,8 @@ function renderAchievements(items) {
 
 function bindAppSettings(load, syncBack) {
   const dialog = document.getElementById("app-settings");
+  const autoTheme = dialog.querySelector('[data-theme-choice="auto"]');
+  setPlatformLabel(autoTheme, autoTheme.textContent, "telegram");
   document.getElementById("personal-achievements").hidden = !load;
   document.getElementById("open-settings").addEventListener("click", () => {
     dialog.showModal();

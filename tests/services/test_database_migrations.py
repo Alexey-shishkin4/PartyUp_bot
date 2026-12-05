@@ -2,6 +2,7 @@ from alembic import command
 from alembic.config import Config
 import pytest
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 
 from app.config import ROOT
 from app.domain.faceit import FaceitStats
@@ -18,7 +19,7 @@ def test_alembic_schema_matches_models_and_initialization_is_idempotent(service,
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
         schema = inspect(connection)
         assert {"user_games", "game_accounts", "game_stats", "games", "users"} <= set(schema.get_table_names())
         assert "coop" not in {column["name"] for column in schema.get_columns("games")}
@@ -40,7 +41,7 @@ def test_alembic_upgrade_preserves_the_existing_game_catalog(postgres_url):
             ))
         db.initialize()
         with db.engine.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
             assert connection.scalar(text("SELECT name FROM games WHERE app_id = 730")) == "Existing CS2 entry"
     finally:
         db.engine.dispose()
@@ -101,7 +102,7 @@ def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, user
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
         assert connection.scalar(text("SELECT data FROM fsm_records WHERE key = 'draft'")) == {"selected": [570]}
         assert connection.execute(text(
             "SELECT minutes, recent_minutes, dota_match_minutes FROM user_games WHERE user_id = :id AND game_id = 570"
@@ -123,3 +124,79 @@ def test_unknown_unversioned_schema_is_left_untouched(postgres_url):
             assert inspect(connection).get_table_names() == ["users"]
     finally:
         db.engine.dispose()
+
+
+def test_party_migration_drops_legacy_history_and_preserves_profiles(service, users, steam_library):
+    first, second = users(2001), users(2002)
+    steam = steam_library(first.id, [{"appid": 730, "playtime_forever": 280}])
+    with service.db.engine.begin() as connection:
+        config = Config(str(ROOT / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0006")
+        ids = [
+            connection.scalar(text("""
+                INSERT INTO party_searches (user_id, game_id, sizes, description, username, started_at,
+                                            expires_at, reminded)
+                VALUES (:id, 730, '[1]'::jsonb, 'Test', :username, timezone('UTC', now()),
+                        timezone('UTC', now()) + interval '1 hour', FALSE)
+                RETURNING id
+            """), {"id": user.id, "username": f"player{user.telegram_id}"})
+            for user in (first, second)
+        ]
+        connection.execute(text("""
+            INSERT INTO party_pairs (left_id, right_id, matched_at, exchanged_at)
+            VALUES (:left, :right, timezone('UTC', now()), timezone('UTC', now()))
+        """), {"left": ids[0], "right": ids[1]})
+        command.upgrade(config, "0007")
+        assert connection.scalar(text("SELECT count(*) FROM party_contacts")) == 2
+        connection.execute(text("""
+            INSERT INTO fsm_records (key, telegram_id, state, data)
+            VALUES ('legacy_party', :telegram, 'PartyForm:sizes', '{}')
+        """), {"telegram": first.telegram_id})
+
+    service.db.initialize()
+    with service.db.engine.connect() as connection:
+        tables = set(inspect(connection).get_table_names())
+        assert {"party_lobbies", "party_members", "party_offers", "party_lobby_notices"} <= tables
+        assert not {"party_searches", "party_pairs", "party_contacts", "party_notices"} & tables
+        assert not connection.scalar(text("SELECT count(*) FROM fsm_records WHERE key = 'legacy_party'"))
+    assert service.profiles.user(first.id).steam_id == steam.steam_id
+    assert service.profiles.user(second.id).name == second.name
+    assert service.party.state(first.id) == {"lobbies": [], "mine": None, "incoming": [], "outgoing": []}
+    assert not service.party.take_notice()
+
+
+def test_party_capacity_migration_keeps_groups_that_fit(service, users):
+    host, leader, member, guest, another = (users(id) for id in range(2011, 2016))
+    db = service.db
+    with db.engine.begin() as connection:
+        config = Config(str(ROOT / "alembic.ini"))
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0008")
+        lobbies = [
+            connection.scalar(text("""
+                INSERT INTO party_lobbies (leader_id, game_id, capacity, description, expires_at, reminded)
+                VALUES (:leader, 730, 8, '', timezone('UTC', now()) + interval '1 hour', FALSE)
+                RETURNING id
+            """), {"leader": user.id})
+            for user in (host, leader)
+        ]
+        connection.execute(text("""
+            INSERT INTO party_members (user_id, lobby_id, seats, joined_at)
+            VALUES (:user, :lobby, 3, timezone('UTC', now()))
+        """), [{"user": user.id, "lobby": lobby} for user, lobby in
+               ((host, lobbies[0]), (leader, lobbies[1]), (member, lobbies[1]))])
+        connection.execute(text("""
+            INSERT INTO party_offers (sender_id, target_id, seats, created_at)
+            VALUES (:user, :lobby, :seats, timezone('UTC', now()))
+        """), [{"user": user.id, "lobby": lobbies[0], "seats": seats} for user, seats in ((guest, 3), (another, 2))])
+
+    db.initialize()
+    state = service.party.state(host.id)
+    assert (state["mine"]["used"], state["mine"]["capacity"]) == (3, 5)
+    assert [offer["sender"] for offer in state["incoming"]] == [another.name]
+    assert service.party.state(leader.id)["mine"] is None
+    assert service.party.state(member.id)["mine"] is None
+    assert service.profiles.user(member.id).name == member.name
+    with pytest.raises(IntegrityError), db.engine.begin() as connection:
+        connection.execute(text("UPDATE party_lobbies SET capacity = 6 WHERE id = :id"), {"id": lobbies[0]})

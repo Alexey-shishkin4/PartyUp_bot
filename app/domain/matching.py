@@ -150,6 +150,7 @@ def score(a: User, b: User, now: datetime | None = None) -> dict:
             "time": round(time_score, 3),
         },
         "common_games": [ga[key].name for key in common[:5]],
+        "common_game_ids": common[:5],
         "next_overlap": window,
         "algorithm": VERSION,
         "model": VERSION,

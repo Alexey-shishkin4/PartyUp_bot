@@ -9,24 +9,23 @@ from aiogram.fsm.context import FSMContext
 from app.domain.errors import DomainError
 from app.services.fixture_catalog import fixture_definitions
 from app.telegram.cards import profile_text
-from app.telegram.contacts import current_username as resolve_username
+from app.telegram.contacts import ContactUnavailable, format_channels, like_contact_error, match_contacts
 from app.telegram.states import Form
-from app.telegram.ui import USERNAME_REQUIRED, buttons, clear_buttons, menu, require_profile
+from app.telegram.ui import buttons, clear_buttons, menu, require_profile
 
 log = logging.getLogger(__name__)
 
 
 def build_discovery_router(profiles, discovery, cards, feed_view):
     router = Router(name="discovery")
+    contacts = profiles.contacts
 
-    async def peer_contact(bot, peer):
+    async def peer_contact(bot, viewer_id, match_id):
         try:
-            username = await resolve_username(bot, peer)
-        except (TelegramAPIError, TimeoutError):
-            return "Контакт пока недоступен. Попробуй обновить список совпадений позже."
-        if not username:
-            return "У собеседника пока нет @username."
-        return f'Написать в Telegram: <a href="https://t.me/{username}">@{username}</a>'
+            channels = await match_contacts(bot, contacts, discovery, viewer_id, match_id)
+        except ContactUnavailable as error:
+            return str(error)
+        return format_channels(channels) or "У собеседника пока нет @username."
 
     async def show_matches(message, user):
         rows = discovery.matches(user.id)
@@ -34,9 +33,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
             await message.answer("Здесь появятся взаимные симпатии 💜", reply_markup=menu())
         for row in rows[:30]:
             try:
-                peer = discovery.match_peer(user.id, row["id"])
-                contact = await peer_contact(message.bot, peer)
-                discovery.match_peer(user.id, row["id"])
+                contact = await peer_contact(message.bot, user.id, row["id"])
             except DomainError:
                 continue
             await cards.send(
@@ -121,7 +118,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
                 else "Жалоба отправлена. Контакт заблокирован в боте."
             )
             await callback.message.answer(
-                text + " Если вы уже переписываетесь в Telegram, заблокируй собеседника и там."
+                text + " Если вы уже общаетесь, заблокируй собеседника и в мессенджере."
             )
 
     async def show_focus(message, query=""):
@@ -253,8 +250,8 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
         if not peer or (origin == "testreact" and not peer.is_test):
             await callback.message.answer("Анкета больше недоступна.")
             return
-        if kind == "like" and not peer.is_test and not user.username:
-            await message.answer(USERNAME_REQUIRED)
+        if kind == "like" and not peer.is_test and not contacts.can_like(user, user.username):
+            await message.answer(like_contact_error(contacts))
             return
         try:
             result = discovery.react(user.id, peer.id, kind, fresh=True, gallery=origin == "testreact")
@@ -272,22 +269,22 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
                 "Жалоба отправлена в очередь модерации. Анкета также заблокирована для тебя."
             )
         if result["matched"] and result["new"]:
-            mine = await peer_contact(message.bot, user)
-            theirs = await peer_contact(message.bot, peer)
+            match_id = result["match_id"]
             try:
-                discovery.match_peer(user.id, result["match_id"])
+                theirs = await peer_contact(message.bot, user.id, match_id)
             except DomainError:
-                await feed_view.show(callback.message, profiles.user(user.id), replace=True)
-                return
+                theirs = "Контакт можно проверить позже в /matches."
             markup = buttons([[("Открыть совпадения", "match:list")]])
-            hint = (
-                "" if callback.from_user.username else "\nДля обмена добавь @username в настройках Telegram."
-            )
-            await callback.message.answer(
-                f"💜 Взаимная симпатия с {escape(peer.name)}!\n{theirs}" + hint, reply_markup=markup
-            )
             try:
-                discovery.match_peer(peer.id, result["match_id"])
+                discovery.match_peer(user.id, match_id)
+                await callback.message.answer(
+                    f"💜 Взаимная симпатия с {escape(peer.name)}!\n{theirs}", reply_markup=markup
+                )
+                try:
+                    mine = await peer_contact(message.bot, peer.id, match_id)
+                except DomainError:
+                    discovery.match_peer(peer.id, match_id)
+                    mine = "Контакт можно проверить позже в /matches."
                 await message.bot.send_message(
                     peer.telegram_id,
                     f"💜 Взаимная симпатия с {escape(user.name)}!\n{mine}",
@@ -295,7 +292,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
                 )
             except DomainError:
                 pass
-            except TelegramAPIError as error:
+            except (TelegramAPIError, TimeoutError) as error:
                 log.info("Could not deliver a match notification: %s", type(error).__name__)
         await feed_view.show(
             callback.message, profiles.user(user.id), replace=True, allow_undo=kind == "skip"

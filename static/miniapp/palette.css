@@ -169,4 +169,4 @@ button.primary, nav button[aria-current] { --pixel-border: var(--frame-light); }
 }
 #palette-hue::-moz-range-thumb { width: 12px; height: 14px; border: 2px solid white; background: #0004; }
 .palette-actions { justify-content: space-between; flex-wrap: wrap; }
-#palette-hex { width: 9ch; padding: 6px 4px; font: .8rem var(--pixel-label); color: inherit; background: transparent; }
+#palette-hex { width: 9ch; padding: 6px 4px; font: .8rem var(--pixel-label); color: inherit; background: var(--input-bg, transparent); }

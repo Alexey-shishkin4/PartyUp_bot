@@ -60,10 +60,11 @@ function setCardContent(surface, card, remaining) {
   deckField(surface, "schedule").textContent = timeLabel(card);
   deckField(surface, "position").textContent = (cards.length - remaining + 1) + " / " + cards.length;
   renderDeckBio(surface, card.bio || "");
-  const shared = common(card);
-  deckField(surface, "common").replaceChildren(...(shared.length ? shared.map(game => element("span", game, "tag"))
+  const entries = profileGameEntries(card);
+  const shared = entries.filter(game => profile.games.includes(game.name || game));
+  deckField(surface, "common").replaceChildren(...(shared.length ? shared.map(gameTag)
     : [element("span", "Пока нет пересечений", "hint")]));
-  deckField(surface, "games").replaceChildren(...card.games.map(game => element("span", game, "tag")));
+  deckField(surface, "games").replaceChildren(...entries.map(gameTag));
 }
 
 function renderFeed(preferredSlug) {
@@ -109,7 +110,7 @@ function renderEditor() {
   byId("about").value = profile.bio;
   byId("about-summary").textContent = profile.name;
   byId("games-summary").textContent = profile.games.length ? profile.games.length + " выбрано" : "Выбрать игры";
-  const games = new Map(demoCatalog.map(game => [game.name, {...game, id: game.name}]));
+  const games = new Map(demoCatalog.map(game => [game.name, {...game, id: game.name, media_id: game.app_id}]));
   for (const name of [...cards.flatMap(card => card.games), ...profile.games]) {
     if (!games.has(name)) games.set(name, {id: name, name});
   }
@@ -131,6 +132,10 @@ function navigate(tab) {
     else button.removeAttribute("aria-current");
   }
   if (tab === "profile") renderEditor();
+  if (tab === "party") {
+    setPlatformLabel(byId("party-unregistered"), "Открой AltTab в Telegram, чтобы найти тиммейтов.", "telegram");
+    byId("party-unregistered").hidden = false;
+  }
   byId("status").textContent = "";
   syncBackButton();
   window.scrollTo(0, 0);
@@ -146,7 +151,8 @@ function react(kind) {
   renderMatches();
   window.scrollTo(0, 0);
   if (kind === "like" && chosen.incoming_like) {
-    byId("match-message").textContent = "У тебя взаимный лайк с игроком «" + chosen.name + "». Теперь доступен пример Telegram-контакта.";
+    setPlatformLabel(byId("match-message"),
+      "У тебя взаимный лайк с игроком «" + chosen.name + "». Теперь доступен пример Telegram-контакта.", "telegram");
     byId("mutual").showModal();
     syncBackButton();
   }

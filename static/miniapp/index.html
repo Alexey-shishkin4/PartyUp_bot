@@ -19,8 +19,14 @@
   <script defer src="/static/miniapp/swipe.js"></script>
   <script defer src="/static/miniapp/social.js"></script>
   <script defer src="/static/miniapp/zone-picker.js"></script>
+  <script defer src="/static/miniapp/game-media/index.js"></script>
+  <script defer src="/static/miniapp/game-media.js"></script>
+  <script defer src="/static/miniapp/game-accounts.js"></script>
+  <script defer src="/static/miniapp/contacts.js"></script>
   <script defer src="/static/miniapp/game-picker.js"></script>
   <script defer src="/static/miniapp/edition-date.js"></script>
+  <script defer src="/static/miniapp/party-picker.js"></script>
+  <script defer src="/static/miniapp/party-search.js"></script>
   <script defer src="/static/miniapp/{{entry}}.js"></script>
 </head>
 <body data-local-debug="{{local_debug}}">
@@ -117,7 +123,7 @@
               <div class="card-footer">
                 <div class="card-bio"><h3>О себе</h3><p id="bio"></p></div>
                 <div class="hint swipe-hint" id="swipe-help"><span>← Пропуск</span><span>Лайк →</span></div>
-                <small class="hint" id="like-contact-note" hidden>При взаимном лайке вы увидите @username друг друга.</small>
+                <small class="hint" id="like-contact-note" hidden>При взаимном лайке вы увидите контакты друг друга.</small>
               </div>
             </div>
           </div>
@@ -160,6 +166,10 @@
           </div>
         </div>
       </article>
+      <section id="profile-accounts" class="profile-group profile-accounts-summary" hidden aria-labelledby="profile-accounts-title">
+        <div><h2 id="profile-accounts-title">Игровые аккаунты</h2><div id="profile-account-logos"></div></div>
+        <button type="button" id="manage-game-accounts" aria-controls="game-accounts">Управлять аккаунтами</button>
+      </section>
       <form id="editor">
         <details class="profile-group" id="avatar-tools" hidden>
           <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#camera"/></svg></span><strong>Фото</strong><span class="row-value" id="photo-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
@@ -186,7 +196,7 @@
         <section id="registration-accounts" class="profile-group profile-fields" hidden>
           <strong>Игровые аккаунты</strong>
           <div class="tags" id="linked-accounts"></div>
-          <label>Платформа<select id="registration-provider"></select></label>
+          <label><span id="registration-platform-label">Платформа</span><select id="registration-provider"></select></label>
           <label id="registration-identity-label"><span>Профиль</span><input id="registration-identity" maxlength="250" autocomplete="off"></label>
           <button type="button" id="import-registration-account">Подключить</button>
           <small class="hint" id="registration-import-status" role="status"></small>
@@ -213,7 +223,8 @@
           <strong>Сколько ты играл?</strong>
           <div id="playtime-entries" class="profile-fields"></div>
         </section>
-        <label id="consent-line" hidden><span><input id="consent" type="checkbox"> Мне есть 18 лет. Соглашаюсь на публикацию анкеты, обработку данных для подбора и показ моего @username при взаимном лайке. Подробнее в /privacy.</span></label>
+        <button id="registration-contact-settings" type="button" hidden>Способы связи</button>
+        <label id="consent-line" hidden><span><input id="consent" type="checkbox"> Мне есть 18 лет. Соглашаюсь на публикацию анкеты, обработку данных для подбора и показ выбранных контактов при взаимном лайке. Подробнее в /privacy.</span></label>
         <p id="demo-storage" class="hint">Эта анкета хранится только в этом браузере.</p>
         <div class="profile-save">
           <button id="registration-back" type="button" hidden>Назад</button>
@@ -222,22 +233,144 @@
         </div>
       </form>
     </section>
+    <section id="game-accounts" hidden aria-labelledby="game-accounts-title">
+      <div class="heading"><h1 id="game-accounts-title" tabindex="-1">Игровые аккаунты<span>.</span></h1></div>
+      <p id="game-accounts-status" class="status" role="status"></p>
+      <button type="button" id="retry-game-accounts" hidden>Повторить загрузку</button>
+      <div id="game-accounts-lists" hidden>
+        <section aria-labelledby="connected-accounts-title">
+          <h2 id="connected-accounts-title">Подключённые аккаунты</h2>
+          <p class="hint" id="no-connected-accounts" hidden>Пока нет подключённых аккаунтов.</p>
+          <ul id="connected-game-accounts" class="game-account-list"></ul>
+        </section>
+        <section aria-labelledby="available-accounts-title">
+          <h2 id="available-accounts-title">Доступные для подключения</h2>
+          <p class="hint" id="no-available-accounts" hidden></p>
+          <ul id="available-game-accounts" class="game-account-list"></ul>
+        </section>
+      </div>
+    </section>
+    <section id="party" hidden aria-labelledby="party-title">
+      <div class="heading"><h1 id="party-title">+1 · Игровые лобби</h1></div>
+      <p id="party-unregistered" class="panel" hidden>Создай анкету, чтобы вступать в игровые лобби.</p>
+      <p id="party-status" class="status" role="status"></p>
+      <div id="party-active"></div>
+      <div id="party-offers"></div>
+      <div id="party-public" hidden>
+        <h2>Открытые лобби</h2>
+        <div class="party-picker" id="party-lobby-picker">
+          <button id="party-lobby-filter" class="party-game-trigger" type="button" aria-expanded="false"
+                  aria-controls="party-lobby-menu" aria-label="Фильтр по игре" aria-describedby="party-lobby-filter-value">
+            <span class="party-game-glyph" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="5.5"/><path d="m14 14 5 5"/></svg></span>
+            <span id="party-lobby-filter-value" class="party-game-value">Все игры</span>
+            <svg class="icon party-chevron" aria-hidden="true"><use href="#chevron"/></svg>
+          </button>
+          <div id="party-lobby-menu" class="party-game-panel" hidden>
+            <input type="search" role="combobox" aria-label="Поиск по играм" aria-autocomplete="list"
+                   aria-controls="party-lobby-game-list" aria-expanded="true" placeholder="Найти игру" autocomplete="off">
+            <div id="party-lobby-game-list" class="party-game-list" role="listbox" aria-label="Игры для фильтра"></div>
+            <p class="hint party-game-empty" hidden>Такой игры в списке нет.</p>
+          </div>
+        </div>
+        <div id="party-lobbies" class="party-results"></div>
+      </div>
+      <button id="party-new" class="primary" type="button" aria-controls="party-form" aria-expanded="false" hidden>Создать лобби</button>
+      <form id="party-form" class="panel party-form" hidden>
+        <div class="party-field">
+          <label id="party-game-label" for="party-game-trigger">Игра <span class="party-required" aria-hidden="true">*</span></label>
+          <div class="party-picker" id="party-picker">
+            <button id="party-game-trigger" class="party-game-trigger" type="button" aria-expanded="false"
+                    aria-controls="party-game-panel" aria-labelledby="party-game-label party-game-value">
+              <span class="party-game-glyph" aria-hidden="true"><svg class="icon"><use href="#deck-icon"/></svg></span>
+              <span id="party-game-value" class="party-game-value">Выбери игру</span>
+              <svg class="icon party-chevron" aria-hidden="true"><use href="#chevron"/></svg>
+            </button>
+            <div id="party-game-panel" class="party-game-panel" hidden>
+              <input id="party-game-filter" type="search" role="combobox" aria-label="Найти игру"
+                     aria-autocomplete="list" aria-controls="party-game-list" aria-expanded="true"
+                     placeholder="Найти игру" autocomplete="off">
+              <div id="party-game-list" class="party-game-list" role="listbox" aria-label="Игры"></div>
+              <p class="hint party-game-empty" hidden>Такой игры в списке нет.</p>
+            </div>
+          </div>
+        </div>
+        <p id="party-capacity-hint" class="hint"></p>
+        <fieldset class="party-count" aria-describedby="party-capacity-hint">
+          <legend>Сколько вас сейчас, включая тебя?</legend>
+          <div class="party-count-options">
+            <label class="choice"><input type="radio" name="party-seats" value="1" checked required><span>1</span></label>
+            <label class="choice"><input type="radio" name="party-seats" value="2"><span>2</span></label>
+            <label class="choice"><input type="radio" name="party-seats" value="3"><span>3</span></label>
+            <label class="choice"><input type="radio" name="party-seats" value="4"><span>4</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="party-count" aria-describedby="party-capacity-hint">
+          <legend>Сколько игроков ищете?</legend>
+          <div class="party-count-options">
+            <label class="choice"><input type="radio" name="party-wanted" value="1" checked required><span>+1</span></label>
+            <label class="choice"><input type="radio" name="party-wanted" value="2"><span>+2</span></label>
+            <label class="choice"><input type="radio" name="party-wanted" value="3"><span>+3</span></label>
+            <label class="choice"><input type="radio" name="party-wanted" value="4"><span>+4</span></label>
+          </div>
+        </fieldset>
+        <label class="party-field" for="party-description">Описание (необязательно)
+          <textarea id="party-description" rows="3" maxlength="200"></textarea>
+        </label>
+        <article id="party-preview" class="party-preview" aria-label="Предпросмотр лобби" hidden>
+          <div class="party-preview-head"><h2 id="party-preview-game"></h2><p id="party-preview-sizes"></p></div>
+          <div id="party-preview-stats" class="party-stat-list" hidden></div>
+          <p id="party-preview-description" class="party-description" hidden></p>
+        </article>
+        <label class="party-consent"><input id="party-consent" type="checkbox" required>
+          Согласен поделиться контактами из настроек анкеты после принятия заявки или объединения
+        </label>
+        <div class="party-submit">
+          <button id="party-submit" class="primary" type="submit" aria-describedby="party-missing" disabled>Открыть на 60 минут</button>
+          <p id="party-missing" class="hint"></p>
+        </div>
+      </form>
+    </section>
     <p class="status" id="status" role="status"></p>
   </main>
+  <dialog id="party-action-dialog" class="panel" aria-labelledby="party-action-title">
+    <h2 id="party-action-title"></h2>
+    <form id="party-action-form" class="party-form">
+      <div id="party-action-fields" class="party-field"></div>
+      <p id="party-action-status" class="status" role="status"></p>
+      <button class="primary" id="party-action-submit" type="submit">Отправить</button>
+      <button id="party-action-cancel" type="button">Отмена</button>
+    </form>
+  </dialog>
+  <dialog id="game-account-dialog" aria-labelledby="game-account-dialog-title">
+    <h2 id="game-account-dialog-title"></h2>
+    <form id="game-account-form" class="game-account-form">
+      <label id="game-account-identity-field"><span></span><input id="game-account-identity" maxlength="250" autocomplete="off"></label>
+      <p class="hint" id="game-account-confirmation" hidden></p>
+      <small id="game-account-form-status" class="status" role="status"></small>
+      <div class="game-account-actions">
+        <button type="button" id="cancel-game-account">Отмена</button>
+        <button type="submit" id="submit-game-account" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+  <ul id="party-notices" class="party-notices" aria-live="polite" aria-label="Уведомления +1" hidden></ul>
   <nav aria-label="Разделы"><div>
     <button data-tab="feed" aria-current="page"><svg class="icon"><use href="#deck-icon"/></svg>Подбор</button>
     <button data-tab="matches"><svg class="icon"><use href="#heart"/></svg>Взаимности<span id="count" hidden></span></button>
+    <button data-tab="party"><strong class="party-tab-icon" aria-hidden="true">+</strong>+1<span id="party-count" class="segment-count" hidden></span></button>
     <button data-tab="profile"><svg class="icon"><use href="#person"/></svg>Анкета</button>
   </div></nav>
   <dialog id="app-settings" aria-labelledby="settings-title">
     <div class="settings-head"><h2 id="settings-title">Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки">Готово</button></form></div>
     <div class="settings-body">
+      <button id="open-contact-settings" type="button" hidden>Способы связи</button>
       <section aria-labelledby="themes-title"><h3 id="themes-title">Тема оформления</h3>
         <div class="theme-options" aria-label="Тема оформления">
-          <button type="button" data-theme-choice="auto" aria-pressed="true"><span class="theme-swatch swatch-auto" aria-hidden="true"></span>Как в Telegram</button>
+          <button type="button" data-theme-choice="auto" aria-pressed="true">Как в Telegram</button>
           <button type="button" data-theme-choice="dark" aria-pressed="false"><span class="theme-swatch swatch-dark" aria-hidden="true"></span>Тёмная</button>
           <button type="button" data-theme-choice="light" aria-pressed="false"><span class="theme-swatch swatch-light" aria-hidden="true"></span>Светлая</button>
           <button type="button" data-theme-choice="sunset" aria-pressed="false"><span class="theme-swatch swatch-sunset" aria-hidden="true"></span>Закат Вайс-Сити</button>
+          <button type="button" data-theme-choice="soft-pink" aria-pressed="false"><span class="theme-swatch swatch-soft-pink" aria-hidden="true"></span>Нежно-розовая</button>
         </div>
         <details id="palette-editor">
           <summary>Палитра темы</summary>
@@ -267,6 +400,38 @@
         <button id="retry-achievements" type="button" hidden>Повторить</button>
         <ul id="achievement-list" class="achievement-grid"></ul>
       </section>
+      <details class="hint">
+        <summary>Права на игровые изображения</summary>
+        <p>Изображения и товарные знаки принадлежат соответствующим правообладателям.</p>
+        <p>AltTab was created under Riot Games’ Legal Jibber Jabber policy using assets owned by Riot Games.
+          Riot Games does not endorse or sponsor this project.</p>
+        <p>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc.
+          All rights reserved by Epic. This material is not official and is not endorsed by Epic.</p>
+      </details>
+    </div>
+  </dialog>
+  <dialog id="contact-settings" aria-labelledby="contact-settings-title">
+    <div class="settings-head"><h2 id="contact-settings-title">Способы связи</h2><form method="dialog"><button class="subtle">Готово</button></form></div>
+    <div class="settings-body contact-settings-body">
+      <p class="hint">Эти контакты увидят только взаимные симпатии и участники твоего лобби +1 после принятия заявки или объединения.</p>
+      <div class="contact-mode-options" role="group" aria-label="Какие контакты показывать">
+        <button type="button" data-contact-mode="telegram" aria-pressed="false">Только Telegram</button>
+        <button type="button" data-contact-mode="discord" aria-pressed="false">Только Discord</button>
+        <button type="button" data-contact-mode="both" aria-pressed="false">Telegram и Discord</button>
+      </div>
+      <div>
+        <h3 id="contact-discord-heading">Discord</h3>
+        <p id="contact-discord-account"></p>
+        <div class="contact-mode-options">
+          <button type="button" id="start-discord" hidden>Подключить Discord</button>
+          <a id="open-discord" hidden>Продолжить в Discord</a>
+          <button type="button" id="unlink-discord" hidden>Отвязать Discord</button>
+          <button type="button" id="check-discord" hidden>Проверить привязку</button>
+          <button type="button" id="confirm-discord" class="primary" hidden>Подтвердить привязку</button>
+          <button type="button" id="cancel-discord" hidden>Отменить авторизацию</button>
+        </div>
+      </div>
+      <p id="contact-settings-status" class="hint" role="status"></p>
     </div>
   </dialog>
   <dialog id="mutual" aria-labelledby="mutual-title"><div class="match-icon"><svg class="icon"><use href="#heart"/></svg></div>

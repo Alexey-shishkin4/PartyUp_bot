@@ -14,6 +14,7 @@ from .routers.discovery import build_discovery_router
 from .routers.fallback import build_fallback_router
 from .routers.game_accounts import GameAccountFlow
 from .routers.moderation import build_moderation_router
+from .routers.party_search import build_party_router
 from .routers.profiles import build_profile_router
 from .routers.steam import build_steam_router
 from .storage import DatabaseStorage
@@ -28,6 +29,7 @@ def build_bot(
     fetch_deadlock_profile=None,
     fetch_xbox_profile=None,
     fetch_psn_profile=None,
+    discord_oauth=None,
 ):
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     bot.session.middleware.register(log_telegram_request)
@@ -49,9 +51,10 @@ def build_bot(
     private.callback_query.filter(F.message.chat.type == "private")
     private.include_routers(
         build_developer_router(services, settings, cards.send, profile_text, menu),
-        build_common_router(services.profiles, settings),
+        build_common_router(services.profiles, settings, discord_oauth=discord_oauth),
         build_moderation_router(services.moderation, settings),
-        build_profile_router(services.profiles, cards, fetch_steam_profile, game_flow),
+        build_party_router(services.party, services.profiles),
+        build_profile_router(services.profiles, cards, fetch_steam_profile, game_flow, discord_oauth=discord_oauth),
         build_steam_router(services.profiles, services.steam, fetch_steam_profile, game_flow),
         build_discovery_router(services.profiles, services.discovery, cards, feed_view),
         game_flow.build_router(),

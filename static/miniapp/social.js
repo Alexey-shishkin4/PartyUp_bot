@@ -45,8 +45,16 @@ function renderSocialCards(list, cards, openCard, previewPhoto) {
       finally { if (objectUrl) URL.revokeObjectURL(objectUrl); }
     });
     button.querySelector("strong").textContent = `${card.name}, ${card.age}`;
-    button.querySelector("small").textContent = card.is_test ? "Тестовая анкета"
-      : card.games.slice(0, 3).join(" · ") || "Открыть анкету";
+    const games = profileGameEntries(card, {includeExtra: false}).slice(0, 3);
+    const meta = button.querySelector("small");
+    if (!card.is_test && games.length) {
+      games.forEach((game, index) => {
+        if (index) meta.append(" · ");
+        meta.append(setGameLabel(document.createElement("span"), game));
+      });
+    } else {
+      meta.textContent = card.is_test ? "Тестовая анкета" : "Открыть анкету";
+    }
     button.onclick = () => openCard(card);
     row.append(button);
     return row;
@@ -75,12 +83,7 @@ function showSocialCard(card) {
   document.getElementById("liked-name").textContent = `${card.name}, ${card.age}`;
   document.getElementById("liked-about").textContent = card.bio || "Описание пока не заполнено.";
   document.getElementById("liked-test").hidden = !card.is_test;
-  const tags = [...card.games, ...(card.additional_games || [])].map(name => {
-    const tag = document.createElement("span");
-    tag.className = "tag";
-    tag.textContent = name;
-    return tag;
-  });
+  const tags = profileGameEntries(card).map(gameTag);
   document.getElementById("liked-games").replaceChildren(...tags);
   const contact = document.getElementById("liked-contact");
   contact.hidden = true;

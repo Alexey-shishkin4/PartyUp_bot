@@ -10,7 +10,9 @@ RESOURCES = ROOT / "app" / "resources"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True,
+    )
 
     bot_token: str = ""
     miniapp_url: str = ""
@@ -18,6 +20,10 @@ class Settings(BaseSettings):
     miniapp_debug: bool = False
     miniapp_debug_telegram_id: int | None = Field(default=None, gt=0, lt=2**52)
     miniapp_test_feed_telegram_id: int | None = Field(default=None, gt=0, lt=2**52)
+    discord_enabled: bool = False
+    discord_client_id: str = ""
+    discord_client_secret: SecretStr = SecretStr("")
+    discord_redirect_uri: str = ""
 
     @field_validator("miniapp_url")
     @classmethod
@@ -60,6 +66,18 @@ class Settings(BaseSettings):
     def validate_miniapp_debug(self):
         if self.miniapp_debug and self.miniapp_debug_telegram_id is None:
             raise ValueError("Для MINIAPP_DEBUG укажите MINIAPP_DEBUG_TELEGRAM_ID")
+        return self
+
+    @model_validator(mode="after")
+    def validate_discord(self):
+        if self.discord_enabled:
+            if not self.discord_client_id.isascii() or not self.discord_client_id.isdecimal():
+                raise ValueError("Для DISCORD_ENABLED укажите DISCORD_CLIENT_ID")
+            if not self.discord_client_secret.get_secret_value().strip():
+                raise ValueError("Для DISCORD_ENABLED укажите DISCORD_CLIENT_SECRET")
+            if (not self.miniapp_url or self.miniapp_debug
+                    or self.discord_redirect_uri != f"{self.miniapp_url}/discord/callback"):
+                raise ValueError("Укажите DISCORD_REDIRECT_URI равным MINIAPP_URL с суффиксом /discord/callback")
         return self
 
     @property

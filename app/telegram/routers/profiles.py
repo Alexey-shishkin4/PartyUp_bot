@@ -20,10 +20,10 @@ from app.telegram.ui import MAX_PHOTO_SIZE, avatar_buttons, buttons, clear_butto
 from .game_accounts import PROMPTS
 
 
-def build_profile_router(profiles, cards, fetch_steam_profile, game_flow):
+def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, discord_oauth=None):
     router = Router(name="profiles")
     accounts = game_flow.accounts
-    workflow = ProfileForm(profiles, cards, accounts.draft_providers)
+    workflow = ProfileForm(profiles, cards, accounts.draft_providers, discord_oauth=discord_oauth)
 
     async def prompt_draft_account(message, data):
         name = data["draft_provider"]
@@ -162,11 +162,13 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow):
             await workflow.show_field(message, state, field, back="review:open")
         elif field == "publish":
             steam_profile = PublicProfile(**data["draft_steam"]) if data.get("draft_steam") else None
+            telegram_id = callback.from_user.id
+            mode, identity = discord_oauth.draft(telegram_id) if discord_oauth else (None, None)
             try:
                 links = GameLinksDraft.from_state(data)
                 draft, _ = workflow.draft_profile(data, links)
                 user_id = profiles.save_profile(
-                    callback.from_user.id,
+                    telegram_id,
                     draft,
                     callback.from_user.username,
                     photo_file_id=data.get("draft_photo_file_id", PHOTO_UNCHANGED),
@@ -178,15 +180,19 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow):
                     create_only=True,
                     allow_empty_games=data.get("skip_games", False),
                     reported_playtime=data.get("reported_playtime", {}),
+                    contact_mode=mode,
+                    discord_identity=identity,
                 )
             except (ValidationError, DomainError) as error:
                 await message.answer("Не удалось сохранить анкету. " + escape(str(error)[:300]))
                 await workflow.review_profile(message, state)
                 return
+            if discord_oauth:
+                discord_oauth.clear(telegram_id)
             await state.clear()
             extra = (
                 ""
-                if callback.from_user.username
+                if profiles.contacts.can_like(profiles.user(user_id), callback.from_user.username)
                 else "\nЧтобы собеседники могли написать тебе, добавь @username в настройках Telegram."
             )
             await message.answer("Анкета опубликована 💜" + extra, reply_markup=menu())

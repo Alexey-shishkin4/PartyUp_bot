@@ -67,7 +67,8 @@ EDIT_FIELDS = (
 
 
 class ProfileForm:
-    def __init__(self, profiles, cards, draft_providers):
+    def __init__(self, profiles, cards, draft_providers, *, discord_oauth=None):
+        self.discord_oauth = discord_oauth
         self.profiles = profiles
         self.cards = cards
         self.draft_providers = draft_providers
@@ -395,6 +396,12 @@ class ProfileForm:
             [("Опубликовать анкету", "review:publish")],
             [("Изменить", "review:fields"), ("Фото", "review:photo"), ("Описание", "review:bio")],
         ]
+        contact_notice = CONTACT_NOTICE
+        if self.discord_oauth:
+            mode, _ = self.discord_oauth.draft(state.key.user_id)
+            label = {"telegram": "Telegram", "discord": "Discord", "both": "Telegram и Discord"}[mode]
+            contact_notice = f"При взаимном лайке покажем выбранные способы связи · {label}."
+            rows.append([("Способы связи", "contacts:open")])
         rows.extend(self.draft_link_rows(links))
         steam_label = "Изменить ссылку Steam" if data.get("draft_steam") else "Подключить Steam"
         rows.append([(steam_label, "registration:steam")])
@@ -409,7 +416,7 @@ class ProfileForm:
             "<b>Так выглядит твоя анкета</b>\n\n"
             + profile_text(profile)
             + f"\n\n{filters}\n\n"
-            + CONTACT_NOTICE
+            + contact_notice
             + "\nПубликуя анкету, ты соглашаешься на обработку данных для подбора. Подробнее /privacy.",
             buttons(rows),
             draft_photo=photo,

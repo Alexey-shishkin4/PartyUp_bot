@@ -19,7 +19,6 @@ const accountLabels = {
 };
 let ownProfile;
 const photos = new WeakMap();
-const contacts = new Map();
 const socialThumbs = new Map();
 const thumbJobs = [];
 let activeThumbs = 0;
@@ -57,10 +56,11 @@ async function api(path, method = "GET", data) {
 }
 
 function backButton() {
-  const inner = trail.length > 0 || profileMode === "edit" ||
+  const inner = trail.length > 0 || tab === "accounts" || profileMode === "edit" ||
     (profileMode === "create" && registrationStep > 0) || Boolean(openDialog());
   if (localDebug) el("go-back").hidden = !inner;
-  el("go-back").textContent = inner ? "← Назад" : "← В чат";
+  if (inner) el("go-back").textContent = "← Назад";
+  else setPlatformLabel(el("go-back"), "В чат", "telegram");
   if (tg?.isVersionAtLeast("6.1")) {
     if (inner) tg.BackButton.show(); else tg.BackButton.hide();
   }
@@ -69,14 +69,18 @@ function backButton() {
 function goBack() {
   if (busy) return;
   if (openDialog()) openDialog().close();
-  else if (tab === "profile" && profileMode === "edit") navigate("profile", false);
+  else if (tab === "party" && partySearch.closePicker(true)) return;
+  else if (tab === "accounts") {
+    navigate("profile", false);
+    el("manage-game-accounts").focus({preventScroll: true});
+  } else if (tab === "profile" && profileMode === "edit") navigate("profile", false);
   else if (profileMode === "create" && registrationStep > 0) el("registration-back").click();
   else if (trail.length) navigate(trail.pop(), false);
   else tg?.close();
 }
 
 function showTags(slot, games, empty) {
-  slot.replaceChildren(...(games.length ? games.map(name => node("span", name, "tag"))
+  slot.replaceChildren(...(games.length ? games.map(gameTag)
     : [node("span", empty, "hint")]));
 }
 
@@ -165,8 +169,8 @@ function setCardContent(surface, card) {
   const hour = n => String(n % 24).padStart(2, "0") + ":00";
   deckField(surface, "schedule").textContent = card.timezone + (card.schedule_set ?
     " · " + hour(card.start_hour) + "–" + hour(card.end_hour) : "");
-  showTags(deckField(surface, "common"), card.common_games, "Пока нет общих игр");
-  showTags(deckField(surface, "games"), [...card.games, ...card.additional_games], "Игры ещё не выбраны");
+  showTags(deckField(surface, "common"), card.common_game_entries || card.common_games, "Пока нет общих игр");
+  showTags(deckField(surface, "games"), profileGameEntries(card), "Игры ещё не выбраны");
 }
 
 function promotePhoto(target, source) {
@@ -241,20 +245,18 @@ function loadAchievements(force = false) {
   return achievementRequest;
 }
 
-async function showContact(slot, id, refresh = false) {
+async function showContact(slot, id) {
   slot.textContent = "Загружаем контакт…";
   try {
-    if (refresh || !contacts.has(id)) contacts.set(id, api("contact/" + id));
-    const { username } = await contacts.get(id);
-    if (!username) { slot.textContent = "У игрока пока нет @username."; return; }
-    const link = node("a", "@" + username);
-    link.href = "https://t.me/" + username;
-    if (tg) link.onclick = event => { event.preventDefault(); tg.openTelegramLink(link.href); };
-    else { link.target = "_blank"; link.rel = "noopener"; }
-    slot.replaceChildren(link);
+    const data = await api("contact/" + id);
+    if (!data.telegram && data.username) {
+      data.telegram = {label: "@" + data.username, url: "https://t.me/" + data.username};
+    }
+    const links = contactElements(data);
+    slot.replaceChildren(...(links.length ? links : ["У игрока пока нет @username."]));
   } catch (error) {
     const retry = node("button", "Обновить контакт");
-    retry.onclick = () => showContact(slot, id, true);
+    retry.onclick = () => showContact(slot, id);
     slot.replaceChildren(node("small", error.message), retry);
   }
 }
@@ -342,9 +344,14 @@ function registrationPicker(profile, selected) {
   el("registration-found").hidden = !found.length;
   el("found-games").replaceChildren(...found.slice(0, 5).map(game => {
     const time = game.minutes == null ? "часы неизвестны" : `${(game.minutes / 60).toLocaleString("ru", {maximumFractionDigits: 1})} ч`;
-    return node("li", [game.name, time, game.rank].filter(Boolean).join(" · "));
+    const item = setGameLabel(node("li"), {id: game.id, name: game.name});
+    item.append(" · " + time);
+    if (game.rank_info) item.append(" · ", gameRankLabel(game.id, game.rank_info));
+    else if (game.rank) item.append(" · " + game.rank);
+    return item;
   }));
-  el("linked-accounts").replaceChildren(...(profile.linked || []).map(name => node("span", `✓ ${accountLabels[name][0]}`, "tag")));
+  el("linked-accounts").replaceChildren(...(profile.linked || []).map(name =>
+    setPlatformLabel(node("span", undefined, "tag"), "✓ " + accountLabels[name][0], name)));
 }
 
 function showRegistrationStep(step) {
@@ -353,6 +360,7 @@ function showRegistrationStep(step) {
   el("registration-accounts").hidden = step !== 0 || !ownProfile.providers?.length;
   el("games-group").hidden = step !== 1;
   el("registration-playtime").hidden = step !== 2;
+  contactSettings.registrationStep(step === 3);
   el("consent-line").hidden = step !== 3;
   el("consent").required = step === 3;
   el("registration-back").hidden = step === 0;
@@ -373,7 +381,7 @@ function playtimeFields() {
     if (previous.has(input.value)) return previous.get(input.value);
     const group = node("fieldset", "", "profile-fields");
     group.dataset.game = input.value;
-    group.append(node("legend", input.nextElementSibling.textContent));
+    group.append(setGameLabel(node("legend"), {id: Number(input.value), name: input.nextElementSibling.textContent}));
     const choices = node("div", "", "tags");
     for (const [level, title] of [["low", "Мало"], ["medium", "Средне"], ["high", "Много"]]) {
       const option = node("label", "", "choice");
@@ -404,6 +412,7 @@ function reportedPlaytime() {
 function editor(profile) {
   profileMode = profile.registered ? "edit" : "create";
   el("own-card").hidden = true;
+  el("profile-accounts").hidden = true;
   el("editor").hidden = false;
   el("refresh-profile").hidden = true;
   el("profile-title").textContent = profile.registered ? "Изменить анкету" : "Создать анкету";
@@ -423,7 +432,7 @@ function editor(profile) {
   if (profile.registered) {
     for (const id of ["about-group", "zone-group", "purpose-group", "avatar-tools", "games-group"]) el(id).hidden = false;
     for (const id of ["registration-accounts", "registration-found", "registration-playtime",
-      "registration-back", "registration-skip"]) el(id).hidden = true;
+      "registration-back", "registration-skip", "registration-contact-settings"]) el(id).hidden = true;
     renderGamePicker(profile.catalog, profile.game_ids || []);
   } else {
     const provider = el("registration-provider");
@@ -445,6 +454,7 @@ function showProfileCard() {
   if (!ownProfile.registered) { editor(ownProfile); return; }
   el("editor").hidden = true;
   el("own-card").hidden = false;
+  el("profile-accounts").hidden = false;
   el("refresh-profile").hidden = false;
   el("profile-title").textContent = "Моя анкета";
 }
@@ -457,35 +467,53 @@ function renderProfile(profile) {
   el("own-zone").textContent = profile.timezone;
   el("own-purpose").textContent = profile.purpose_label;
   el("own-bio").textContent = profile.bio || "Описание пока не заполнено.";
-  showTags(el("own-games"), [...profile.games, ...profile.additional_games], "Игры ещё не выбраны");
+  showTags(el("own-games"), profileGameEntries(profile), "Игры ещё не выбраны");
+  gameAccounts.preview(profile.linked || []);
   return loadPhoto(el("own-photo"), profile);
 }
 
 function navigate(next, remember = true) {
-  if (remember && next !== tab) trail.push(tab);
+  const previous = tab === "accounts" ? "profile" : tab;
+  if (remember && next !== previous) trail.push(previous);
   profileMode = "card";
   tab = next;
   for (const button of tabs) {
     const selected = next === button.dataset.tab;
     el(button.dataset.tab).hidden = !selected;
-    if (selected) button.setAttribute("aria-current", "page");
+    if (selected || (next === "accounts" && button.dataset.tab === "profile")) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+  el("game-accounts").hidden = tab !== "accounts";
   el("status").textContent = "";
   if (tab === "profile") showProfileCard();
+  if (tab === "accounts") {
+    el("game-accounts-title").focus({preventScroll: true});
+    void gameAccounts.open();
+  }
+  if (tab === "party") partySearch.refresh(true);
+  else partySearch.closePicker();
   backButton();
   window.scrollTo(0, 0);
 }
 
+const partySearch = bindPartySearch(api, () => tab === "party", () => {
+  openDialog()?.close();
+  navigate("party");
+}, backButton);
+
 async function action(task) {
   if (busy) return;
   busy = true;
-  const controls = [...document.querySelectorAll("nav button, #editor button, #again, #refresh-profile, #refresh-matches, #undo-button")];
+  const controls = [...document.querySelectorAll("nav button, #editor button, #again, #refresh-profile, #refresh-matches, #undo-button, #game-accounts button, #game-account-dialog button, #manage-game-accounts")];
   controls.forEach(button => { button.disabled = true; });
   try { await task(); }
   catch (e) { el("status").textContent = e.message; }
   finally { busy = false; controls.forEach(button => { button.disabled = false; }); }
 }
+
+const gameAccounts = bindGameAccounts({api, labels: accountLabels, action, onDialogOpen: backButton,
+  updateProfile: profile => renderProfile({...ownProfile, ...profile})});
+const contactSettings = bindContactSettings(api, backButton);
 
 function react(kind, animation) {
   return action(async () => {
@@ -511,6 +539,7 @@ function react(kind, animation) {
 
 async function prepareTabs() {
   const initial = await api("bootstrap");
+  contactSettings.setEnabled(Boolean(initial.features?.discord));
   el("undo-button").hidden = !initial.can_undo;
   const readyFeed = renderQueue(initial.feed);
   const readyProfile = renderProfile(initial.profile);
@@ -527,7 +556,7 @@ async function start() {
   if (!tg?.initData && !localDebug) {
     el("startup-animation").hidden = true;
     el("startup-spinner").hidden = true;
-    el("loading").querySelector("p").textContent = "Открой AltTab через /miniapp в личном чате с ботом.";
+    setPlatformLabel(el("loading").querySelector("p"), "Открой AltTab через /miniapp в личном чате с ботом.", "telegram");
     el("preview").hidden = false;
     return;
   }
@@ -543,6 +572,8 @@ async function start() {
     tabs.forEach(button => { button.disabled = false; });
     if (!localDebug) el("go-back").hidden = false;
     navigate(ownProfile.registered ? "feed" : "profile", false);
+    partySearch.start();
+    if (new URLSearchParams(location.search).get("view") === "contacts") contactSettings.open();
   } catch (e) {
     el("startup-animation").hidden = true;
     el("startup-spinner").hidden = true;
@@ -560,6 +591,7 @@ bindZonePicker(el("zone"), el("zone-options"));
 el("zone").addEventListener("change", updateEditorSummaries);
 el("avatar-file").addEventListener("change", updateDraftPhoto);
 el("edit-profile").onclick = () => editor(ownProfile);
+el("manage-game-accounts").onclick = () => navigate("accounts", false);
 el("go-back").onclick = goBack;
 el("undo-button").textContent = "Вернуть пропуск";
 el("undo-button").disabled = false;
@@ -567,6 +599,7 @@ el("undo-button").hidden = true;
 el("editor").addEventListener("input", event => { if (event.target.id !== "game-search") updateEditorSummaries(); });
 el("registration-provider").onchange = () => {
   const provider = el("registration-provider").value;
+  setPlatformLabel(el("registration-platform-label"), "Платформа", provider);
   el("registration-identity-label").firstElementChild.textContent = accountLabels[provider]?.[1] || "Профиль";
   el("registration-identity").value = "";
 };
@@ -621,7 +654,6 @@ el("refresh-profile").onclick = () => action(async () => {
 });
 el("refresh-matches").onclick = () => action(async () => {
   const [matches, likes] = await Promise.all([api("matches"), api("likes")]);
-  contacts.clear();
   renderLikes(likes);
   await renderMatches(matches);
 });
@@ -660,7 +692,7 @@ el("editor").onsubmit = event => {
       name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
       timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value, game_ids: ids,
       ...(creating ? {consent: el("consent").checked, linked: ownProfile.linked || [],
-        reported_playtime: reportedPlaytime()} : {})
+        reported_playtime: reportedPlaytime(), contact_mode: contactSettings.mode()} : {})
     });
     let message = creating ? "Анкета опубликована." : "Анкета сохранена.";
     if (file) {

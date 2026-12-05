@@ -10,6 +10,7 @@ from aiogram.utils.token import TokenValidationError, validate_token
 
 from app.config import Settings
 from app.integrations.deadlock import DeadlockClient
+from app.integrations.discord import DiscordOAuth
 from app.integrations.faceit import FaceitClient
 from app.miniapp import miniapp_server
 from app.integrations.fortnite import FortniteClient
@@ -44,11 +45,13 @@ async def run(settings: Settings, *, serve_miniapp=True):
     db = Database(settings.db_url)
     try:
         db.initialize()
-        services = Services(db, include_test_profiles=settings.enable_test_profiles)
+        discord_enabled = settings.discord_enabled and serve_miniapp
+        services = Services(db, include_test_profiles=settings.enable_test_profiles, discord_enabled=discord_enabled)
         if settings.enable_test_profiles or settings.miniapp_test_feed_telegram_id in settings.developers:
             seed_test_profiles(services)
 
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
+            discord_oauth = DiscordOAuth(client, settings) if discord_enabled else None
             steam = SteamClient(settings.steam_api_key, client, OpenDotaClient(client))
             fetch_steam_profile = partial(steam.fetch_profile, public_steam=PublicSteamParser(client))
             fortnite = FortniteClient(
@@ -86,6 +89,7 @@ async def run(settings: Settings, *, serve_miniapp=True):
                 fetch_deadlock_profile=deadlock.fetch,
                 fetch_xbox_profile=xbox.fetch if xbox else None,
                 fetch_psn_profile=psn.fetch if psn else None,
+                discord_oauth=discord_oauth,
             )
             try:
                 me = await bot.me()
@@ -93,9 +97,10 @@ async def run(settings: Settings, *, serve_miniapp=True):
                 server = miniapp_server(
                     settings, services, bot, fetch_steam_profile=fetch_steam_profile,
                     accounts=dispatcher["registration_accounts"],
+                    discord_oauth=discord_oauth, bot_username=me.username,
                 ) if serve_miniapp else nullcontext()
                 async with server:
-                    await run_polling(bot, dispatcher, settings, services.discovery)
+                    await run_polling(bot, dispatcher, settings, services.discovery, party=services.party)
             except TelegramUnauthorizedError:
                 raise SystemExit("Telegram отклонил BOT_TOKEN. Проверьте токен в @BotFather.") from None
             except (TelegramAPIError, ClientDecodeError) as error:
