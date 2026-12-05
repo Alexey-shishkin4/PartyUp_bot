@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 from app.domain.errors import DomainError
+from app.persistence.game_stats import account_version
 from app.domain.faceit import FaceitLookup
 from app.domain.game_links_draft import CheckedSnapshot, RiotLinkDraft
 from app.domain.psn import parse_online_id
@@ -35,18 +36,18 @@ class GameAccounts:
             for row in user.games
         )
 
-    def connected(self, user):
+    async def connected(self, user):
         linked = {}
         for name in self.fetchers:
             if name == "riot":
-                entries = self.riot_entries(user.id)
+                entries = await self.riot_entries(user.id)
                 row = max((row for row in entries.values() if row), key=lambda row: row.checked_at, default=None)
             elif name == "deadlock":
-                row = self.services.deadlock.get(user.id, user.steam_id) if user.steam_id else None
+                row = await self.services.deadlock.get(user.id, user.steam_id) if user.steam_id else None
             elif name == "psn":
                 row = user.game_account("psn")
             else:
-                row = getattr(self.services, name).get(user.id)
+                row = await getattr(self.services, name).get(user.id)
             if row:
                 linked[name] = row
         for name in ("xbox", "psn"):
@@ -55,8 +56,8 @@ class GameAccounts:
                 linked[name] = account
         return linked
 
-    def riot_entries(self, user_id):
-        return {game: self.services.riot.get(user_id, game) for game in RiotGame}
+    async def riot_entries(self, user_id):
+        return {game: await self.services.riot.get(user_id, game) for game in RiotGame}
 
     @staticmethod
     def fresh(checked_at, *, interval=REFRESH_INTERVAL):
@@ -65,7 +66,7 @@ class GameAccounts:
     async def sync_steam(self, user):
         jobs = {}
         if "faceit" in self.fetchers and self.played(user, CS2_APP_ID):
-            row = self.services.faceit.get(user.id)
+            row = await self.services.faceit.get(user.id)
             if not row or row.account.details.get("steam_id") == user.steam_id:
                 jobs["FACEIT"] = self.faceit(user, FaceitLookup("steam_id", user.steam_id), from_steam=True)
         if "deadlock" in self.fetchers and self.played(user, DEADLOCK_APP_ID):
@@ -166,8 +167,8 @@ class GameAccounts:
             await self.deadlock(user)
         return []
 
-    def disconnect(self, user, name):
-        getattr(self.services, name).disconnect(user.id)
+    async def disconnect(self, user, name):
+        await getattr(self.services, name).disconnect(user.id)
 
     async def psn(self, user, online_id, *, account_id=None):
         account = user.game_account("psn")
@@ -179,10 +180,10 @@ class GameAccounts:
         snapshot = await self.fetchers["psn"](
             online_id, account_id=account.external_account_id if same else None,
         )
-        self.services.psn.save(user.id, snapshot, expected=(account.id, account.checked_at) if account else None)
+        await self.services.psn.save(user.id, snapshot, expected=(account.id, account.checked_at) if account else None)
 
     async def xbox(self, user, gamertag, *, xuid=None):
-        account = self.services.xbox.get(user.id)
+        account = await self.services.xbox.get(user.id)
         if xuid is not None and (account is None or account.external_account_id != xuid):
             raise DomainError("Привязка Xbox уже изменилась. Открой «Добавить игры» ещё раз.")
         same = account and (xuid is not None or gamertag.casefold() == account.display_name.casefold())
@@ -190,13 +191,13 @@ class GameAccounts:
             return []
         snapshot = await self.fetchers["xbox"](
             account.display_name if same else gamertag, xuid=account.external_account_id if same else None,
-            previous=self.services.xbox.titles(account.id) if same else (),
+            previous=await self.services.xbox.titles(account.id) if same else (),
         )
-        self.services.xbox.save(user.id, snapshot, expected=(account.id, account.checked_at) if account else None)
+        await self.services.xbox.save(user.id, snapshot, expected=(account.id, account.checked_at) if account else None)
         return ["наигрыша Xbox"] if snapshot.incomplete_stats else []
 
     async def riot(self, user, account):
-        existing = self.riot_entries(user.id)
+        existing = await self.riot_entries(user.id)
         regions = {}
         for game, row in existing.items():
             same = row and row.account.external_account_id == "#".join(account.normalized)
@@ -206,7 +207,7 @@ class GameAccounts:
         snapshots, errors = await self.fetch_riot(account, regions)
         if snapshots:
             expected = {game: row.checked_at if row else None for game, row in existing.items()}
-            self.services.riot.save_account(user.id, account, snapshots, expected)
+            await self.services.riot.save_account(user.id, account, snapshots, expected)
         return [RIOT_GAME_NAMES[game] for game in errors]
 
     async def fetch_riot(self, account, regions):
@@ -227,7 +228,7 @@ class GameAccounts:
         return snapshots, errors
 
     async def pubg(self, user, platform, identity):
-        row = self.services.pubg.get(user.id)
+        row = await self.services.pubg.get(user.id)
         same = row and row.account.details["shard"] == platform and identity.casefold() in {
             row.account.display_name.casefold(), row.account.external_account_id,
         }
@@ -243,10 +244,10 @@ class GameAccounts:
                 account_id=row.account.external_account_id if same else None,
                 need_playtime=need_playtime, need_rank=need_rank,
             )
-            self.services.pubg.save(user.id, stats, expected_checked_at=row.checked_at if row else None)
+            await self.services.pubg.save(user.id, stats, expected_checked_at=row.checked_at if row else None)
 
     async def fortnite(self, user, nickname, account_id=None):
-        row = self.services.fortnite.get(user.id)
+        row = await self.services.fortnite.get(user.id)
         same = row and (
             row.account.external_account_id == account_id or row.account.display_name.casefold() == nickname.casefold()
         )
@@ -256,10 +257,12 @@ class GameAccounts:
         snapshot = await self.fetchers["fortnite"](nickname, account_id=previous_id)
         if same and snapshot.playtime is None and snapshot.activity is None and snapshot.ranks is None:
             raise DomainError("Fortnite временно не отдал статистику. Сохранённые данные доступны в анкете.")
-        self.services.fortnite.save(user.id, snapshot, expected_account_id=previous_id)
+        await self.services.fortnite.save(
+            user.id, snapshot, expected_account_id=previous_id, expected=account_version(row.account if row else None),
+        )
 
     async def faceit(self, user, lookup, *, from_steam=False):
-        row = self.services.faceit.get(user.id)
+        row = await self.services.faceit.get(user.id)
         same = row and (
             (lookup.kind == "steam_id" and lookup.value == row.account.details.get("steam_id"))
             or (lookup.kind == "player_id" and lookup.value == row.account.external_account_id)
@@ -267,7 +270,7 @@ class GameAccounts:
         )
         if not same or not self.fresh(row.checked_at):
             stats = await self.fetchers["faceit"](lookup)
-            self.services.faceit.save(
+            await self.services.faceit.save(
                 user.id, stats, expected_checked_at=row.checked_at if row else None,
                 expected_steam_id=user.steam_id if from_steam else None,
             )
@@ -275,8 +278,8 @@ class GameAccounts:
     async def deadlock(self, user):
         if not user.steam_id:
             raise DomainError("Подключи Steam, чтобы добавить Deadlock.")
-        row = self.services.deadlock.get(user.id, user.steam_id)
+        row = await self.services.deadlock.get(user.id, user.steam_id)
         interval = timedelta(minutes=1) if row and row.matches_count is None else REFRESH_INTERVAL
         if not row or not self.fresh(row.checked_at, interval=interval):
             stats = await self.fetchers["deadlock"](user.steam_id)
-            self.services.deadlock.save(user.id, user.steam_id, stats, expected_checked_at=row.checked_at if row else None)
+            await self.services.deadlock.save(user.id, user.steam_id, stats, expected_checked_at=row.checked_at if row else None)

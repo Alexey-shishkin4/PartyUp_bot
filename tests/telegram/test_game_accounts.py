@@ -46,20 +46,20 @@ async def test_psn_draft_publish_refresh_and_disconnect(service):
         await harness.update(1, callback="game:save")
         await skip_playtime(harness)
         await harness.update(1, callback="review:publish", username="player")
-        user = service.profiles.user_by_telegram(1)
+        user = await service.profiles.user_by_telegram(1)
         account = user.game_account("psn")
         assert account.external_account_id == "1234"
         assert user.game_account("psn").display_name == "PlayerPS"
-        assert "Astro Bot" in service.profiles.public_profile(user)["games"]
+        assert "Astro Bot" in (await service.profiles.public_profile(user))["games"]
         await harness.update(1, callback="accounts:refresh:psn")
         assert calls == [("PlayerPS", None), ("PlayerPS", "1234")]
-        with service.db.session() as session:
-            assert session.get(PsnTitle, (account.id, "PPSA00001")).playtime_seconds == 3670
-            assert session.get(PsnTitle, (account.id, "PPSA00002")).playtime_seconds is None
+        async with service.db.session() as session:
+            assert (await session.get(PsnTitle, (account.id, "PPSA00001"))).playtime_seconds == 3670
+            assert (await session.get(PsnTitle, (account.id, "PPSA00002"))).playtime_seconds is None
         await harness.update(1, callback="accounts:disconnect:psn")
-        assert service.profiles.user_by_telegram(1).game_account("psn") is None
-        with service.db.session() as session:
-            assert session.get(PsnTitle, (account.id, "PPSA00001")) is None
+        assert (await service.profiles.user_by_telegram(1)).game_account("psn") is None
+        async with service.db.session() as session:
+            assert await session.get(PsnTitle, (account.id, "PPSA00001")) is None
     finally:
         await harness.bot.session.close()
 
@@ -81,14 +81,14 @@ async def test_xbox_can_be_connected_by_gamertag_before_publication(service):
     await harness.update(1, callback="game:save")
     await skip_playtime(harness)
     await harness.update(1, callback="review:publish", username="player")
-    user = service.profiles.user_by_telegram(1)
-    assert service.xbox.get(user.id).external_account_id == "123"
-    assert "Halo" in service.profiles.public_profile(user)["games"]
+    user = await service.profiles.user_by_telegram(1)
+    assert (await service.xbox.get(user.id)).external_account_id == "123"
+    assert "Halo" in (await service.profiles.public_profile(user))["games"]
     await harness.bot.session.close()
 
 
 async def test_steam_link_automatically_saves_ranks_then_offers_pubg_and_one_riot_id(service, users):
-    user = users(1)
+    user = await users(1)
     riot_calls = []
     pubg_calls = []
 
@@ -129,8 +129,8 @@ async def test_steam_link_automatically_saves_ranks_then_offers_pubg_and_one_rio
     await harness.update(1, "/steam")
     await harness.update(1, f"https://steamcommunity.com/profiles/{STEAM_ID}")
     assert "Пришли ник или Account ID PUBG" in harness.sent()[-1].text
-    assert service.faceit.get(user.id).details["elo"] == 901
-    assert service.deadlock.get(user.id, STEAM_ID).details["match_seconds"] == 6060
+    assert (await service.faceit.get(user.id)).details["elo"] == 901
+    assert (await service.deadlock.get(user.id, STEAM_ID)).details["match_seconds"] == 6060
     assert not pubg_calls and not riot_calls
 
     await harness.update(1, "PubgPlayer")
@@ -163,7 +163,7 @@ async def test_registration_can_skip_steam_and_riot_then_return_to_add_games(ser
     await harness.update(1, callback="registration:skip")
     await harness.update(1, callback="review:publish")
 
-    user = service.profiles.user_by_telegram(1)
+    user = await service.profiles.user_by_telegram(1)
     assert user and not user.steam_id and not user.games
     assert "Подключить Riot?" in harness.sent()[-1].text
     await harness.update(1, callback="accounts:riot_skip")
@@ -213,18 +213,18 @@ async def test_riot_and_fortnite_appear_in_draft_and_publish_without_refetch(ser
     await restarted.update(1, callback="game:save")
     await skip_playtime(restarted)
     assert "Draft Epic" not in preview and "Draft Riot" not in preview
-    assert service.profiles.user_by_telegram(1) is None
-    with service.db.session() as session:
-        assert session.scalar(select(func.count()).select_from(GameAccount)) == 0
-        assert session.scalar(select(func.count()).select_from(GameStats)) == 0
+    assert await service.profiles.user_by_telegram(1) is None
+    async with service.db.session() as session:
+        assert await session.scalar(select(func.count()).select_from(GameAccount)) == 0
+        assert await session.scalar(select(func.count()).select_from(GameStats)) == 0
 
     await restarted.update(1, callback="review:publish")
     assert len(calls) == 3
-    user = service.profiles.user_by_telegram(1)
+    user = await service.profiles.user_by_telegram(1)
     assert user is not None and not user.steam_id
-    assert service.riot.get(user.id, RiotGame.VALORANT).matches_count == 24
-    assert service.riot.get(user.id, RiotGame.LEAGUE).rank == "Gold II"
-    assert service.fortnite.get(user.id).playtime_minutes == 1200
+    assert (await service.riot.get(user.id, RiotGame.VALORANT)).matches_count == 24
+    assert (await service.riot.get(user.id, RiotGame.LEAGUE)).rank == "Gold II"
+    assert (await service.fortnite.get(user.id)).playtime_minutes == 1200
     assert "Подключить Riot?" not in restarted.sent()[-1].text
     assert "accounts:choose:fortnite" not in repr(restarted.sent()[-1].reply_markup)
 
@@ -255,8 +255,8 @@ async def test_removing_fortnite_from_draft_keeps_manual_games_and_excludes_acco
         await harness.update(1, callback="registration:skip")
     assert "• Fortnite" not in harness.photos_sent()[-1].caption
     await harness.update(1, callback="review:publish")
-    user = service.profiles.user_by_telegram(1)
-    assert user is not None and service.fortnite.get(user.id) is None
+    user = await service.profiles.user_by_telegram(1)
+    assert user is not None and await service.fortnite.get(user.id) is None
 
 
 @pytest.mark.parametrize("remove_faceit", [False, True])
@@ -306,12 +306,12 @@ async def test_steam_faceit_deadlock_and_pubg_can_be_linked_before_publication(s
     assert "PUBG" in harness.sent()[-1].text and "Gold 3" in harness.sent()[-1].text
     await harness.update(1, callback="game:save")
     await skip_playtime(harness)
-    assert service.profiles.user_by_telegram(1) is None
+    assert await service.profiles.user_by_telegram(1) is None
 
     await harness.update(1, callback="review:publish")
     assert calls == ["steam", "faceit", "deadlock", "pubg"]
-    user = service.profiles.user_by_telegram(1)
+    user = await service.profiles.user_by_telegram(1)
     assert user.steam_id == STEAM_ID
-    assert (service.faceit.get(user.id) is None) == remove_faceit
-    assert service.deadlock.get(user.id, STEAM_ID).details["match_seconds"] == 6060
-    assert service.pubg.get(user.id).playtime_minutes == 60
+    assert (await service.faceit.get(user.id) is None) == remove_faceit
+    assert (await service.deadlock.get(user.id, STEAM_ID)).details["match_seconds"] == 6060
+    assert (await service.pubg.get(user.id)).playtime_minutes == 60

@@ -6,26 +6,25 @@ from app.persistence.models import utcnow
 
 
 class PubgProfiles:
-    def __init__(self, db, lock):
+    def __init__(self, db):
         self.db = db
-        self.lock = lock
 
-    def get(self, user_id):
-        with self.db.session() as session:
-            return find_stats(session, user_id, "pubg", PUBG_APP_ID)
+    async def get(self, user_id):
+        async with self.db.session() as session:
+            return await find_stats(session, user_id, "pubg", PUBG_APP_ID)
 
-    def save(self, user_id, stats, *, expected_checked_at):
-        with self.lock, self.db.session.begin() as session:
-            user = writable_user(session, user_id)
-            current = find_stats(session, user_id, "pubg", PUBG_APP_ID)
+    async def save(self, user_id, stats, *, expected_checked_at):
+        async with self.db.session.begin() as session:
+            user = await writable_user(session, user_id)
+            current = await find_stats(session, user_id, "pubg", PUBG_APP_ID)
             if (current.checked_at if current else None) != expected_checked_at:
                 raise DomainError("Профиль PUBG уже изменился. Открой «Добавить игры» ещё раз.")
-            return self.store(session, user, stats, checked_at=utcnow(), current=current)
+            return await self.store(session, user, stats, checked_at=utcnow(), current=current)
 
     @staticmethod
-    def store(session, user, stats, *, checked_at, current=None):
+    async def store(session, user, stats, *, checked_at, current=None):
         identity = stats.account
-        account = replace_account(
+        account = await replace_account(
             session, user, "pubg", identity.account_id,
             replace=bool(current and current.account.details["shard"] != identity.platform),
         )
@@ -50,9 +49,9 @@ class PubgProfiles:
         row.details = details
         return row
 
-    def disconnect(self, user_id):
-        with self.lock, self.db.session.begin() as session:
-            user = writable_user(session, user_id)
+    async def disconnect(self, user_id):
+        async with self.db.session.begin() as session:
+            user = await writable_user(session, user_id)
             account = user.game_account("pubg")
             if account:
                 user.accounts.remove(account)

@@ -24,7 +24,7 @@ def like_contact_error(contacts):
 
 
 async def match_contacts(bot, contacts, discovery, viewer_id, match_id):
-    peer = discovery.match_peer(viewer_id, match_id)
+    peer = await discovery.match_peer(viewer_id, match_id)
     username = None
     telegram_failed = False
     if contacts.permits_telegram(peer):
@@ -32,7 +32,7 @@ async def match_contacts(bot, contacts, discovery, viewer_id, match_id):
             username = await current_username(bot, peer)
         except (TelegramAPIError, TimeoutError):
             telegram_failed = True
-    peer = discovery.match_peer(viewer_id, match_id)
+    peer = await discovery.match_peer(viewer_id, match_id)
     channels = contacts.channels(peer, username)
     if telegram_failed and not channels["discord"]:
         raise ContactUnavailable("Telegram пока не ответил. Попробуй ещё раз.")

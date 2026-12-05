@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
@@ -80,25 +81,29 @@ def genre_weights(game_weights, games):
     return result
 
 
-def schedule_slots(user: User, now: datetime) -> set[int]:
+def schedule_slots(user: User, now: datetime) -> frozenset[int]:
     """Daily local intervals converted at each actual UTC date (including DST).
 
     Half-hour resolution handles non-integer time-zone offsets. An interval that
     crosses midnight belongs to both local dates; the schedule repeats daily.
     """
     if not user.schedule_set:
-        return set()
+        return frozenset()
     base = now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    return _schedule_slots(user.timezone, user.start_hour, user.end_hour, base)
+
+
+@lru_cache(maxsize=256)
+def _schedule_slots(timezone_name, start, end, base):
     slots = set()
-    zone = ZoneInfo(user.timezone)
+    zone = ZoneInfo(timezone_name)
     for index in range(7 * 48):
         local = (base + timedelta(minutes=30 * index)).astimezone(zone)
         hour = local.hour + local.minute / 60
-        start, end = user.start_hour, user.end_hour
         inside = start <= hour < end if start < end else hour >= start or hour < end
         if inside:
             slots.add(index)
-    return slots
+    return frozenset(slots)
 
 
 def score(a: User, b: User, now: datetime | None = None) -> dict:

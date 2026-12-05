@@ -19,7 +19,7 @@ def snapshot(nickname="Test Player"):
 
 
 async def test_fortnite_adds_only_game_and_rank_to_card_and_disconnect_removes_modes(service, users):
-    user = users(1)
+    user = await users(1)
 
     async def fetch(nickname, **_):
         return snapshot(nickname)
@@ -33,23 +33,23 @@ async def test_fortnite_adds_only_game_and_rank_to_card_and_disconnect_removes_m
         text = harness.sent()[-1].text
         assert "Fortnite (Gold I)" in text
         assert all(value not in text for value in ("Test Player", "20 ч", "Zero Build", "30 дней"))
-        saved = service.fortnite.get(user.id)
+        saved = await service.fortnite.get(user.id)
         assert saved.details["favorite_mode"] == "zero_build" and saved.playtime_minutes == 1200
         await harness.update(1, callback="accounts:disconnect:fortnite")
-        assert service.fortnite.get(user.id) is None
-        with service.db.session() as session:
-            assert session.get(GameStats, saved.id) is None
+        assert await service.fortnite.get(user.id) is None
+        async with service.db.session() as session:
+            assert await session.get(GameStats, saved.id) is None
         with pytest.raises(DomainError, match="отключён или изменён"):
-            service.fortnite.save(user.id, snapshot(), expected_account_id="a" * 32)
+            await service.fortnite.save(user.id, snapshot(), expected_account_id="a" * 32)
     finally:
         await harness.bot.session.close()
 
 
-def test_partial_refresh_preserves_known_playtime_ranks_and_the_date_of_activity(service, users):
-    user = users(1)
+async def test_partial_refresh_preserves_known_playtime_ranks_and_the_date_of_activity(service, users):
+    user = await users(1)
     data = snapshot()
-    service.fortnite.save(user.id, data)
-    saved = service.fortnite.save(
+    await service.fortnite.save(user.id, data)
+    saved = await service.fortnite.save(
         user.id,
         FortniteSnapshot(data.account, data.checked_at + timedelta(hours=1)),
         expected_account_id=data.account.account_id,
@@ -58,7 +58,7 @@ def test_partial_refresh_preserves_known_playtime_ranks_and_the_date_of_activity
     assert saved.details["recent_checked_at"] == data.checked_at.isoformat()
     assert saved.details["favorite_mode"] == "zero_build"
     assert saved.details["ranks"]["zero_build"]["rank"] == "Gold I"
-    service.profiles.delete_user(user.telegram_id)
-    assert service.fortnite.get(user.id) is None
-    with service.db.session() as session:
-        assert session.get(GameStats, saved.id) is None
+    await service.profiles.delete_user(user.telegram_id)
+    assert await service.fortnite.get(user.id) is None
+    async with service.db.session() as session:
+        assert await session.get(GameStats, saved.id) is None

@@ -120,27 +120,27 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
     assert "test" not in command_names
     db = Database(postgres_url)
     try:
-        with db.session() as session:
-            assert session.scalar(select(FSMRecord.state).where(FSMRecord.telegram_id == 1)) == "Form:step"
-            assert session.scalar(select(Profile.id).where(Profile.is_test.is_(True)).limit(1)) is None
+        async with db.session() as session:
+            assert await session.scalar(select(FSMRecord.state).where(FSMRecord.telegram_id == 1)) == "Form:step"
+            assert await session.scalar(select(Profile.id).where(Profile.is_test.is_(True)).limit(1)) is None
     finally:
-        db.engine.dispose()
+        await db.engine.dispose()
 
 
 async def test_disabled_testing_hides_existing_fixtures_from_feed_and_old_buttons(service, users):
-    actor = users(1)
-    seed_test_profiles(service)
-    fixture = service.discovery.feed(actor.id, limit=1, test_only=True)[0]["profile"]
+    actor = await users(1)
+    await seed_test_profiles(service)
+    fixture = (await service.discovery.feed(actor.id, limit=1, test_only=True))[0]["profile"]
     production = Services(service.db)
-    assert production.discovery.feed(actor.id) == []
+    assert await production.discovery.feed(actor.id) == []
 
     harness = Harness(production)
     try:
         await harness.update(1, "/test")
         assert "Тестовая лента выключена" in harness.sent()[-1].text
         await harness.update(1, callback=f"react:like:{fixture['id']}")
-        assert service.profiles.user(fixture["id"]).is_test
-        with service.db.session() as db:
-            assert db.get(Reaction, (actor.id, fixture["id"])) is None
+        assert (await service.profiles.user(fixture["id"])).is_test
+        async with service.db.session() as db:
+            assert await db.get(Reaction, (actor.id, fixture["id"])) is None
     finally:
         await harness.bot.session.close()

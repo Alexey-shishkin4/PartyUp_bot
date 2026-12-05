@@ -10,22 +10,24 @@ log = logging.getLogger(__name__)
 
 
 async def deliver_profile_alerts(bot, discovery):
-    for user_id, telegram_id in discovery.pending_profile_alerts():
-        user = discovery.profiles.user(user_id)
-        if not user or not user.notify_new_profiles:
+    for user_id, telegram_id in await discovery.pending_profile_alerts():
+        if not await discovery.feed(user_id, record_impressions=False, real_only=True, availability_only=True):
             continue
-        if not discovery.feed(user_id, record_impressions=False, real_only=True, availability_only=True):
+        claimed_at = await discovery.claim_profile_alert(user_id)
+        if claimed_at is None:
             continue
+        delivered = False
         try:
             await bot.send_message(
-                telegram_id, "В твоём поиске появилась подходящая анкета. Открыть подборку — /find."
+                telegram_id, "В твоём поиске появилась подходящая анкета. Открыть подборку — /find.", request_timeout=8,
             )
+            delivered = True
         except TelegramForbiddenError:
-            pass
-        except TelegramAPIError as error:
+            delivered = True
+        except (TelegramAPIError, TimeoutError) as error:
             log.info("Could not deliver a discovery notification: %s", type(error).__name__)
-            continue
-        discovery.set_profile_alert(user_id, False)
+        finally:
+            await discovery.finish_profile_alert(user_id, claimed_at, delivered=delivered)
 
 
 async def profile_alerts(bot, discovery):

@@ -8,7 +8,7 @@ from tests.telegram.harness import Harness
 
 
 async def test_pubg_saves_both_sections_and_refreshes_only_expired_rank(service, users, monkeypatch):
-    user = users(1001)
+    user = await users(1001)
     account = PubgAccount("account." + "b" * 32, "Example", "steam")
     requests = []
     now = 100.0
@@ -34,12 +34,12 @@ async def test_pubg_saves_both_sections_and_refreshes_only_expired_rank(service,
     await harness.update(1001, callback="accounts:refresh:pubg")
     assert len(requests) == 1
 
-    with service.db.session.begin() as session:
-        row = find_stats(session, user.id, "pubg", PUBG_APP_ID)
+    async with service.db.session.begin() as session:
+        row = await find_stats(session, user.id, "pubg", PUBG_APP_ID)
         row.details = row.details | {"rank_at": (utcnow() - timedelta(minutes=16)).isoformat()}
     now += 20
     await harness.update(1001, callback="accounts:refresh:pubg")
     assert requests[-1] == ("steam", "Example", account.account_id, False, True)
-    assert service.pubg.get(user.id).details["mode_seconds"] == {"solo": 3600, "squad-fpp": 5400}
+    assert (await service.pubg.get(user.id)).details["mode_seconds"] == {"solo": 3600, "squad-fpp": 5400}
     await harness.update(1001, callback="accounts:disconnect:pubg")
-    assert service.pubg.get(user.id) is None
+    assert await service.pubg.get(user.id) is None

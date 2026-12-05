@@ -85,7 +85,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
             return False
 
     async def panel(message, actor):
-        info = dev.stats(actor)
+        info = await dev.stats(actor)
         await message.answer(
             "🛠 <b>Режим разработчика</b>\n"
             f"Анкет: {info['profiles']} · реальных: {info['real']} · тестовых: {info['test']}\n"
@@ -106,7 +106,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
         )
 
     async def listing(message, actor, scope, offset):
-        page = dev.list_profiles(actor, offset, scope)
+        page = await dev.list_profiles(actor, offset, scope)
         rows = []
         for profile in page["profiles"]:
             badge = "🧪" if profile["is_test"] else "👤"
@@ -134,7 +134,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
         )
 
     async def card(message, actor, target):
-        profile = dev.read_profile(actor, target)
+        profile = await dev.read_profile(actor, target)
         status = "заблокирована" if profile["banned"] else "активна" if profile["active"] else "на паузе"
         username = "@" + profile["username"] if profile["username"] else "не указан"
         text = (
@@ -157,7 +157,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
         await send_card(message, profile, text, reply_markup=keyboard(rows))
 
     async def presentation(message, actor, target):
-        profile = dev.read_profile(actor, target)
+        profile = await dev.read_profile(actor, target)
         context = "🛠 Закрытый предпросмотр интерфейса для разработчиков."
         if profile["is_test"]:
             context += "\nДанные анкеты вымышлены; фото — иллюстрация."
@@ -169,7 +169,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
         )
 
     async def fields(message, actor, target):
-        dev.read_profile(actor, target)
+        await dev.read_profile(actor, target)
         items = [(title, f"dev:field:{target}:{field}") for field, (title, _) in FIELDS.items()]
         rows = [items[index : index + 2] for index in range(0, len(items), 2)]
         rows.append([("Назад к анкете", f"dev:profile:{target}")])
@@ -178,11 +178,11 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
     async def games(message, state, actor, query=""):
         data = await state.get_data()
         target = data["target"]
-        dev.read_profile(actor, target)
+        await dev.read_profile(actor, target)
         selected = data["selected"]
         found = [
             game
-            for game in services.profiles.catalog()
+            for game in await services.profiles.catalog()
             if not query or any(query.casefold() in name.casefold() for name in [game.name, *game.aliases])
         ][:12]
         rows = [
@@ -197,7 +197,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
         )
 
     async def preview(message, actor, target):
-        rows = dev.preview(actor, target)
+        rows = await dev.preview(actor, target)
         text = f"🧪 Предпросмотр поиска от анкеты #{target}. Показов, лайков и сообщений от её имени не создаётся.\n"
         if rows:
             text += "\n".join(
@@ -217,7 +217,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
         operation = data.get("operation")
         if operation == "edit":
             target = data["target"]
-            dev.update_profile(actor, target, parse_edit(data["field"], value))
+            await dev.update_profile(actor, target, parse_edit(data["field"], value))
             await state.clear()
             await card(message, actor, target)
         elif operation in {"open", "preview"}:
@@ -235,7 +235,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
                 left, right = map(int, value.replace(",", " ").split())
             except ValueError:
                 raise DomainError("Укажи два ID, например 1 2") from None
-            result = dev.compare(actor, left, right)
+            result = await dev.compare(actor, left, right)
             parts = result["components"]
             await message.answer(
                 f"🧪 #{left} ↔ #{right}\nФильтры: {'подходят' if result['compatible'] else 'не подходят'}\n"
@@ -323,7 +323,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
                 await fields(message, actor, int(parts[2]))
             elif action == "field":
                 target, field = int(parts[2]), parts[3]
-                dev.read_profile(actor, target)
+                await dev.read_profile(actor, target)
                 if field not in FIELDS:
                     raise DomainError("Неизвестное поле")
                 await state.set_state(DeveloperStates.value)
@@ -346,12 +346,12 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
                 field, target = parts[2], int(parts[3])
                 if field not in {"active", "banned"}:
                     raise DomainError("Неизвестный статус")
-                current = dev.read_profile(actor, target)
-                dev.update_profile(actor, target, {field: not current[field]})
+                current = await dev.read_profile(actor, target)
+                await dev.update_profile(actor, target, {field: not current[field]})
                 await card(message, actor, target)
             elif action == "photo":
                 target = int(parts[2])
-                dev.read_profile(actor, target)
+                await dev.read_profile(actor, target)
                 await state.set_state(DeveloperStates.photo)
                 await state.set_data({"target": target})
                 await message.answer(
@@ -368,12 +368,12 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
                 data = await state.get_data()
                 if data.get("target") != target or await state.get_state() != DeveloperStates.photo.state:
                     raise DomainError("Кнопка устарела")
-                dev.set_photo(actor, target, None)
+                await dev.set_photo(actor, target, None)
                 await state.clear()
                 await card(message, actor, target)
             elif action == "games":
                 target = int(parts[2])
-                profile = dev.read_profile(actor, target)
+                profile = await dev.read_profile(actor, target)
                 await state.set_state(DeveloperStates.games)
                 await state.set_data({"target": target, "selected": profile["game_ids"]})
                 await games(message, state, actor)
@@ -383,7 +383,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
                 if data.get("target") != target or await state.get_state() != DeveloperStates.games.state:
                     raise DomainError("Кнопка устарела")
                 if action == "games_save":
-                    dev.set_games(actor, target, data["selected"])
+                    await dev.set_games(actor, target, data["selected"])
                     await state.clear()
                     await card(message, actor, target)
                 else:
@@ -409,17 +409,17 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
             elif action == "presentation":
                 await presentation(message, actor, int(parts[2]))
             elif action == "reset_tests":
-                dev.reset_tests(actor)
+                await dev.reset_tests(actor)
                 await message.answer("Твои тестовые просмотры сброшены.")
                 await panel(message, actor)
             elif action == "diagnostics":
-                info = dev.stats(actor)
+                info = await dev.stats(actor)
                 await message.answer(
                     "🧪 Диагностика\n" + "\n".join(f"{key}: {value}" for key, value in info.items()),
                     reply_markup=keyboard([[("Панель", "dev:home")]]),
                 )
             elif action == "audit":
-                entries = dev.history(actor)
+                entries = await dev.history(actor)
                 text = "🧾 Последние изменения\n" + "\n".join(
                     f"#{row.id} · анкета {row.target_user_id} · {row.action} · разработчик {row.actor_telegram_id}"
                     for row in entries
@@ -456,7 +456,7 @@ def build_developer_router(services, settings, send_card, profile_text, main_men
             await message.answer("Отправь фото до 10 МБ.")
             return
         try:
-            dev.set_photo(message.from_user.id, data["target"], image.file_id)
+            await dev.set_photo(message.from_user.id, data["target"], image.file_id)
             await state.clear()
             await card(message, message.from_user.id, data["target"])
         except DomainError as error:

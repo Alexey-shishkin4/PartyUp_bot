@@ -41,6 +41,7 @@ class User(Base):
     looking_for_game: Mapped[int | None] = mapped_column(BigInteger)
     looking_until: Mapped[datetime | None] = mapped_column(DateTime)
     notify_new_profiles: Mapped[bool] = mapped_column(Boolean, default=False)
+    profile_alert_claimed_at: Mapped[datetime | None] = mapped_column(DateTime)
     name: Mapped[str] = mapped_column(String(40))
     age: Mapped[int] = mapped_column(Integer)
     gender: Mapped[str] = mapped_column(String(16), default="other")
@@ -184,7 +185,7 @@ class Match(Base):
     __tablename__ = "matches"
     id: Mapped[int] = mapped_column(primary_key=True)
     low_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    high_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    high_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     __table_args__ = (UniqueConstraint("low_id", "high_id"),)
 
@@ -274,8 +275,9 @@ class Report(Base):
 
 class Event(Base):
     __tablename__ = "events"
+    __table_args__ = (Index("ix_events_actor_created_at", "actor_id", "created_at"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     target_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(32))
     details: Mapped[dict] = mapped_column(JSON, default=dict)

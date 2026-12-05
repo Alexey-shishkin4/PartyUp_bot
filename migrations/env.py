@@ -1,5 +1,8 @@
+from asyncio import run
+
 from alembic import context
-from sqlalchemy import create_engine, pool
+from sqlalchemy import pool
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings
 from app.persistence.models import Base
@@ -14,6 +17,15 @@ def migrate(connection):
         context.run_migrations()
 
 
+async def run_online():
+    engine = create_async_engine(Settings().db_url, poolclass=pool.NullPool)
+    try:
+        async with engine.connect() as connection:
+            await connection.run_sync(migrate)
+    finally:
+        await engine.dispose()
+
+
 if context.is_offline_mode():
     context.configure(
         url=Settings().db_url,
@@ -26,9 +38,4 @@ if context.is_offline_mode():
 elif "connection" in context.config.attributes:
     migrate(context.config.attributes["connection"])
 else:
-    engine = create_engine(Settings().db_url, poolclass=pool.NullPool)
-    try:
-        with engine.connect() as connection:
-            migrate(connection)
-    finally:
-        engine.dispose()
+    run(run_online())

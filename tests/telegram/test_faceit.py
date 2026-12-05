@@ -18,8 +18,8 @@ STEAM_ID = "76561198000000000"
 
 
 async def test_faceit_links_steam_reads_cached_stats_and_keeps_them_on_refresh_failure(service, users, monkeypatch):
-    user = users(1001)
-    service.steam.save_public_steam(user.id, PublicProfile(STEAM_ID, f"https://steamcommunity.com/profiles/{STEAM_ID}"))
+    user = await users(1001)
+    await service.steam.save_public_steam(user.id, PublicProfile(STEAM_ID, f"https://steamcommunity.com/profiles/{STEAM_ID}"))
     lookups = []
     now = 100.0
     monkeypatch.setattr("app.telegram.routers.game_accounts.time", lambda: now)
@@ -40,30 +40,30 @@ async def test_faceit_links_steam_reads_cached_stats_and_keeps_them_on_refresh_f
     text = harness.sent()[-1].text
     assert "Counter-Strike 2 (FACEIT 9)" in text
     assert "1891" not in text and "PartyUp-Test" not in text
-    assert service.faceit.get(user.id).source == "wok"
+    assert (await service.faceit.get(user.id)).source == "wok"
 
     await harness.update(1001, callback="accounts:refresh:faceit")
     assert lookups == [FaceitLookup("steam_id", STEAM_ID)]
 
-    with service.db.session.begin() as session:
-        find_stats(session, user.id, "faceit", CS2_APP_ID).checked_at = utcnow() - timedelta(minutes=16)
+    async with service.db.session.begin() as session:
+        (await find_stats(session, user.id, "faceit", CS2_APP_ID)).checked_at = utcnow() - timedelta(minutes=16)
     now += 20
     await harness.update(1001, callback="accounts:refresh:faceit")
     assert lookups[-1] == FaceitLookup("player_id", PLAYER_ID, steam_id=STEAM_ID)
     assert "временно недоступна" in harness.sent()[-1].text
-    assert service.faceit.get(user.id).details["elo"] == 1891
+    assert (await service.faceit.get(user.id)).details["elo"] == 1891
 
     await harness.update(1001, callback="accounts:disconnect:faceit")
-    assert service.faceit.get(user.id) is None
+    assert await service.faceit.get(user.id) is None
 
     now += 20
     await harness.update(1001, callback="accounts:choose:faceit")
     await harness.update(1001, "PartyUp-Test")
     assert lookups[-1] == FaceitLookup("nickname", "PartyUp-Test")
-    assert service.faceit.get(user.id)
+    assert await service.faceit.get(user.id)
     await harness.update(1001, "/delete")
     await harness.update(1001, callback="delete:yes")
-    assert service.faceit.get(user.id) is None
+    assert await service.faceit.get(user.id) is None
 
 
 @pytest.mark.parametrize(
@@ -71,7 +71,7 @@ async def test_faceit_links_steam_reads_cached_stats_and_keeps_them_on_refresh_f
     [(f"profiles/{STEAM_ID}", 60), ("id/partyup-test", 60), ("id/partyup-test", 0)],
 )
 async def test_faceit_automatically_reuses_steam_id_from_link(service, users, steam_path, minutes):
-    user = users(1001)
+    user = await users(1001)
     requests = []
 
     def respond(request):
@@ -100,13 +100,13 @@ async def test_faceit_automatically_reuses_steam_id_from_link(service, users, st
         harness = Harness(service, steam=SteamClient("steam-test-key", http), faceit=faceit.fetch)
         await harness.update(1001, "/steam")
         await harness.update(1001, f"https://steamcommunity.com/{steam_path}")
-        assert service.profiles.user(user.id).steam_id == STEAM_ID
+        assert (await service.profiles.user(user.id)).steam_id == STEAM_ID
         calls = [(host, path) for host, path in requests if host == "woksteamapi.com"]
         if minutes == 0:
-            assert service.faceit.get(user.id) is None
+            assert await service.faceit.get(user.id) is None
             assert not calls
             return
-        row = service.faceit.get(user.id)
+        row = await service.faceit.get(user.id)
         assert row.account.details["steam_id"] == STEAM_ID and row.matches_count == 1200
         assert calls == [
             ("woksteamapi.com", "/faceit/data/v4/players"),

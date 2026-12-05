@@ -20,9 +20,8 @@ class DiscordIdentity:
 
 
 class ContactService:
-    def __init__(self, db=None, lock=None, *, discord_enabled=False):
+    def __init__(self, db=None, *, discord_enabled=False):
         self.db = db
-        self.lock = lock
         self.discord_enabled = discord_enabled
 
     @staticmethod
@@ -56,7 +55,7 @@ class ContactService:
         if mode != "telegram" and identity is None:
             raise DomainError("Сначала привяжи и подтверди Discord.")
 
-    def apply(self, session, user, *, mode=None, identity=None, unlink=False):
+    async def apply(self, session, user, *, mode=None, identity=None, unlink=False):
         if not self.discord_enabled:
             raise DomainError("Привязка Discord пока недоступна.")
         mode = self.mode(user) if mode is None else mode
@@ -67,28 +66,28 @@ class ContactService:
         stored = None if unlink else identity or self.identity(user)
         self.validate_mode(mode, stored)
         if identity:
-            self.check_available(session, user.telegram_id, identity)
+            await self.check_available(session, user.telegram_id, identity)
         user.discord_id = stored.id if stored else None
         user.discord_username = stored.username if stored else None
         user.share_username = mode in {"telegram", "both"}
         user.share_discord = mode in {"discord", "both"}
         try:
-            session.flush()
+            await session.flush()
         except IntegrityError as error:
-            if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == "uq_users_discord_id":
+            if getattr(error.orig.__cause__, "constraint_name", None) == "uq_users_discord_id":
                 raise DomainError("Этот Discord уже привязан к другой анкете.") from None
             raise
 
     @staticmethod
-    def check_available(session, telegram_id, identity):
-        owner = session.scalar(select(User.telegram_id).where(User.discord_id == identity.id))
+    async def check_available(session, telegram_id, identity):
+        owner = await session.scalar(select(User.telegram_id).where(User.discord_id == identity.id))
         if owner is not None and owner != telegram_id:
             raise DomainError("Этот Discord уже привязан к другой анкете.")
 
-    def update(self, telegram_id, **changes):
-        with self.lock, self.db.session.begin() as session:
-            user = session.scalar(select(User).where(User.telegram_id == telegram_id).with_for_update())
+    async def update(self, telegram_id, **changes):
+        async with self.db.session.begin() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == telegram_id).with_for_update())
             if not user or user.banned or user.is_test:
                 raise DomainError("Анкета недоступна.")
-            self.apply(session, user, **changes)
+            await self.apply(session, user, **changes)
             return user

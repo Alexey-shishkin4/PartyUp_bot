@@ -67,7 +67,7 @@ async def run(settings, args, developer_id):
             finally:
                 await runner.cleanup()
         finally:
-            db.engine.dispose()
+            await db.engine.dispose()
 
 
 def main():

@@ -28,7 +28,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
         return format_channels(channels) or "У собеседника пока нет @username."
 
     async def show_matches(message, user):
-        rows = discovery.matches(user.id)
+        rows = await discovery.matches(user.id)
         if not rows:
             await message.answer("Здесь появятся взаимные симпатии 💜", reply_markup=menu())
         for row in rows[:30]:
@@ -51,7 +51,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
             )
 
     async def show_test_feed(message, user):
-        rows = discovery.feed(user.id, limit=1, test_only=True)
+        rows = await discovery.feed(user.id, limit=1, test_only=True)
         if not rows:
             await message.answer(
                 "Тестовые анкеты просмотрены.",
@@ -91,23 +91,23 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
         await state.clear()
         user = await require_profile(profiles, message)
         if user:
-            user = profiles.update_telegram_account(message.from_user.id, message.from_user.username)
+            user = await profiles.update_telegram_account(message.from_user.id, message.from_user.username)
             await show_matches(message, user)
 
     @router.callback_query(F.data.startswith("match:"))
     async def match_action(callback, state: FSMContext):
         await callback.answer()
-        user = profiles.user_by_telegram(callback.from_user.id)
+        user = await profiles.user_by_telegram(callback.from_user.id)
         if not user or user.banned:
             return
         _, action, *args = callback.data.split(":")
         if action in {"enable", "list"}:
-            user = profiles.update_telegram_account(callback.from_user.id, callback.from_user.username)
+            user = await profiles.update_telegram_account(callback.from_user.id, callback.from_user.username)
             await show_matches(callback.message, user)
         elif action in {"block", "report"}:
             try:
-                peer = discovery.match_peer(user.id, int(args[0]))
-                discovery.react(user.id, peer.id, action)
+                peer = await discovery.match_peer(user.id, int(args[0]))
+                await discovery.react(user.id, peer.id, action)
             except (DomainError, IndexError, ValueError) as error:
                 await callback.message.answer(escape(str(error)))
                 return
@@ -122,7 +122,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
             )
 
     async def show_focus(message, query=""):
-        catalog = profiles.catalog()
+        catalog = await profiles.catalog()
         needle = query.casefold()
         games = [
             game for game in catalog if any(needle in name.casefold() for name in [game.name, *game.aliases])
@@ -156,27 +156,27 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
 
     @router.callback_query(F.data == "alert:off")
     async def disable_alert(callback):
-        user = profiles.user_by_telegram(callback.from_user.id)
+        user = await profiles.user_by_telegram(callback.from_user.id)
         if user:
-            discovery.set_profile_alert(user.id, False)
+            await discovery.set_profile_alert(user.id, False)
         await callback.answer("Уведомление отключено")
         await clear_buttons(callback.message)
 
     @router.callback_query(F.data.startswith("focus:") | F.data.startswith("feed:"))
     async def discovery_action(callback, state: FSMContext):
-        user = profiles.user_by_telegram(callback.from_user.id)
+        user = await profiles.user_by_telegram(callback.from_user.id)
         if not user or user.banned:
             await callback.answer("Анкета недоступна.")
             return
         scope, action, *args = callback.data.split(":")
         message = callback.message
         if action == "undo":
-            target = discovery.undo_skip(user.id)
+            target = await discovery.undo_skip(user.id)
             if target is None:
                 await callback.answer("Можно вернуть только последний пропуск.", show_alert=True)
                 return
             await callback.answer("Пропуск отменён")
-            if discovery.feed(user.id, limit=1, record_impressions=False, preferred_id=target):
+            if await discovery.feed(user.id, limit=1, record_impressions=False, preferred_id=target):
                 await feed_view.show(message, user, replace=True, preferred_id=target)
             else:
                 await message.answer("Анкета больше не подходит под текущий поиск или недоступна.")
@@ -188,24 +188,24 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
                 return
             if action not in {"game", "clear"}:
                 return
-            discovery.set_current_game(user.id, int(args[0]) if action == "game" else None)
+            await discovery.set_current_game(user.id, int(args[0]) if action == "game" else None)
             await state.clear()
-            await feed_view.show(message, profiles.user(user.id), replace=True)
+            await feed_view.show(message, await profiles.user(user.id), replace=True)
         elif action == "focus":
             await state.clear()
             await state.set_state(Form.focus)
             await show_focus(message)
         elif action in {"alert_on", "alert_off"}:
             enabled = action == "alert_on"
-            discovery.set_profile_alert(user.id, enabled)
+            await discovery.set_profile_alert(user.id, enabled)
             await message.answer(
                 "Сообщу один раз, когда появится подходящая анкета." if enabled else "Уведомление отключено."
             )
-            await feed_view.show(message, profiles.user(user.id), replace=True)
+            await feed_view.show(message, await profiles.user(user.id), replace=True)
         elif action == "resume":
             if not user.active:
-                profiles.toggle_active(user.id)
-            await feed_view.show(message, profiles.user(user.id), replace=True)
+                await profiles.toggle_active(user.id)
+            await feed_view.show(message, await profiles.user(user.id), replace=True)
 
     @router.message(Command("test"))
     async def test_profiles(message, state: FSMContext):
@@ -230,11 +230,11 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
             await callback.answer("Тестовая лента выключена.")
             return
         await callback.answer()
-        user = profiles.user_by_telegram(callback.from_user.id)
+        user = await profiles.user_by_telegram(callback.from_user.id)
         if not user or user.banned:
             return
         await state.clear()
-        discovery.reset_test_reactions(user.id)
+        await discovery.reset_test_reactions(user.id)
         await callback.message.edit_reply_markup(reply_markup=None)
         await show_test_feed(callback.message, user)
 
@@ -242,11 +242,11 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
     async def react(callback):
         message = callback.message
         await callback.answer()
-        user = profiles.update_telegram_account(callback.from_user.id, callback.from_user.username)
+        user = await profiles.update_telegram_account(callback.from_user.id, callback.from_user.username)
         if not user or user.banned:
             return
         origin, kind, target = callback.data.split(":")
-        peer = profiles.user(int(target))
+        peer = await profiles.user(int(target))
         if not peer or (origin == "testreact" and not peer.is_test):
             await callback.message.answer("Анкета больше недоступна.")
             return
@@ -254,7 +254,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
             await message.answer(like_contact_error(contacts))
             return
         try:
-            result = discovery.react(user.id, peer.id, kind, fresh=True, gallery=origin == "testreact")
+            result = await discovery.react(user.id, peer.id, kind, fresh=True, gallery=origin == "testreact")
         except DomainError as error:
             await callback.message.answer(escape(str(error)))
             return
@@ -262,7 +262,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
             await clear_buttons(callback.message)
             if kind == "like":
                 await callback.message.answer("Тестовый лайк сохранён ✓")
-            await show_test_feed(callback.message, profiles.user(user.id))
+            await show_test_feed(callback.message, await profiles.user(user.id))
             return
         if kind == "report":
             await callback.message.answer(
@@ -276,14 +276,14 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
                 theirs = "Контакт можно проверить позже в /matches."
             markup = buttons([[("Открыть совпадения", "match:list")]])
             try:
-                discovery.match_peer(user.id, match_id)
+                await discovery.match_peer(user.id, match_id)
                 await callback.message.answer(
                     f"💜 Взаимная симпатия с {escape(peer.name)}!\n{theirs}", reply_markup=markup
                 )
                 try:
                     mine = await peer_contact(message.bot, peer.id, match_id)
                 except DomainError:
-                    discovery.match_peer(peer.id, match_id)
+                    await discovery.match_peer(peer.id, match_id)
                     mine = "Контакт можно проверить позже в /matches."
                 await message.bot.send_message(
                     peer.telegram_id,
@@ -295,7 +295,7 @@ def build_discovery_router(profiles, discovery, cards, feed_view):
             except (TelegramAPIError, TimeoutError) as error:
                 log.info("Could not deliver a match notification: %s", type(error).__name__)
         await feed_view.show(
-            callback.message, profiles.user(user.id), replace=True, allow_undo=kind == "skip"
+            callback.message, await profiles.user(user.id), replace=True, allow_undo=kind == "skip"
         )
 
     @router.message(Form.focus, F.text, ~F.text.startswith("/"))

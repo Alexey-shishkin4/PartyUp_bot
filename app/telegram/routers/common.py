@@ -127,7 +127,7 @@ def build_common_router(profiles, settings, *, discord_oauth=None):
         await callback.answer()
         if callback.data == "delete:yes":
             await state.clear()
-            profiles.delete_user(callback.from_user.id)
+            await profiles.delete_user(callback.from_user.id)
             if discord_oauth:
                 discord_oauth.clear(callback.from_user.id)
             await callback.message.answer("Данные удалены. /start — создать новую анкету.")

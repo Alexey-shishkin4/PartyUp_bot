@@ -17,7 +17,10 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const dialogFields = el("party-action-fields");
   const dialogStatus = el("party-action-status");
   const dialogSubmit = el("party-action-submit");
-  const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => render(payload));
+  const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => {
+    render(payload);
+    void refresh(true);
+  });
   const chooseGame = "Выберите игру.";
   const announced = new Set();
   const expanded = new Set();
@@ -452,7 +455,8 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
         const {notices: items} = await api("party/notices");
         return announce(items);
       }
-      const state = await api("party");
+      const game = selectedGame();
+      const state = await api(game ? "party?game=" + game.id : "party");
       announce(state.notices);
       if (isOpen()) {
         render(state);

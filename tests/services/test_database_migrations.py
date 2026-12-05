@@ -9,29 +9,32 @@ from app.domain.faceit import FaceitStats
 from app.persistence.database import Database
 
 
-def test_alembic_schema_matches_models_and_initialization_is_idempotent(service, users):
-    user = users(1001)
+async def test_alembic_schema_matches_models_and_initialization_is_idempotent(service, users):
+    user = await users(1001)
     stats = FaceitStats("1efd000a-30e6-408b-8aaa-dd8219860b4b", "PartyUp-Test", 9, 1891, 1200, 654, 54.5)
-    service.faceit.save(user.id, stats, expected_checked_at=None)
-    service.db.initialize()
+    await service.faceit.save(user.id, stats, expected_checked_at=None)
+    await service.db.initialize()
 
-    with service.db.engine.begin() as connection:
+    def check_schema(connection):
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
         schema = inspect(connection)
         assert {"user_games", "game_accounts", "game_stats", "games", "users"} <= set(schema.get_table_names())
         assert "coop" not in {column["name"] for column in schema.get_columns("games")}
-    profile = service.faceit.get(user.id)
+
+    async with service.db.engine.begin() as connection:
+        await connection.run_sync(check_schema)
+    profile = await service.faceit.get(user.id)
     assert profile.account.external_account_id == stats.player_id
     assert profile.details["elo"] == stats.elo
 
 
-def test_alembic_upgrade_preserves_the_existing_game_catalog(postgres_url):
+async def test_alembic_upgrade_preserves_the_existing_game_catalog(postgres_url):
     db = Database(postgres_url)
     try:
-        with db.engine.begin() as connection:
+        def create_initial_catalog(connection):
             config = Config(str(ROOT / "alembic.ini"))
             config.attributes["connection"] = connection
             command.upgrade(config, "0001")
@@ -39,19 +42,25 @@ def test_alembic_upgrade_preserves_the_existing_game_catalog(postgres_url):
                 "INSERT INTO games (app_id, name, slug, genres, aliases, coop) "
                 "VALUES (730, 'Existing CS2 entry', 'counter-strike-2', '[]', '[]', TRUE)"
             ))
-        db.initialize()
-        with db.engine.connect() as connection:
-            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
+
+        async with db.engine.begin() as connection:
+            await connection.run_sync(create_initial_catalog)
+        await db.initialize()
+        def check_catalog(connection):
+            assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
             assert connection.scalar(text("SELECT name FROM games WHERE app_id = 730")) == "Existing CS2 entry"
+
+        async with db.engine.connect() as connection:
+            await connection.run_sync(check_catalog)
     finally:
-        db.engine.dispose()
+        await db.engine.dispose()
 
 
-def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, users, steam_library):
+async def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, users, steam_library):
     db = service.db
-    user = users(1001)
-    steam = steam_library(user.id, [{"appid": 570, "playtime_forever": 240, "playtime_2weeks": 60}])
-    with db.engine.begin() as connection:
+    user = await users(1001)
+    steam = await steam_library(user.id, [{"appid": 570, "playtime_forever": 240, "playtime_2weeks": 60}])
+    def create_legacy_schema(connection):
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.downgrade(config, "0001")
@@ -89,20 +98,23 @@ def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, user
             "INSERT INTO fsm_records VALUES ('draft', :telegram, 'Form:games', json_build_object('selected', ARRAY[570]))"
         ), {"telegram": user.telegram_id})
 
-    db.initialize()
-    db.initialize()
+    async with db.engine.begin() as connection:
+        await connection.run_sync(create_legacy_schema)
 
-    migrated = service.profiles.user(user.id)
+    await db.initialize()
+    await db.initialize()
+
+    migrated = await service.profiles.user(user.id)
     assert migrated.name == user.name
     assert migrated.steam_id == steam.steam_id
     assert migrated.game_account("riot").external_account_id == "latest#eu"
     assert migrated.game_account("riot").details["previous_profiles"][0]["match_count"] == 54
-    assert set(service.profiles.public_profile(migrated)["games"]) == {"Dota 2 (Властелин I)", "Valorant (Platinum 3)"}
-    with db.engine.connect() as connection:
+    assert set((await service.profiles.public_profile(migrated))["games"]) == {"Dota 2 (Властелин I)", "Valorant (Platinum 3)"}
+    def check_legacy_records(connection):
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.check(config)
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0010"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0012"
         assert connection.scalar(text("SELECT data FROM fsm_records WHERE key = 'draft'")) == {"selected": [570]}
         assert connection.execute(text(
             "SELECT minutes, recent_minutes, dota_match_minutes FROM user_games WHERE user_id = :id AND game_id = 570"
@@ -110,26 +122,35 @@ def test_upgrade_from_pre_alembic_preserves_profiles_and_game_data(service, user
         assert connection.scalar(text("SELECT playtime_minutes FROM game_stats WHERE game_id = 570")) == 120
         assert "riot_profiles" not in inspect(connection).get_table_names()
 
+    async with db.engine.connect() as connection:
+        await connection.run_sync(check_legacy_records)
 
-def test_unknown_unversioned_schema_is_left_untouched(postgres_url):
+
+async def test_unknown_unversioned_schema_is_left_untouched(postgres_url):
     db = Database(postgres_url)
     try:
-        with db.engine.begin() as connection:
+        def create_unknown_schema(connection):
             connection.exec_driver_sql("CREATE TABLE users (id INTEGER PRIMARY KEY)")
             connection.exec_driver_sql("INSERT INTO users VALUES (17)")
+
+        async with db.engine.begin() as connection:
+            await connection.run_sync(create_unknown_schema)
         with pytest.raises(RuntimeError, match="не соответствует поддерживаемой старой схеме"):
-            db.initialize()
-        with db.engine.connect() as connection:
+            await db.initialize()
+        def check_unknown_schema(connection):
             assert connection.scalar(text("SELECT id FROM users")) == 17
             assert inspect(connection).get_table_names() == ["users"]
+
+        async with db.engine.connect() as connection:
+            await connection.run_sync(check_unknown_schema)
     finally:
-        db.engine.dispose()
+        await db.engine.dispose()
 
 
-def test_party_migration_drops_legacy_history_and_preserves_profiles(service, users, steam_library):
-    first, second = users(2001), users(2002)
-    steam = steam_library(first.id, [{"appid": 730, "playtime_forever": 280}])
-    with service.db.engine.begin() as connection:
+async def test_party_migration_drops_legacy_history_and_preserves_profiles(service, users, steam_library):
+    first, second = await users(2001), await users(2002)
+    steam = await steam_library(first.id, [{"appid": 730, "playtime_forever": 280}])
+    def create_legacy_searches(connection):
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.downgrade(config, "0006")
@@ -154,22 +175,28 @@ def test_party_migration_drops_legacy_history_and_preserves_profiles(service, us
             VALUES ('legacy_party', :telegram, 'PartyForm:sizes', '{}')
         """), {"telegram": first.telegram_id})
 
-    service.db.initialize()
-    with service.db.engine.connect() as connection:
+    async with service.db.engine.begin() as connection:
+        await connection.run_sync(create_legacy_searches)
+
+    await service.db.initialize()
+    def check_party_schema(connection):
         tables = set(inspect(connection).get_table_names())
         assert {"party_lobbies", "party_members", "party_offers", "party_lobby_notices"} <= tables
         assert not {"party_searches", "party_pairs", "party_contacts", "party_notices"} & tables
         assert not connection.scalar(text("SELECT count(*) FROM fsm_records WHERE key = 'legacy_party'"))
-    assert service.profiles.user(first.id).steam_id == steam.steam_id
-    assert service.profiles.user(second.id).name == second.name
-    assert service.party.state(first.id) == {"lobbies": [], "mine": None, "incoming": [], "outgoing": []}
-    assert not service.party.take_notice()
+
+    async with service.db.engine.connect() as connection:
+        await connection.run_sync(check_party_schema)
+    assert (await service.profiles.user(first.id)).steam_id == steam.steam_id
+    assert (await service.profiles.user(second.id)).name == second.name
+    assert await service.party.state(first.id) == {"lobbies": [], "mine": None, "incoming": [], "outgoing": []}
+    assert not await service.party.take_notice()
 
 
-def test_party_capacity_migration_keeps_groups_that_fit(service, users):
-    host, leader, member, guest, another = (users(id) for id in range(2011, 2016))
+async def test_party_capacity_migration_keeps_groups_that_fit(service, users):
+    host, leader, member, guest, another = [await users(id) for id in range(2011, 2016)]
     db = service.db
-    with db.engine.begin() as connection:
+    def create_legacy_lobbies(connection):
         config = Config(str(ROOT / "alembic.ini"))
         config.attributes["connection"] = connection
         command.downgrade(config, "0008")
@@ -190,13 +217,21 @@ def test_party_capacity_migration_keeps_groups_that_fit(service, users):
             INSERT INTO party_offers (sender_id, target_id, seats, created_at)
             VALUES (:user, :lobby, :seats, timezone('UTC', now()))
         """), [{"user": user.id, "lobby": lobbies[0], "seats": seats} for user, seats in ((guest, 3), (another, 2))])
+        return lobbies
 
-    db.initialize()
-    state = service.party.state(host.id)
+    async with db.engine.begin() as connection:
+        lobbies = await connection.run_sync(create_legacy_lobbies)
+
+    await db.initialize()
+    state = await service.party.state(host.id)
     assert (state["mine"]["used"], state["mine"]["capacity"]) == (3, 5)
     assert [offer["sender"] for offer in state["incoming"]] == [another.name]
-    assert service.party.state(leader.id)["mine"] is None
-    assert service.party.state(member.id)["mine"] is None
-    assert service.profiles.user(member.id).name == member.name
-    with pytest.raises(IntegrityError), db.engine.begin() as connection:
+    assert (await service.party.state(leader.id))["mine"] is None
+    assert (await service.party.state(member.id))["mine"] is None
+    assert (await service.profiles.user(member.id)).name == member.name
+    def reject_oversize(connection):
         connection.execute(text("UPDATE party_lobbies SET capacity = 6 WHERE id = :id"), {"id": lobbies[0]})
+
+    with pytest.raises(IntegrityError):
+        async with db.engine.begin() as connection:
+            await connection.run_sync(reject_oversize)

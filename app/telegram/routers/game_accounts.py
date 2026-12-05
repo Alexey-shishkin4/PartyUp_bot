@@ -45,7 +45,7 @@ class GameAccountFlow:
     async def begin(self, message, state, user):
         if not self.accounts.fetchers:
             return
-        linked = self.accounts.connected(user)
+        linked = await self.accounts.connected(user)
         if "pubg" in self.accounts.fetchers and "pubg" not in linked and self.accounts.played(user, PUBG_APP_ID):
             await self.ask(message, state, "pubg", after="riot")
         else:
@@ -53,7 +53,7 @@ class GameAccountFlow:
 
     async def offer_riot(self, message, state, user, linked=None):
         if linked is None:
-            linked = self.accounts.connected(user)
+            linked = await self.accounts.connected(user)
         if "riot" not in self.accounts.fetchers or "riot" in linked:
             await self.show_add(message, state, user)
             return
@@ -76,7 +76,7 @@ class GameAccountFlow:
 
     async def show_add(self, message, state, user):
         await state.set_state(None)
-        linked = self.accounts.connected(user)
+        linked = await self.accounts.connected(user)
         rows = [] if user.steam_id else [[("Подключить Steam", "steam:open")]]
         rows += [
             [(label, f"accounts:choose:{name}")]
@@ -92,7 +92,7 @@ class GameAccountFlow:
     async def show_manage(self, message, state, user):
         await state.set_state(None)
         rows = [[("Steam", "steam:open")]] if user.steam_id else []
-        rows += [[(NAMES[name], f"accounts:manage:{name}")] for name in self.accounts.connected(user)]
+        rows += [[(NAMES[name], f"accounts:manage:{name}")] for name in await self.accounts.connected(user)]
         rows.append([("← Добавить игры", "accounts:open")])
         await message.answer("Подключённые аккаунты", reply_markup=buttons(rows))
 
@@ -158,12 +158,12 @@ class GameAccountFlow:
             if missing:
                 status += " Пока не удалось получить данные для " + ", ".join(missing) + "."
             await message.answer(status, reply_markup=buttons([[("Моя анкета", "edit:profile")]]))
-            await self.advance(message, state, self.profiles.user(user.id), data.get("account_after"))
+            await self.advance(message, state, await self.profiles.user(user.id), data.get("account_after"))
 
         @router.callback_query(F.data.startswith("accounts:"))
         async def account_action(callback, state: FSMContext):
             await callback.answer()
-            user = self.profiles.user_by_telegram(callback.from_user.id)
+            user = await self.profiles.user_by_telegram(callback.from_user.id)
             if not user or user.banned:
                 return
             message = callback.message
@@ -197,7 +197,7 @@ class GameAccountFlow:
         return router
 
     async def selected_action(self, message, state, user, action, name):
-        row = self.accounts.connected(user).get(name)
+        row = (await self.accounts.connected(user)).get(name)
         if action == "choose" and not row and name in PROMPTS:
             await self.ask(message, state, name)
         elif action == "change" and row and name in PROMPTS:
@@ -205,8 +205,8 @@ class GameAccountFlow:
         elif action == "manage" and row:
             await self.show_account(message, state, name)
         elif action == "disconnect" and row:
-            self.accounts.disconnect(user, name)
-            await self.show_manage(message, state, self.profiles.user(user.id))
+            await self.accounts.disconnect(user, name)
+            await self.show_manage(message, state, await self.profiles.user(user.id))
         elif (action == "refresh" and row) or (action == "choose" and name == "deadlock" and user.steam_id):
             if not await self.attempt(message, state, name):
                 return

@@ -40,7 +40,7 @@ def format_rank(ranks):
 
 async def send_party_notices(bot, party):
     for _ in range(50):
-        notice = party.take_notice()
+        notice = await party.take_notice()
         if notice is None:
             return
         game = escape(notice["game"])
@@ -67,7 +67,7 @@ async def send_party_notices(bot, party):
             await bot.send_message(notice["telegram_id"], text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
                                    request_timeout=8)
         except TelegramRetryAfter as error:
-            party.retry_notice(notice["id"], error.retry_after, [contact["user_id"] for contact in contacts])
+            await party.retry_notice(notice["id"], error.retry_after, [contact["user_id"] for contact in contacts])
             return
         except TelegramForbiddenError:
             pass
@@ -79,7 +79,7 @@ async def party_notifications(bot, party):
     while True:
         party.changed.clear()
         try:
-            party.tick()
+            await party.tick()
             await send_party_notices(bot, party)
         except SQLAlchemyError as error:
             log.warning("Party notification worker failed (%s)", type(error).__name__)

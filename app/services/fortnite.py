@@ -1,33 +1,34 @@
 from app.domain.errors import DomainError
 from app.domain.fortnite import favorite_rank_mode
 from app.domain.games import FORTNITE_GAME_ID
-from app.persistence.game_stats import find_stats, replace_account, save_stats, writable_user
+from app.persistence.game_stats import UNSPECIFIED, account_version, find_stats, replace_account, save_stats, writable_user
 
 
 class FortniteProfiles:
-    def __init__(self, db, lock):
+    def __init__(self, db):
         self.db = db
-        self.lock = lock
 
-    def get(self, user_id):
-        with self.db.session() as session:
-            return find_stats(session, user_id, "epic", FORTNITE_GAME_ID)
+    async def get(self, user_id):
+        async with self.db.session() as session:
+            return await find_stats(session, user_id, "epic", FORTNITE_GAME_ID)
 
-    def save(self, user_id, snapshot, *, expected_account_id=None):
-        with self.lock, self.db.session.begin() as session:
-            user = writable_user(session, user_id)
-            current = find_stats(session, user_id, "epic", FORTNITE_GAME_ID)
+    async def save(self, user_id, snapshot, *, expected_account_id=None, expected=UNSPECIFIED):
+        async with self.db.session.begin() as session:
+            user = await writable_user(session, user_id)
+            current = await find_stats(session, user_id, "epic", FORTNITE_GAME_ID)
+            if expected is not UNSPECIFIED and account_version(current.account if current else None) != expected:
+                raise DomainError("Профиль Fortnite уже отключён или изменён")
             if expected_account_id is not None and (
                 not current or current.account.external_account_id != expected_account_id
             ):
                 raise DomainError("Профиль Fortnite уже отключён или изменён")
             if current and current.checked_at > snapshot.checked_at:
                 return current
-            return self.store(session, user, snapshot, current=current)
+            return await self.store(session, user, snapshot, current=current)
 
     @staticmethod
-    def store(session, user, snapshot, *, current=None):
-        account = replace_account(session, user, "epic", snapshot.account.account_id)
+    async def store(session, user, snapshot, *, current=None):
+        account = await replace_account(session, user, "epic", snapshot.account.account_id)
         account.display_name = snapshot.account.display_name
         account.checked_at = snapshot.checked_at
         row = save_stats(session, account, FORTNITE_GAME_ID, current)
@@ -58,9 +59,9 @@ class FortniteProfiles:
         row.details = details
         return row
 
-    def disconnect(self, user_id):
-        with self.lock, self.db.session.begin() as session:
-            user = writable_user(session, user_id)
+    async def disconnect(self, user_id):
+        async with self.db.session.begin() as session:
+            user = await writable_user(session, user_id)
             account = user.game_account("epic")
             if account:
                 user.accounts.remove(account)

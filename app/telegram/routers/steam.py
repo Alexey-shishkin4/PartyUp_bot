@@ -7,6 +7,7 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 
 from app.domain.errors import DomainError
+from app.persistence.game_stats import account_version
 from app.persistence.models import utcnow
 from app.telegram.states import Form
 from app.telegram.steam_ui import steam_attempt_allowed, steam_status_text
@@ -29,7 +30,7 @@ def build_steam_router(profiles, steam, fetch_steam_profile, game_flow):
         rows = [[("Пропустить", "accounts:open")]]
         status = "Добавим игровой профиль по ссылке."
         if user.steam_id:
-            status = "Ссылка Steam сохранена.\n" + steam_status_text(profiles.public_profile(user, linked_games={}))
+            status = "Ссылка Steam сохранена.\n" + steam_status_text(await profiles.public_profile(user, linked_games={}))
             rows = [
                 [("Обновить библиотеку и ранги", "steam:sync")],
                 [("Отключить Steam и удалить импорт", "steam:disconnect")],
@@ -44,9 +45,12 @@ def build_steam_router(profiles, steam, fetch_steam_profile, game_flow):
 
     async def import_public(message, state, user, value, *, refresh=False):
         profile = await fetch_steam_profile(value)
-        steam.save_public_steam(user.id, profile, expected_steam_id=user.steam_id if refresh else None)
-        user = profiles.user(user.id)
-        saved = profiles.public_profile(user, linked_games={})
+        await steam.save_public_steam(
+            user.id, profile, expected_steam_id=user.steam_id if refresh else None,
+            expected=account_version(user.game_account("steam")),
+        )
+        user = await profiles.user(user.id)
+        saved = await profiles.public_profile(user, linked_games={})
         text = "Ссылка Steam сохранена.\n" + steam_status_text(saved)
         if profile.warning:
             text += "\n" + profile.warning
@@ -59,14 +63,14 @@ def build_steam_router(profiles, steam, fetch_steam_profile, game_flow):
     @router.callback_query(F.data.in_({"steam:open", "steam:disconnect", "steam:sync"}))
     async def steam_action(callback, state: FSMContext):
         await callback.answer()
-        user = profiles.user_by_telegram(callback.from_user.id)
+        user = await profiles.user_by_telegram(callback.from_user.id)
         if not user or user.banned:
             return
         if callback.data == "steam:open":
             await show_steam(callback.message, state, user)
             return
         if callback.data == "steam:disconnect":
-            steam.disconnect_steam(user.id)
+            await steam.disconnect_steam(user.id)
             await state.clear()
             await callback.message.answer("Steam и импорт удалены. Вручную выбранные игры сохранены.")
             return
@@ -79,7 +83,7 @@ def build_steam_router(profiles, steam, fetch_steam_profile, game_flow):
             if remaining.total_seconds() > 0:
                 wait_minutes = max(1, math.ceil(remaining.total_seconds() / 60))
                 await callback.message.answer(
-                    steam_status_text(profiles.public_profile(user, linked_games={}))
+                    steam_status_text(await profiles.public_profile(user, linked_games={}))
                     + f"\nСледующая проверка доступна через {wait_minutes} мин."
                 )
                 return

@@ -154,6 +154,8 @@ provider=faceit operation=cs2_stats method=GET status=429 elapsed_ms=210 retry_a
 
 ## Архитектура
 
+Карта транзакций, блокировок и локальные измерения приведены в [отчёте по async-рефакторингу](docs/async-backend.md).
+
 ```text
 app/
   main.py          Запуск приложения и сборка зависимостей

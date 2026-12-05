@@ -56,7 +56,7 @@ async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens()
 
 
 async def test_game_accounts_is_opened_from_profile_and_updates_linked_logos(service, users):
-    player = users(714)
+    player = await users(714)
     calls = []
 
     async def xbox(name, *, xuid, previous):
@@ -102,16 +102,16 @@ async def test_game_accounts_is_opened_from_profile_and_updates_linked_logos(ser
             await screen.get_by_role("button", name="Отключить Xbox").click()
             await dialog.get_by_role("button", name="Отключить").click()
             await expect(screen.get_by_role("button", name="Подключить Xbox")).to_be_visible()
-            assert service.xbox.get(player.id) is None
+            assert await service.xbox.get(player.id) is None
             assert calls == ["Player#1234"]
         finally:
             await browser.close()
 
 
 async def test_epic_account_errors_are_visible_without_closing_the_form(service, users):
-    player = users(715)
+    player = await users(715)
     epic = EpicAccount("a" * 32, "ИГРОК ПРОФИЛЯ")
-    service.fortnite.save(player.id, FortniteSnapshot(epic, utcnow()))
+    await service.fortnite.save(player.id, FortniteSnapshot(epic, utcnow()))
     calls = []
 
     async def fortnite(nickname, *, account_id):
@@ -151,21 +151,21 @@ async def test_epic_account_errors_are_visible_without_closing_the_form(service,
             await expect(status).to_have_attribute("data-error", "")
             await expect(nickname).to_have_value("Другой игрок")
             assert calls == [("Другой игрок", None)]
-            assert service.fortnite.get(player.id).account.display_name == epic.display_name
+            assert (await service.fortnite.get(player.id)).account.display_name == epic.display_name
         finally:
             await browser.close()
 
 
 async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, users, steam_library):
-    a, b, c = users(701), users(702), users(703)
-    steam_library(a.id, [{"appid": 730, "playtime_forever": 133}])
-    service.faceit.save(a.id, FaceitStats(
+    a, b, c = await users(701), await users(702), await users(703)
+    await steam_library(a.id, [{"appid": 730, "playtime_forever": 133}])
+    await service.faceit.save(a.id, FaceitStats(
         "1efd000a-30e6-408b-8aaa-dd8219860b4b", "AltTabPlayer", 7, 1600, 100, 55, 55,
     ), expected_checked_at=None)
-    service.faceit.save(b.id, FaceitStats(
+    await service.faceit.save(b.id, FaceitStats(
         "2efd000a-30e6-408b-8aaa-dd8219860b4b", "Teammate", 4, 900, 100, 55, 55,
     ), expected_checked_at=None)
-    service.party.create(c.id, 570, 3, 2, "Дота вечером", True)
+    await service.party.create(c.id, 570, 3, 2, "Дота вечером", True)
     harness = Harness(service)
     auth = signed(harness.bot.token, a.telegram_id)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
@@ -265,9 +265,9 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
             await page.emulate_media(reduced_motion="no-preference")
             await expect(radar).to_have_css("animation-name", "party-radar")
             await page.locator("[data-tab=profile]").click()
-            own = service.party.state(a.id)["mine"]
+            own = (await service.party.state(a.id))["mine"]
             assert own["game_id"] == 730
-            service.party.propose(b.id, own["id"], seats=2, consent=True, username="teammate702")
+            await service.party.propose(b.id, own["id"], seats=2, consent=True, username="teammate702")
             toast = page.get_by_role("button", name="Новая заявка на вступление · Counter-Strike 2")
             await expect(toast).to_be_visible(timeout=12000)
             await expect(page.locator("[data-tab=profile]")).to_have_attribute("aria-current", "page")
@@ -293,10 +293,10 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
 
 
 async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users):
-    a, b, viewer = users(711), users(712), users(713)
+    a, b, viewer = await users(711), await users(712), await users(713)
     party = service.party
-    source = party.create(a.id, 730, 1, 2, "", True, username="source711")
-    target = party.create(b.id, 730, 2, 3, "Играем вечером", True, username="target712")
+    source = await party.create(a.id, 730, 1, 2, "", True, username="source711")
+    target = await party.create(b.id, 730, 2, 3, "Играем вечером", True, username="target712")
     harness = Harness(service)
     auth = signed(harness.bot.token, a.telegram_id)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
@@ -328,11 +328,11 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             await dialog.get_by_role("checkbox").check()
             await dialog.get_by_role("button", name="Предложить объединение").click()
             await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
-            offer = party.state(b.id)["incoming"][0]
+            offer = (await party.state(b.id))["incoming"][0]
             assert (offer["used"], offer["capacity"]) == (4, 4)
-            assert party.state(a.id)["mine"]["id"] == source
-            assert party.respond(b.id, offer["id"], "accept")
-            assert not party.state(viewer.id)["lobbies"]
+            assert (await party.state(a.id))["mine"]["id"] == source
+            assert await party.respond(b.id, offer["id"], "accept")
+            assert not (await party.state(viewer.id))["lobbies"]
             await page.reload()
             await page.locator("[data-tab=party]").click()
             await expect(page.get_by_role("link", name="@target712")).to_be_visible()
@@ -353,11 +353,11 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             await dialog.get_by_role("checkbox", name="Согласен поделиться контактами").check()
             await dialog.get_by_role("button", name="Отправить заявку").click()
             await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
-            offer = party.state(b.id)["incoming"][0]
+            offer = (await party.state(b.id))["incoming"][0]
             assert offer["target_id"] == target
             assert offer["size"] == 2
-            assert party.respond(b.id, offer["id"], "accept")
-            player = next(member for member in party.state(b.id)["mine"]["members"] if member["id"] == a.id)
+            assert await party.respond(b.id, offer["id"], "accept")
+            player = next(member for member in (await party.state(b.id))["mine"]["members"] if member["id"] == a.id)
             assert player["contact"]["discord"] is None
         finally:
             await browser.close()
@@ -625,10 +625,10 @@ async def touch_swipe(page, session, distance, *, dy=0, release=True):
 
 
 async def test_next_card_photo_is_prefetched_before_reaction(service, users):
-    users(701)
-    first = users(702)
-    following = users(703)
-    service.profiles.set_photo(following.id, "prefetched-photo")
+    await users(701)
+    first = await users(702)
+    following = await users(703)
+    await service.profiles.set_photo(following.id, "prefetched-photo")
     harness = Harness(service)
     auth = signed(harness.bot.token, 701)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
@@ -680,12 +680,12 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
 
 
 async def test_mobile_and_desktop_miniapp(service, users):
-    a, b = users(501), users(502)
+    a, b = await users(501), await users(502)
     harness = Harness(service)
-    service.profiles.set_photo(a.id, "own-photo")
-    service.profiles.set_photo(b.id, None, use_default_avatar=True)
+    await service.profiles.set_photo(a.id, "own-photo")
+    await service.profiles.set_photo(b.id, None, use_default_avatar=True)
     harness.session.usernames = {501: "current501", 502: "current502"}
-    service.profiles.update_telegram_account(502, "old502", share_username=True)
+    await service.profiles.update_telegram_account(502, "old502", share_username=True)
     await harness.update(502, "/find")
     await harness.update(502, callback=f"react:like:{a.id}", username="current502")
     auth = signed(harness.bot.token, 501)["Authorization"].removeprefix("tma ")
@@ -908,7 +908,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await page.locator("#consent").check()
             await page.locator("#save-profile").click()
             await expect(page.locator("#own-games")).to_contain_text("ELDEN RING")
-            new_user = service.profiles.user_by_telegram(503)
+            new_user = await service.profiles.user_by_telegram(503)
             assert new_user.age == 24
             assert (new_user.games[0].reported_hours, new_user.games[0].playtime_level) == (250, "high")
             await page.set_viewport_size({"width": 1280, "height": 860})

@@ -8,7 +8,7 @@ from app.persistence.models import Game, GameAccount, GameStats, PsnTitle, XboxT
 RIOT_GAME_NAMES = {RiotGame.VALORANT: "Valorant", RiotGame.LEAGUE: "League of Legends"}
 
 
-def read_game_labels(session, user_ids):
+async def read_game_labels(session, user_ids):
     labels = defaultdict(dict)
     if not user_ids:
         return labels
@@ -19,17 +19,17 @@ def read_game_labels(session, user_ids):
         .where(GameAccount.user_id.in_(user_ids))
         .order_by(GameAccount.user_id, Game.name)
     )
-    for user_id, game_id, name, rank in session.execute(query):
+    for user_id, game_id, name, rank in await session.execute(query):
         labels[user_id][game_id] = (name, rank)
     for platform, title, playtime in (
         ("xbox", XboxTitle, XboxTitle.minutes), ("psn", PsnTitle, PsnTitle.playtime_seconds),
     ):
-        for owner, title_id, name in read_console_titles(session, user_ids, platform, title, playtime):
+        for owner, title_id, name in await read_console_titles(session, user_ids, platform, title, playtime):
             labels[owner][(platform, title_id)] = (name, None)
     return labels
 
 
-def read_console_titles(session, user_ids, platform, title, playtime):
+async def read_console_titles(session, user_ids, platform, title, playtime):
     ranked = (
         select(GameAccount.user_id, title.title_id, title.name, func.row_number().over(
             partition_by=GameAccount.user_id,
@@ -42,6 +42,6 @@ def read_console_titles(session, user_ids, platform, title, playtime):
         )
         .subquery()
     )
-    return session.execute(
+    return await session.execute(
         select(ranked.c.user_id, ranked.c.title_id, ranked.c.name).where(ranked.c.position <= 5).order_by(ranked.c.position)
     )

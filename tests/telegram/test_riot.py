@@ -10,7 +10,7 @@ from tests.telegram.harness import Harness
 
 @pytest.mark.asyncio
 async def test_one_riot_id_links_both_games_and_disconnect_removes_both(service, users):
-    user = users(1001)
+    user = await users(1001)
     calls = []
 
     async def fetch_riot(game, region, riot_id):
@@ -28,8 +28,8 @@ async def test_one_riot_id_links_both_games_and_disconnect_removes_both(service,
     text = harness.sent()[-1].text
     assert "Valorant (Diamond 1)" in text and "League of Legends (Gold II)" in text
     assert "&lt;Main&gt;#EUW" not in text
-    valorant = service.riot.get(user.id, RiotGame.VALORANT)
-    league = service.riot.get(user.id, RiotGame.LEAGUE)
+    valorant = await service.riot.get(user.id, RiotGame.VALORANT)
+    league = await service.riot.get(user.id, RiotGame.LEAGUE)
     assert valorant.account_id == league.account_id
     assert valorant.details["region"] == "eu"
     assert (valorant.matches_count, league.matches_count) == (24, 19)
@@ -39,15 +39,15 @@ async def test_one_riot_id_links_both_games_and_disconnect_removes_both(service,
         (RiotGame.LEAGUE, None, RiotId("<Main>", "EUW")),
     }
     await harness.update(1001, callback="accounts:disconnect:riot")
-    assert service.riot.get(user.id, RiotGame.VALORANT) is None
-    assert service.riot.get(user.id, RiotGame.LEAGUE) is None
+    assert await service.riot.get(user.id, RiotGame.VALORANT) is None
+    assert await service.riot.get(user.id, RiotGame.LEAGUE) is None
 
 
 @pytest.mark.asyncio
 async def test_failed_riot_refresh_keeps_last_saved_stats(service, users, monkeypatch):
-    user = users(1001)
+    user = await users(1001)
     identity = RiotId("Jett Main", "EUW")
-    service.riot.save_account(
+    await service.riot.save_account(
         user.id, identity,
         {RiotGame.VALORANT: RiotStats(identity, "Gold 1", 18, VALORANT_RANKED_ACTS, "ugi", "eu")},
         {game: None for game in RiotGame},
@@ -65,20 +65,20 @@ async def test_failed_riot_refresh_keeps_last_saved_stats(service, users, monkey
     assert "временно не удалось получить" in harness.sent()[-1].text
     await harness.update(1001, "/profile")
     assert "Valorant (Gold 1)" in harness.sent()[-1].text
-    assert service.riot.get(user.id, RiotGame.VALORANT).matches_count == 18
+    assert (await service.riot.get(user.id, RiotGame.VALORANT)).matches_count == 18
 
 
 async def test_changing_riot_id_cascades_old_game_stats(service, users):
-    user = users(1)
+    user = await users(1)
     identity = RiotId("OldName", "TAG")
-    service.riot.save_account(
+    await service.riot.save_account(
         user.id, identity, {
             RiotGame.LEAGUE: RiotStats(identity, "Gold I", 19, LEAGUE_SOLO, "opgg", "ru"),
             RiotGame.VALORANT: RiotStats(identity, "Gold I", 18, VALORANT_RANKED_ACTS, "henrik", "eu"),
         },
         {game: None for game in RiotGame},
     )
-    old = service.riot.get(user.id, RiotGame.VALORANT)
+    old = await service.riot.get(user.id, RiotGame.VALORANT)
 
     async def fetch(game, region, riot_id):
         if game is RiotGame.VALORANT:
@@ -88,7 +88,7 @@ async def test_changing_riot_id_cascades_old_game_stats(service, users):
     harness = Harness(service, riot=fetch)
     await harness.update(1, callback="accounts:change:riot")
     await harness.update(1, "NewOne#TAG")
-    new = service.riot.get(user.id, RiotGame.LEAGUE)
+    new = await service.riot.get(user.id, RiotGame.LEAGUE)
     assert new.account.display_name == "NewOne#TAG"
     assert new.account_id != old.account_id
-    assert service.riot.get(user.id, RiotGame.VALORANT) is None
+    assert await service.riot.get(user.id, RiotGame.VALORANT) is None

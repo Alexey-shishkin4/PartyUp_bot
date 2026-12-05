@@ -46,16 +46,16 @@ class ProfileCards:
     def __init__(self, profiles):
         self.profiles = profiles
 
-    def photo(self, profile):
-        photo = self.profiles.photo_file(profile["id"])
+    async def photo(self, profile):
+        photo = await self.profiles.photo_file(profile["id"])
         if not photo and profile.get("use_default_avatar"):
             return FSInputFile(DEFAULT_AVATAR)
-        local = self.profiles.test_photo_file(profile["id"]) if profile.get("is_test") and not photo else None
+        local = await self.profiles.test_photo_file(profile["id"]) if profile.get("is_test") and not photo else None
         return FSInputFile(local) if local else photo
 
     async def send(self, message, profile, text=None, reply_markup=None, *, draft_photo=PHOTO_UNCHANGED):
         text = text or profile_text(profile)
-        photo = self.photo(profile) if draft_photo is PHOTO_UNCHANGED else draft_photo
+        photo = await self.photo(profile) if draft_photo is PHOTO_UNCHANGED else draft_photo
         if photo:
             # Telegram photo captions have a smaller limit than regular messages.
             short = len(text.encode("utf-16-le")) // 2 <= 1024
@@ -65,7 +65,7 @@ class ProfileCards:
                     photo, caption=caption, reply_markup=reply_markup if short else None
                 )
                 if isinstance(photo, FSInputFile) and profile.get("is_test") and sent.photo:
-                    self.profiles.cache_test_photo(
+                    await self.profiles.cache_test_photo(
                         profile["id"], max(sent.photo, key=lambda item: item.width * item.height).file_id
                     )
                 if short:
@@ -76,7 +76,7 @@ class ProfileCards:
 
     async def display_discovery(self, message, text, rows, *, profile=None, replace=False):
         markup = buttons(rows)
-        photo = self.photo(profile) if profile else None
+        photo = await self.photo(profile) if profile else None
         if photo and len(text.encode("utf-16-le")) // 2 > 1024:
             await self.send(message, profile, text, markup, draft_photo=photo)
             if replace:
@@ -97,7 +97,7 @@ class ProfileCards:
                         and isinstance(sent, Message)
                         and sent.photo
                     ):
-                        self.profiles.cache_test_photo(profile["id"], sent.photo[-1].file_id)
+                        await self.profiles.cache_test_photo(profile["id"], sent.photo[-1].file_id)
                     return
                 if message.text is not None:
                     await message.edit_text(text, reply_markup=markup)
@@ -112,7 +112,7 @@ class ProfileCards:
             except TelegramBadRequest:
                 log.info("Could not send discovery photo; falling back to text")
             if isinstance(photo, FSInputFile) and profile.get("is_test") and sent and sent.photo:
-                self.profiles.cache_test_photo(profile["id"], sent.photo[-1].file_id)
+                await self.profiles.cache_test_photo(profile["id"], sent.photo[-1].file_id)
         if not sent:
             await message.answer(text, reply_markup=markup)
         if replace:

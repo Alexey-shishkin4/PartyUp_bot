@@ -106,7 +106,7 @@ class Settings(BaseSettings):
     @property
     def db_url(self) -> URL:
         return URL.create(
-            "postgresql+psycopg",
+            "postgresql+asyncpg",
             username=self.postgres_user,
             password=self.postgres_password.get_secret_value(),
             host=self.postgres_host,

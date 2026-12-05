@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from asyncio import gather
 from base64 import urlsafe_b64encode
 from hashlib import sha256
 from urllib.parse import parse_qs, urlsplit
@@ -12,6 +13,7 @@ from playwright.async_api import async_playwright, expect
 from pydantic import ValidationError
 
 from app.config import Settings
+from app.domain.errors import DomainError
 from app.integrations.discord import DiscordOAuth
 from app.miniapp import create_web_app
 from app.services.application import Services
@@ -72,7 +74,7 @@ async def authorization(client, headers):
 
 async def test_oauth_only_confirms_for_owner_and_preserves_existing_link(discord_web, service, users):
     client, harness, oauth, calls = discord_web
-    first, second = users(1801), users(1802)
+    first, second = await users(1801), await users(1802)
     a, b = [signed(harness.bot.token, user.telegram_id) for user in (first, second)]
     assert (await client.post(API + "discord/start")).status == 401
     assert (await client.put(API + "contact-settings", json={"mode": "discord"}, headers=a)).status == 409
@@ -87,7 +89,7 @@ async def test_oauth_only_confirms_for_owner_and_preserves_existing_link(discord
     assert urlsafe_b64encode(sha256(verifier.encode()).digest()).decode().rstrip("=") == query["code_challenge"]
     assert len(calls) == 2
     await client.get(CALLBACK, params={"state": state, "code": "123"})
-    assert len(calls) == 2 and service.profiles.user(first.id).discord_id is None
+    assert len(calls) == 2 and (await service.profiles.user(first.id)).discord_id is None
     assert (await client.post(API + "discord/confirm", json={"id": state}, headers=b)).status == 409
     assert (await (await client.get(API + "contact-settings", headers=b)).json())["pending"] is None
     linked = await client.post(API + "discord/confirm", json={"id": state}, headers=a)
@@ -115,7 +117,7 @@ async def test_oauth_only_confirms_for_owner_and_preserves_existing_link(discord
     await client.get(CALLBACK, params={"state": replacement, "code": "123456789012345679"})
     await client.delete(API + "discord/pending", headers=a)
     assert (await client.post(API + "discord/confirm", json={"id": replacement}, headers=a)).status == 409
-    assert service.profiles.user(first.id).discord_id == int(snowflake)
+    assert (await service.profiles.user(first.id)).discord_id == int(snowflake)
     assert (await client.put(API + "contact-settings", json={"mode": "discord"}, headers=a)).status == 200
     replacement = (await authorization(client, a))["state"]
     await client.get(CALLBACK, params={"state": replacement, "code": "123456789012345679"})
@@ -134,7 +136,7 @@ async def test_discord_can_be_selected_before_publication(discord_web, service, 
     await client.get(CALLBACK, params={"state": state, "code": "12345"})
     await client.post(API + "discord/confirm", json={"id": state}, headers=auth)
     assert (await client.put(API + "contact-settings", json={"mode": "discord"}, headers=auth)).status == 200
-    assert service.profiles.user_by_telegram(telegram_id) is None
+    assert await service.profiles.user_by_telegram(telegram_id) is None
     if surface == "bot":
         await register(harness, telegram=telegram_id)
         assert "Способы связи" in str(harness.photos_sent()[-1].reply_markup)
@@ -143,48 +145,48 @@ async def test_discord_can_be_selected_before_publication(discord_web, service, 
                        "timezone": "Europe/Moscow", "consent": True, "contact_mode": "discord"}
         response = await client.post(API + "me", headers=auth, json=publication)
         assert response.status == 200, await response.text()
-    saved = service.profiles.user_by_telegram(telegram_id)
+    saved = await service.profiles.user_by_telegram(telegram_id)
     assert (saved.discord_id, saved.share_discord, saved.share_username) == (12345, True, False)
     assert (await client.delete(API + "discord", headers=auth)).status == 409
     assert (await client.put(API + "contact-settings", json={"mode": "both"}, headers=auth)).status == 200
     unlinked = await client.delete(API + "discord", headers=auth)
     assert (await unlinked.json())["mode"] == "telegram"
-    assert service.profiles.user(saved.id).discord_id is None
+    assert (await service.profiles.user(saved.id)).discord_id is None
 
 
 async def test_contact_policy_covers_likes_lobby_notifications_and_disabled_flag(discord_web, service, users):
     client, harness, _, _ = discord_web
-    a, b, outsider = [users(number) for number in (1811, 1812, 1813)]
+    a, b, outsider = [await users(number) for number in (1811, 1812, 1813)]
     auth_a, auth_b = [signed(harness.bot.token, user.telegram_id, has_username=(user == b)) for user in (a, b)]
     name = "discord.only"
-    service.contacts.update(a.telegram_id, mode="discord", identity=DiscordIdentity(12345, name))
+    await service.contacts.update(a.telegram_id, mode="discord", identity=DiscordIdentity(12345, name))
     harness.session.usernames = {a.telegram_id: "hidden_telegram", b.telegram_id: "allowed_telegram"}
     assert name not in await (await client.get(API + "bootstrap", headers=auth_b)).text()
-    service.discovery.feed(a.id)
-    service.discovery.feed(b.id)
+    await service.discovery.feed(a.id)
+    await service.discovery.feed(b.id)
     like = await client.post(API + "react", json={"kind": "like", "target": b.id}, headers=auth_a)
     assert like.status == 200 and not (await like.json())["matched"]
     await harness.update(b.telegram_id, callback=f"react:like:{a.id}", username="allowed_telegram")
     assert any(name in msg.text and "hidden_telegram" not in msg.text for msg in harness.sent())
-    match = service.discovery.matches(b.id)[0]["id"]
+    match = (await service.discovery.matches(b.id))[0]["id"]
     path = API + f"contact/{match}"
     assert (await (await client.get(path, headers=auth_b)).json()) == {
         "telegram": None, "username": None, "discord": {"id": "12345", "username": name}
     }
     unauthorized = signed(harness.bot.token, outsider.telegram_id)
     assert (await client.get(path, headers=unauthorized)).status == 409
-    service.contacts.update(a.telegram_id, mode="both")
+    await service.contacts.update(a.telegram_id, mode="both")
     both = await (await client.get(path, headers=auth_b)).json()
     assert both["telegram"]["label"] == "@hidden_telegram" and both["discord"]["username"] == name
-    service.contacts.update(a.telegram_id, mode="telegram")
+    await service.contacts.update(a.telegram_id, mode="telegram")
     assert (await (await client.get(path, headers=auth_b)).json())["discord"] is None
-    service.contacts.update(a.telegram_id, mode="discord")
+    await service.contacts.update(a.telegram_id, mode="discord")
 
     party = service.party
-    room = party.create(b.id, 730, 1, 2, "", True, username="allowed_telegram")
-    offer = party.propose(a.id, room, seats=1, consent=True, username="hidden_telegram")
+    room = await party.create(b.id, 730, 1, 2, "", True, username="allowed_telegram")
+    offer = await party.propose(a.id, room, seats=1, consent=True, username="hidden_telegram")
     assert name not in await (await client.get(API + "party", headers=auth_b)).text()
-    assert party.respond(b.id, offer, "accept")
+    assert await party.respond(b.id, offer, "accept")
     members = (await (await client.get(API + "party", headers=auth_b)).json())["mine"]["members"]
     assert members[1]["contact"]["telegram"] is None and members[1]["contact"]["discord"]["username"] == name
     await send_party_notices(harness.bot, party)
@@ -198,9 +200,9 @@ async def test_contact_policy_covers_likes_lobby_notifications_and_disabled_flag
         assert (await closed.get(API + "contact-settings", headers=auth_b)).status == 404
         assert (await closed.get(CALLBACK)).status == 404
         assert (await (await closed.get(path, headers=auth_b)).json()) == {"username": "hidden_telegram"}
-        assert beta.party.state(b.id)["mine"]["members"][1]["contact"]["discord"] is None
-    assert service.profiles.user(a.id).share_discord
-    service.discovery.react(a.id, b.id, "block")
+        assert (await beta.party.state(b.id))["mine"]["members"][1]["contact"]["discord"] is None
+    assert (await service.profiles.user(a.id)).share_discord
+    await service.discovery.react(a.id, b.id, "block")
     assert (await client.get(path, headers=auth_b)).status == 409
     assert name not in await (await client.get(API + "party", headers=auth_b)).text()
     assert "allowed_telegram" not in await (await client.get(API + "party", headers=auth_a)).text()
@@ -214,9 +216,25 @@ def test_discord_configuration_is_required_only_when_enabled():
         Settings(_env_file=None, discord_enabled=True, discord_client_id="123", discord_client_secret="secret")
 
 
+async def test_concurrent_discord_links_keep_one_owner(service, users):
+    a, b = await users(1851), await users(1852)
+    services = [Services(service.db, discord_enabled=True) for _ in range(2)]
+    identity = DiscordIdentity(123456789012345680, "one.owner")
+    results = await gather(
+        *(instance.contacts.update(user.telegram_id, mode="discord", identity=identity)
+          for instance, user in zip(services, (a, b))),
+        return_exceptions=True,
+    )
+    errors = [result for result in results if isinstance(result, BaseException)]
+    assert len(errors) == 1 and isinstance(errors[0], DomainError)
+    assert "другой анкете" in str(errors[0])
+    linked = [await service.profiles.user(user.id) for user in (a, b)]
+    assert sum(user.discord_id == identity.id for user in linked) == 1
+
+
 async def test_contact_settings_in_miniapp_link_and_cancel_replacement(discord_web, users):
     client, harness, _, _ = discord_web
-    player = users(1814)
+    player = await users(1814)
     auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
       ready() {}, expand() {}, isVersionAtLeast() { return false; }, onEvent() {},

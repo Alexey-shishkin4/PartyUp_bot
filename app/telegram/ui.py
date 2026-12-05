@@ -43,7 +43,7 @@ async def clear_buttons(message):
 
 
 async def require_profile(profiles, message):
-    user = profiles.user_by_telegram(message.from_user.id)
+    user = await profiles.user_by_telegram(message.from_user.id)
     if not user:
         await message.answer("Сначала заполни анкету: /start")
         return None

@@ -48,10 +48,10 @@ async def web_bot(service):
 
 async def test_party_lobby_is_shared_with_bot_and_contacts_require_acceptance(web_bot, service, users, steam_library):
     client, h = web_bot
-    first, second, outsider = users(601), users(602), users(603)
-    steam = steam_library(second.id, [])
-    service.steam.save_public_steam(second.id, replace(steam, dota_rank_tier=61, dota_rank_checked=True))
-    service.faceit.save(second.id, FaceitStats(
+    first, second, outsider = await users(601), await users(602), await users(603)
+    steam = await steam_library(second.id, [])
+    await service.steam.save_public_steam(second.id, replace(steam, dota_rank_tier=61, dota_rank_checked=True))
+    await service.faceit.save(second.id, FaceitStats(
         "1efd000a-30e6-408b-8aaa-dd8219860b4b", "Guest", 8, 1700, 100, 55, 55,
     ), expected_checked_at=None)
     path = "/miniapp/api/party"
@@ -163,7 +163,7 @@ async def test_registration_combines_launchers_and_saves_reported_playtime(servi
                    "consent": True, "linked": ["steam", "xbox", "psn"],
                    "reported_playtime": {str(halo_id): {"level": "high"}, "1245620": {"hours": 350}}}
         assert (await client.post(path + "me", headers=auth, json=payload)).status == 200
-        user = service.profiles.user_by_telegram(801)
+        user = await service.profiles.user_by_telegram(801)
         assert {account.platform for account in user.accounts} == {"steam", "psn", "xbox"}
         games = {row.app_id: row for row in user.games}
         assert games[1245620].minutes == 1200 and games[1245620].reported_hours == 350
@@ -173,12 +173,12 @@ async def test_registration_combines_launchers_and_saves_reported_playtime(servi
 
 
 async def test_game_accounts_uses_saved_profile_and_only_fetches_on_mutations(service, users):
-    user, outsider = users(803), users(804)
+    user, outsider = await users(803), await users(804)
     stale = utcnow() - timedelta(hours=1)
-    service.xbox.save(user.id, XboxSnapshot("33", "Player#1234", stale, []), expected=None)
-    service.psn.save(user.id, PsnSnapshot("22", "PlayerPS", stale, []), expected=None)
+    await service.xbox.save(user.id, XboxSnapshot("33", "Player#1234", stale, []), expected=None)
+    await service.psn.save(user.id, PsnSnapshot("22", "PlayerPS", stale, []), expected=None)
     epic = EpicAccount("a" * 32, "Игрок Epic")
-    service.fortnite.save(user.id, FortniteSnapshot(epic, stale, Playtime(60, {}, "osirion")))
+    await service.fortnite.save(user.id, FortniteSnapshot(epic, stale, Playtime(60, {}, "osirion")))
     calls = []
 
     async def xbox(name, *, xuid, previous):
@@ -220,7 +220,7 @@ async def test_game_accounts_uses_saved_profile_and_only_fetches_on_mutations(se
 
         refreshed = await client.post(f"{path}/xbox/refresh", headers=auth)
         assert refreshed.status == 200
-        assert service.xbox.get(user.id).checked_at > stale
+        assert (await service.xbox.get(user.id)).checked_at > stale
         assert (await client.post(f"{path}/xbox/refresh", headers=auth)).status == 429
         updated = await client.put(f"{path}/psn", headers=auth, json={"identity": "NewPlayer"})
         assert updated.status == 200
@@ -234,17 +234,17 @@ async def test_game_accounts_uses_saved_profile_and_only_fetches_on_mutations(se
         assert (await removed.json())["profile"]["game_ids"] == [105600, 548430]
         refreshed_epic = await client.post(f"{path}/fortnite/refresh", headers=auth)
         assert refreshed_epic.status == 200
-        assert service.fortnite.get(user.id).playtime_minutes == 120
+        assert (await service.fortnite.get(user.id)).playtime_minutes == 120
         removed_epic = await client.delete(f"{path}/fortnite", headers=auth)
         assert removed_epic.status == 200
         assert "fortnite" in (await removed_epic.json())["available"]
-        assert service.fortnite.get(user.id) is None
+        assert await service.fortnite.get(user.id) is None
         assert calls == [("xbox", "Player#1234"), ("psn", "NewPlayer"), ("steam", url), ("fortnite", epic.display_name)]
 
 
 async def test_demo_and_auth(web_bot, users):
     client, h = web_bot
-    users(11)
+    await users(11)
     for path, script in (("/miniapp", "live.js"), ("/miniapp/demo", "app.js")):
         page = await client.get(path)
         assert page.status == 200 and script in await page.text()
@@ -282,10 +282,10 @@ async def test_demo_and_auth(web_bot, users):
 
 async def test_achievements_use_own_history_and_keep_earned_badges(web_bot, service, users):
     client, h = web_bot
-    owner = users(91)
-    peers = [users(n) for n in range(92, 103)]
-    service.profiles.set_photo(owner.id, "achievement-photo")
-    with service.db.session.begin() as session:
+    owner = await users(91)
+    peers = [await users(n) for n in range(92, 103)]
+    await service.profiles.set_photo(owner.id, "achievement-photo")
+    async with service.db.session.begin() as session:
         for peer in peers[:9]:
             session.add(Event(actor_id=owner.id, target_id=peer.id, kind="like"))
         session.add(Event(actor_id=owner.id, target_id=peers[0].id, kind="like"))
@@ -299,16 +299,16 @@ async def test_achievements_use_own_history_and_keep_earned_badges(web_bot, serv
     own = signed(h.bot.token, owner.telegram_id)
     preview = {item["code"]: item for item in await (await client.get(path, headers=own)).json()}
     assert preview["ten-likes"]["progress"] == 9 and not preview["ten-likes"]["unlocked"]
-    with service.db.session.begin() as session:
+    async with service.db.session.begin() as session:
         session.add(Reaction(actor_id=owner.id, target_id=peers[9].id, kind="like"))
     badges = {item["code"]: item for item in await (await client.get(path, headers=own)).json()}
     assert len(badges) == 10 and badges["ten-likes"]["unlocked"] and badges["ten-matches"]["unlocked"]
     assert badges["scout"]["progress"] == 1
     assert badges["photo"]["unlocked"]
-    service.profiles.set_photo(owner.id, None)
+    await service.profiles.set_photo(owner.id, None)
     assert await (await client.get(path, headers=own)).json() == list(badges.values())
-    with service.db.session() as session:
-        rows = session.scalars(select(UserAchievement.code).where(UserAchievement.user_id == owner.id))
+    async with service.db.session() as session:
+        rows = await session.scalars(select(UserAchievement.code).where(UserAchievement.user_id == owner.id))
         assert set(rows) == {code for code, badge in badges.items() if badge["unlocked"]}
 
     own_peer = signed(h.bot.token, peers[10].telegram_id)
@@ -322,7 +322,7 @@ async def test_local_debug_keeps_the_api_on_loopback(service, users, unused_tcp_
     from aiohttp import ClientSession
 
     h = Harness(service)
-    user = users(73)
+    user = await users(73)
     h.settings.miniapp_port = unused_tcp_port
     h.settings.miniapp_debug_telegram_id = 73
     h.settings.miniapp_debug = True
@@ -347,9 +347,9 @@ async def test_local_debug_keeps_the_api_on_loopback(service, users, unused_tcp_
 
 
 async def test_miniapp_test_feed_is_scoped_and_supports_skip_undo(service, users):
-    users(71)
-    users(72)
-    seed_test_profiles(service)
+    await users(71)
+    await users(72)
+    await seed_test_profiles(service)
     normal = Services(service.db, include_test_profiles=False)
     h = Harness(normal)
     async with TestClient(TestServer(create_web_app(normal, h.bot, test_feed_telegram_id=71))) as client:
@@ -382,8 +382,8 @@ async def test_cross_surface_match(web_bot, service, users, web_first):
     client, h = web_bot
     await register(h, telegram=101)
     await register(h, telegram=202)
-    a = service.profiles.user_by_telegram(101)
-    b = service.profiles.user_by_telegram(202)
+    a = await service.profiles.user_by_telegram(101)
+    b = await service.profiles.user_by_telegram(202)
     auth = signed(h.bot.token, 101)
     h.session.usernames = {101: "current101", 202: "current202"}
     path = "/miniapp/api/"
@@ -418,8 +418,8 @@ async def test_cross_surface_match(web_bot, service, users, web_first):
         await h.update(202, callback=f"react:like:{a.id}", username="current202")
     assert any(msg.chat_id == 202 and "@current101" in msg.text for msg in h.sent())
     assert (await client.post(path + "react", json=reaction, headers=auth)).status == 409
-    with service.db.session() as session:
-        assert session.scalar(select(func.count()).select_from(Match)) == 1
+    async with service.db.session() as session:
+        assert await session.scalar(select(func.count()).select_from(Match)) == 1
     matches = await (await client.get(path + "matches", headers=auth)).json()
     startup = await (await client.get(path + "bootstrap", headers=auth)).json()
     assert startup["matches"] == matches and startup["profile"]["id"] == a.id and isinstance(startup["feed"], list)
@@ -427,7 +427,7 @@ async def test_cross_surface_match(web_bot, service, users, web_first):
     contact = path + f"contact/{matches[0]['id']}"
     assert await (await client.get(contact, headers=auth)).json() == {"username": "current202"}
     matched_photo = path + f"photo/{b.id}?match={matches[0]['id']}"
-    outsider = users(303)
+    outsider = await users(303)
     assert (await client.get(matched_photo, headers=signed(h.bot.token, outsider.telegram_id))).status == 404
     assert (await client.get(path + f"photo/{outsider.id}?match={matches[0]['id']}", headers=auth)).status == 404
     assert (await client.get(path + f"photo/{b.id}?match=foo", headers=auth)).status == 404
@@ -436,18 +436,18 @@ async def test_cross_surface_match(web_bot, service, users, web_first):
     assert matched_thumb.status == 200
     with Image.open(BytesIO(await matched_thumb.read())) as image:
         assert image.size == (96, 96)
-    assert service.profiles.toggle_active(b.id) is False
+    assert await service.profiles.toggle_active(b.id) is False
     assert (await client.get(liked_photo, headers=auth)).status == 404
     assert (await client.get(matched_photo, headers=auth)).status == 200
-    assert service.profiles.toggle_active(b.id) is True
+    assert await service.profiles.toggle_active(b.id) is True
     await h.update(202, "/matches", username="current202")
     assert any("@current101" in (msg.caption or "") for msg in h.photos_sent())
     h.session.usernames[202] = None
     assert await (await client.get(contact, headers=auth)).json() == {"username": None}
     h.session.usernames[202] = "renamed202"
-    service.profiles.update_telegram_account(202, "old202", share_username=False)
+    await service.profiles.update_telegram_account(202, "old202", share_username=False)
     assert await (await client.get(contact, headers=auth)).json() == {"username": "renamed202"}
-    service.discovery.react(b.id, a.id, "block")
+    await service.discovery.react(b.id, a.id, "block")
     assert (await client.get(contact, headers=auth)).status == 409
     assert await (await client.get(path + "matches", headers=auth)).json() == []
     assert await (await client.get(path + "likes", headers=auth)).json() == []
@@ -459,7 +459,7 @@ async def test_cross_surface_match(web_bot, service, users, web_first):
 
 async def test_skip_undo_username_requirement_and_private_photo(web_bot, service, users):
     client, h = web_bot
-    a, b = users(301), users(302)
+    a, b = await users(301), await users(302)
     auth = signed(h.bot.token, 301)
     path = "/miniapp/api/"
     assert (await client.get(path + f"photo/{b.id}", headers=auth)).status == 404
@@ -475,13 +475,13 @@ async def test_skip_undo_username_requirement_and_private_photo(web_bot, service
     restored = await (await client.post(path + "undo", headers=auth)).json()
     assert restored["undone"] and restored["card"]["id"] == b.id
     assert (await client.get(photo, headers=auth)).content_type == "image/png"
-    service.discovery.react(a.id, b.id, "block")
+    await service.discovery.react(a.id, b.id, "block")
     assert (await client.get(photo, headers=auth)).status == 404
 
 
 async def test_generated_portraits_are_stable_distinct_and_match_the_thumbnail(web_bot, users):
     client, h = web_bot
-    a, b = users(401), users(402)
+    a, b = await users(401), await users(402)
     auth = signed(h.bot.token, 401)
     path = "/miniapp/api/photo/"
     assert a.photo_file_id is b.photo_file_id is None
@@ -512,23 +512,23 @@ async def test_registration_consent_duplicate_and_photo(web_bot, service):
     assert (await client.post(path, json=data, headers=auth)).status == 400
     data["consent"] = True
     assert (await client.post(path, json={**data, "age": 17}, headers=auth)).status == 400
-    assert service.profiles.user_by_telegram(66) is None
+    assert await service.profiles.user_by_telegram(66) is None
     assert (await client.post(path, json=data, headers=auth)).status == 200
     assert (await client.post(path, json={**data, "name": "Дубликат"}, headers=auth)).status == 409
-    user = service.profiles.user_by_telegram(66)
+    user = await service.profiles.user_by_telegram(66)
     assert user.name == data["name"] and user.use_default_avatar and user.share_username
     assert (await client.put(path + "/photo", data=b"bytes", headers=auth)).status == 400
     assert (await client.put(path + "/photo", data=b"photo", headers={**auth, "Content-Type": "image/jpeg"})).status == 200
-    assert service.profiles.photo_file(user.id) and h.photos_sent()[-1].chat_id == 66
+    assert await service.profiles.photo_file(user.id) and h.photos_sent()[-1].chat_id == 66
 
 
 async def test_configured_http_server_and_uploaded_photo(service, users, unused_tcp_port, monkeypatch):
     from aiohttp import ClientSession
 
     h = Harness(service)
-    users(801)
-    peer = users(802)
-    service.profiles.set_photo(peer.id, "uploaded-photo")
+    await users(801)
+    peer = await users(802)
+    await service.profiles.set_photo(peer.id, "uploaded-photo")
     source = BytesIO()
     Image.new("RGB", (1280, 900), "purple").save(source, "JPEG")
     downloads = []
@@ -552,7 +552,7 @@ async def test_configured_http_server_and_uploaded_photo(service, users, unused_
                     assert image.size == (760, 534)
                 assert response.headers["Cache-Control"] == "no-store"
         assert downloads == ["uploaded-photo"]
-        service.discovery.react(service.profiles.user_by_telegram(801).id, peer.id, "block")
+        await service.discovery.react((await service.profiles.user_by_telegram(801)).id, peer.id, "block")
         async with client.get(f"{url}/photo/{peer.id}") as response:
             assert response.status == 404
     await h.bot.session.close()

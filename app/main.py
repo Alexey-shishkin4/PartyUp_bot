@@ -44,11 +44,11 @@ async def run(settings: Settings, *, serve_miniapp=True):
         raise SystemExit("Укажите POSTGRES_PASSWORD в .env.")
     db = Database(settings.db_url)
     try:
-        db.initialize()
+        await db.initialize()
         discord_enabled = settings.discord_enabled and serve_miniapp
         services = Services(db, include_test_profiles=settings.enable_test_profiles, discord_enabled=discord_enabled)
         if settings.enable_test_profiles or settings.miniapp_test_feed_telegram_id in settings.developers:
-            seed_test_profiles(services)
+            await seed_test_profiles(services)
 
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
             discord_oauth = DiscordOAuth(client, settings) if discord_enabled else None
@@ -108,7 +108,7 @@ async def run(settings: Settings, *, serve_miniapp=True):
             finally:
                 await bot.session.close()
     finally:
-        db.engine.dispose()
+        await db.engine.dispose()
 
 
 def main(*, serve_miniapp=True):

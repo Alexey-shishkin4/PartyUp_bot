@@ -10,6 +10,7 @@ let current;
 let busy = false;
 const trail = [];
 let profileMode = "card";
+let editorStart;
 let registrationStep = 0;
 const accountLabels = {
   steam: ["Steam", "Ссылка на профиль Steam"], xbox: ["Xbox", "Gamertag"],
@@ -409,6 +410,14 @@ function reportedPlaytime() {
   return result;
 }
 
+function profileFields() {
+  return {
+    name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
+    timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value,
+    game_ids: selectedGames().map(input => Number(input.value)),
+  };
+}
+
 function editor(profile) {
   profileMode = profile.registered ? "edit" : "create";
   el("own-card").hidden = true;
@@ -446,6 +455,7 @@ function editor(profile) {
   el("editor").querySelectorAll("details").forEach(group => {
     group.open = !profile.registered && ["about-group", "games-group", "zone-group"].includes(group.id);
   });
+  editorStart = profile.registered ? profileFields() : null;
   updateEditorSummaries();
   backButton();
 }
@@ -678,8 +688,8 @@ el("editor").onsubmit = event => {
   }
   action(async () => {
     const creating = profileMode === "create";
-    const ids = selectedGames().map(input => Number(input.value));
-    if (ids.length > 10) {
+    const fields = profileFields();
+    if (fields.game_ids.length > 10) {
       el("games-group").open = true;
       el("game-search").focus();
       throw new Error("Выбери до 10 игр.");
@@ -688,12 +698,14 @@ el("editor").onsubmit = event => {
     if (file && (file.size > 10 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(file.type))) {
       throw new Error("Выбери фото JPEG или PNG до 10 МБ.");
     }
-    await api("me", creating ? "POST" : "PUT", {
-      name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
-      timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value, game_ids: ids,
-      ...(creating ? {consent: el("consent").checked, linked: ownProfile.linked || [],
-        reported_playtime: reportedPlaytime(), contact_mode: contactSettings.mode()} : {})
-    });
+    if (creating) {
+      await api("me", "POST", {...fields, consent: el("consent").checked, linked: ownProfile.linked || [],
+        reported_playtime: reportedPlaytime(), contact_mode: contactSettings.mode()});
+    } else {
+      const changes = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(editorStart[key])));
+      if (Object.keys(changes).length) await api("me", "PATCH", changes);
+    }
     let message = creating ? "Анкета опубликована." : "Анкета сохранена.";
     if (file) {
       try { await api("me/photo", "PUT", file); }

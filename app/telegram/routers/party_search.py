@@ -26,7 +26,7 @@ def build_party_router(party, profiles):
     router = Router(name="party_search")
 
     async def home(message, user, game=0, page=0):
-        data = party.state(user.id, game or None)
+        data = await party.state(user.id, game or None)
         listings = data["lobbies"]
         page = min(page, max(0, (len(listings) - 1) // PAGE_SIZE))
         start = page * PAGE_SIZE
@@ -46,7 +46,7 @@ def build_party_router(party, profiles):
             paging.append(("→", f"party:list:{game}:{page + 1}"))
         if paging:
             rows.append(paging)
-        title = next((item["name"] for item in party.games() if item["id"] == game), "Все игры")
+        title = next((item["name"] for item in await party.games() if item["id"] == game), "Все игры")
         empty = "\nСвободных лобби пока нет." if not listings else ""
         await message.answer(f"<b>+1 · Игровые лобби</b>\n{escape(title)}{empty}", reply_markup=buttons(rows))
 
@@ -94,7 +94,7 @@ def build_party_router(party, profiles):
         await message.answer("\n".join(text), reply_markup=buttons([*rows, BACK]))
 
     async def show_offers(message, user, page):
-        data = party.state(user.id)
+        data = await party.state(user.id)
         offers = [(True, offer) for offer in data["incoming"]] + [(False, offer) for offer in data["outgoing"]]
         page = min(page, max(0, (len(offers) - 1) // PAGE_SIZE))
         start = page * PAGE_SIZE
@@ -179,7 +179,7 @@ def build_party_router(party, profiles):
             await confirm(message, state)
         else:
             try:
-                updated = party.manage(user.id, ident, "resize", seats=seats)
+                updated = await party.manage(user.id, ident, "resize", seats=seats)
             except DomainError as error:
                 await message.answer(escape(str(error)), reply_markup=buttons([BACK]))
                 return
@@ -197,12 +197,12 @@ def build_party_router(party, profiles):
         await confirm(message, state)
 
     async def start_draft(message, state, user, action, ident):
-        data = party.state(user.id)
+        data = await party.state(user.id)
         mine = data["mine"]
         target = next((lobby for lobby in data["lobbies"] if lobby["id"] == ident), None)
         prompt, total = "", 0
         if action == "game" and not mine:
-            game = next((item for item in party.games(user.id) if item["id"] == ident), None)
+            game = next((item for item in await party.games(user.id) if item["id"] == ident), None)
             if game:
                 notes = statistic_labels(game["stats"]) if game["stats"] else []
                 prompt = "\n".join([escape(game["name"]), *map(escape, notes),
@@ -226,7 +226,7 @@ def build_party_router(party, profiles):
     @router.callback_query(F.data.startswith("party:"))
     async def callback(query, state):
         await query.answer()
-        user = profiles.user_by_telegram(query.from_user.id)
+        user = await profiles.user_by_telegram(query.from_user.id)
         if not user or user.banned or user.is_test:
             return
         message = query.message
@@ -244,12 +244,12 @@ def build_party_router(party, profiles):
             elif action in {"new", "filter"}:
                 await clear_draft(state)
                 prefix = "party:game:" if action == "new" else "party:list:"
-                rows = [[(game["name"], prefix + str(game["id"]))] for game in party.games()]
+                rows = [[(game["name"], prefix + str(game["id"]))] for game in await party.games()]
                 if action == "filter":
                     rows.insert(0, [("Все игры", "party:home")])
                 await message.answer("Выбери игру.", reply_markup=buttons([*rows, BACK]))
             elif action == "view":
-                data = party.state(user.id)
+                data = await party.state(user.id)
                 own = data["mine"]
                 lobby = own if own and own["id"] == ident else next(
                     (card for card in data["lobbies"] if card["id"] == ident), None,
@@ -271,13 +271,13 @@ def build_party_router(party, profiles):
                 target = draft["party_id"]
                 identity = {"consent": True, "username": query.from_user.username}
                 if draft["party_action"] == "create":
-                    target = party.create(user.id, target, draft["party_seats"], draft["party_wanted"],
+                    target = await party.create(user.id, target, draft["party_seats"], draft["party_wanted"],
                                           draft["party_description"], **identity)
                     await state.clear()
                     await message.answer("Лобби создано.",
                                          reply_markup=buttons([[("В лобби", f"party:view:{target}:0")], BACK]))
                 else:
-                    party.propose(user.id, target, seats=draft.get("party_seats"),
+                    await party.propose(user.id, target, seats=draft.get("party_seats"),
                                   capacity=draft.get("party_capacity"), **identity)
                     await state.clear()
                     await message.answer("Предложение отправлено.", reply_markup=buttons([[("Заявки", "party:offers:0")], BACK]))
@@ -285,13 +285,13 @@ def build_party_router(party, profiles):
                 if action == "accept" and len(args) != 4:
                     raise DomainError("Открой список заявок, чтобы сверить текущий состав.")
                 expected = tuple(args[1:]) if action == "accept" else None
-                ok = party.respond(user.id, ident, action, expected=expected)
+                ok = await party.respond(user.id, ident, action, expected=expected)
                 await message.answer("Решение сохранено." if ok else "Предложение изменилось или больше недоступно.",
                                      reply_markup=buttons([[("Заявки", "party:offers:0")], BACK]))
             elif action in {"stop", "extend", "kick", "leave"}:
                 if action == "kick" and len(args) != 2:
                     return
-                ok = party.manage(user.id, ident, action, peer_id=page if action == "kick" else None)
+                ok = await party.manage(user.id, ident, action, peer_id=page if action == "kick" else None)
                 await message.answer("Готово." if ok else "Изменений нет.", reply_markup=buttons([BACK]))
             else:
                 await home(message, user)

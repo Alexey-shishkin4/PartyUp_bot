@@ -162,7 +162,7 @@ class ProfileForm:
             else:
                 form[field] = value
             if data.get("edit_field") and not data.get("edit_draft"):
-                self.profiles.save_profile(sender.id, None, sender.username, changes=form)
+                await self.profiles.save_profile(sender.id, None, sender.username, changes=form)
         except (ValueError, DomainError) as error:
             await message.answer(escape(str(error)))
             return
@@ -178,16 +178,16 @@ class ProfileForm:
         await state.update_data(form=form, step_index=index + 1)
         await self.prompt(message, state)
 
-    def found_games(self, data):
-        return self.profiles.registration_games(data.get("draft_steam"), GameLinksDraft.from_state(data))
+    async def found_games(self, data):
+        return await self.profiles.registration_games(data.get("draft_steam"), GameLinksDraft.from_state(data))
 
-    def registration_catalog(self, data, found=None):
-        catalog = {game.app_id: game for game in self.profiles.catalog()}
+    async def registration_catalog(self, data, found=None):
+        catalog = {game.app_id: game for game in await self.profiles.catalog()}
         for row in (data.get("draft_steam") or {}).get("games", []):
             app_id = row["appid"]
             if app_id not in catalog:
                 catalog[app_id] = Game(app_id=app_id, name=row.get("name", f"Steam {app_id}"), aliases=[])
-        for game in self.found_games(data) if found is None else found:
+        for game in await self.found_games(data) if found is None else found:
             if game["id"] not in catalog:
                 catalog[game["id"]] = Game(app_id=game["id"], name=game["name"], aliases=[])
         return catalog
@@ -220,8 +220,8 @@ class ProfileForm:
     async def open_registration_games(self, message, state):
         data = await state.get_data()
         selected = data.get("selected", [])
-        found = self.found_games(data)
-        catalog = self.registration_catalog(data, found)
+        found = await self.found_games(data)
+        catalog = await self.registration_catalog(data, found)
         suggested = [game["id"] for game in found[:5]]
         auto = set(data.get("auto_selected_games", []))
         ignored = set(data.get("ignored_suggestions", []))
@@ -242,8 +242,8 @@ class ProfileForm:
             query = data.get("game_query", "")
         selected = data.get("selected", [])
         registration = data.get("games_flow") != "edit"
-        found = self.found_games(data) if registration else []
-        catalog = self.registration_catalog(data, found)
+        found = await self.found_games(data) if registration else []
+        catalog = await self.registration_catalog(data, found)
         query = query.casefold()
         games = sorted(catalog.values(), key=lambda game: (game.app_id not in selected, game.name.casefold()))
         games = [
@@ -288,8 +288,8 @@ class ProfileForm:
             await self.review_profile(message, state)
             return
         game_id = selected[index]
-        name = self.registration_catalog(data)[game_id].name
-        imported = next((game["minutes"] for game in self.found_games(data) if game["id"] == game_id), None)
+        name = (await self.registration_catalog(data))[game_id].name
+        imported = next((game["minutes"] for game in await self.found_games(data) if game["id"] == game_id), None)
         hint = f"\nПо данным аккаунтов: {imported / 60:.1f} ч." if imported is not None else ""
         rows = [[(label, f"playtime:{game_id}:{level}") for level, label in PLAYTIME_LEVELS.items()]]
         rows.extend([
@@ -371,7 +371,7 @@ class ProfileForm:
             await state.set_state(Form.games)
             await self.show_games(message, state)
             return
-        catalog = self.registration_catalog(data)
+        catalog = await self.registration_catalog(data)
         game_ids = highlights or sorted(draft.game_ids)[:CARD_GAME_LIMIT]
         rank = (data.get("draft_steam") or {}).get("dota_rank_tier")
         games = {
@@ -440,7 +440,7 @@ class ProfileForm:
         await self.show_games(message, state)
 
     async def display_own_profile(self, message, user):
-        profile = self.profiles.public_profile(user)
+        profile = await self.profiles.public_profile(user)
         await self.cards.send(
             message,
             profile,
