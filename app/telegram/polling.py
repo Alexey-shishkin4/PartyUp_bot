@@ -1,8 +1,12 @@
 import asyncio
 import logging
+from contextlib import nullcontext
 
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+from app.overload import AdmissionRejected
 
 from .party_notices import party_notifications
 
@@ -30,13 +34,19 @@ async def deliver_profile_alerts(bot, discovery):
             await discovery.finish_profile_alert(user_id, claimed_at, delivered=delivered)
 
 
-async def profile_alerts(bot, discovery):
+async def profile_alerts(bot, discovery, protection=None):
     while True:
         await asyncio.sleep(90)
-        await deliver_profile_alerts(bot, discovery)
+        try:
+            async with protection.admit("background", "background") if protection else nullcontext():
+                await deliver_profile_alerts(bot, discovery)
+        except AdmissionRejected:
+            continue
+        except PoolTimeout:
+            log.warning("Discovery alerts temporarily unavailable due to pool timeout")
 
 
-async def run_polling(bot, dispatcher, settings, discovery, *, party=None):
+async def run_polling(bot, dispatcher, settings, discovery, *, party=None, protection=None):
     commands = [
         BotCommand(command="find", description="Найти своих"),
         BotCommand(command="play", description="Найти компанию для игры сейчас"),
@@ -74,12 +84,15 @@ async def run_polling(bot, dispatcher, settings, discovery, *, party=None):
             )
         except TelegramAPIError:
             log.warning("Could not set private developer command menu")
-    tasks = [asyncio.create_task(profile_alerts(bot, discovery))]
+    tasks = [asyncio.create_task(profile_alerts(bot, discovery, protection))]
     if party is not None:
-        tasks.append(asyncio.create_task(party_notifications(bot, party)))
+        tasks.append(asyncio.create_task(party_notifications(bot, party, protection)))
+    if protection is not None:
+        tasks.append(asyncio.create_task(protection.monitor(discovery.db)))
     try:
         await dispatcher.start_polling(
-            bot, close_bot_session=False, allowed_updates=dispatcher.resolve_used_update_types()
+            bot, close_bot_session=False, allowed_updates=dispatcher.resolve_used_update_types(),
+            tasks_concurrency_limit=settings.telegram_update_concurrency,
         )
     finally:
         for task in tasks:

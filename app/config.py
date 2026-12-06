@@ -61,6 +61,20 @@ class Settings(BaseSettings):
     postgres_db: str = "partyup"
     postgres_user: str = "partyup"
     postgres_password: SecretStr = SecretStr("")
+    postgres_pool_size: int = Field(default=8, ge=1)
+    postgres_max_overflow: int = Field(default=4, ge=0)
+    postgres_pool_timeout: float = Field(default=10, gt=0)
+    postgres_connect_timeout: float = Field(default=10, gt=0)
+    admission_heavy_slots: int = Field(default=2, ge=1)
+    admission_heavy_queue: int = Field(default=8, ge=0)
+    admission_light_slots: int = Field(default=3, ge=1)
+    admission_light_queue: int = Field(default=6, ge=0)
+    admission_external_slots: int = Field(default=2, ge=1)
+    admission_external_queue: int = Field(default=4, ge=0)
+    admission_wait_timeout: float = Field(default=.25, gt=0)
+    admission_read_timeout: float = Field(default=12, gt=0)
+    user_quota_capacity: int = Field(default=65536, ge=1)
+    telegram_update_concurrency: int = Field(default=32, ge=1)
 
     @model_validator(mode="after")
     def validate_miniapp_debug(self):

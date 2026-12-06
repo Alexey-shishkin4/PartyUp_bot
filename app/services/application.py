@@ -16,8 +16,10 @@ from .xbox import XboxProfiles
 
 
 class Services:
-    def __init__(self, db: Database, *, include_test_profiles: bool = False, discord_enabled: bool = False):
+    def __init__(self, db: Database, *, include_test_profiles: bool = False, discord_enabled: bool = False,
+                 protection=None):
         self.db = db
+        self.protection = protection
         self.steam = SteamLibrary(db)
         self.deadlock = DeadlockProfiles(db)
         self.fortnite = FortniteProfiles(db)

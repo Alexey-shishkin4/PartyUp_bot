@@ -1,10 +1,13 @@
 import asyncio
 import logging
+from contextlib import nullcontext
 from html import escape
 
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy.exc import SQLAlchemyError
+
+from app.overload import AdmissionRejected
 
 from .contacts import format_channels
 
@@ -75,12 +78,15 @@ async def send_party_notices(bot, party):
             log.warning("Party notification delivery failed (%s)", type(error).__name__)
 
 
-async def party_notifications(bot, party):
+async def party_notifications(bot, party, protection=None):
     while True:
         party.changed.clear()
         try:
-            await party.tick()
-            await send_party_notices(bot, party)
+            async with protection.admit("background", "background") if protection else nullcontext():
+                await party.tick()
+                await send_party_notices(bot, party)
+        except AdmissionRejected:
+            pass  # The next normal wake-up can take the work.
         except SQLAlchemyError as error:
             log.warning("Party notification worker failed (%s)", type(error).__name__)
         try:

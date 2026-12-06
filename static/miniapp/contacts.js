@@ -119,9 +119,18 @@ function bindContactSettings(api, onOpen) {
     finally { working = false; render(); }
   }
 
-  const refresh = () => run(async () => update(await api("contact-settings")));
+  const backoff = pollingBackoff(3000);
+  const refresh = () => run(async () => {
+    try {
+      update(await api("contact-settings"));
+      backoff.success();
+    } catch (error) {
+      backoff.failure(error);
+      throw error;
+    }
+  });
   function refreshPending() {
-    if (dialog.open && !document.hidden && ["waiting", "working"].includes(state?.status)) void refresh();
+    if (dialog.open && !document.hidden && backoff.ready() && ["waiting", "working"].includes(state?.status)) void refresh();
   }
   function open() {
     if (!enabled || dialog.open) return;

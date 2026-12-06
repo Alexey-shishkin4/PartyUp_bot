@@ -26,6 +26,8 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const announced = new Set();
   const expanded = new Set();
   const urls = new Set();
+  const lobbyBackoff = pollingBackoff(8000);
+  const noticeBackoff = pollingBackoff(8000);
   let payload;
   let pending;
   let writing = false;
@@ -475,11 +477,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     notices.hidden = !notices.children.length;
   }
 
-  async function load(foreground) {
+  async function load(foreground, open, backoff) {
     const requestRevision = revision;
     try {
-      if (!isOpen()) {
+      if (!open) {
         const {notices: items} = await api("party/notices");
+        backoff.success();
         return announce(items);
       }
       const query = new URLSearchParams();
@@ -497,16 +500,22 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       }
       const items = state?.notices || payload?.notices || [];
       if (items.length) {
+        // The server only marks unread IDs, so sending the same IDs from the next poll is safe.
         await api("party/seen", "POST", {ids: items.map(notice => notice.id)});
         badge.hidden = true;
       }
+      backoff.success();
     } catch (error) {
-      if (foreground && isOpen() && requestRevision === revision) status.textContent = error.message;
+      if (requestRevision !== revision) return;
+      backoff.failure(error);
+      if (foreground && isOpen()) status.textContent = error.message;
     }
   }
 
   async function refresh(foreground = false) {
-    if (writing || (document.hidden && !foreground)) return;
+    const open = isOpen();
+    const backoff = open ? lobbyBackoff : noticeBackoff;
+    if (writing || !backoff.ready() || (document.hidden && !foreground)) return;
     if (pending) {
       if (foreground) {
         await pending;
@@ -514,7 +523,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       }
       return;
     }
-    pending = load(foreground);
+    pending = load(foreground, open, backoff);
     try {
       await pending;
     } finally {
@@ -534,6 +543,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       await pending;
       const result = await api(path, "POST", data);
       if (result.ok === false) throw new Error("Действие больше недоступно или данные изменились.");
+      lobbyBackoff.success();
       if (path === "party") {
         drafting = false;
         form.reset();

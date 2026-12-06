@@ -8,6 +8,7 @@ from app.services.game_accounts import GameAccounts
 from .api_logging import log_telegram_request
 from .cards import ProfileCards, profile_text
 from .feed import FeedView
+from .limits import TelegramAdmission
 from .routers.common import build_common_router
 from .routers.developer import build_developer_router
 from .routers.discovery import build_discovery_router
@@ -34,6 +35,10 @@ def build_bot(
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     bot.session.middleware.register(log_telegram_request)
     dispatcher = Dispatcher(storage=DatabaseStorage(services.db), events_isolation=SimpleEventIsolation())
+    if services.protection:
+        dispatcher.update.outer_middleware.unregister(dispatcher.fsm)
+        dispatcher.update.outer_middleware.register(TelegramAdmission(services.protection))
+        dispatcher.update.outer_middleware.register(dispatcher.fsm)
     cards = ProfileCards(services.profiles)
     feed_view = FeedView(services.discovery, cards)
     game_flow = GameAccountFlow(

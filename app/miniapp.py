@@ -17,6 +17,7 @@ from aiohttp import web
 from PIL import Image, ImageOps
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from .config import RESOURCES, ROOT
 from .domain.errors import DomainError
@@ -28,6 +29,7 @@ from .domain.registration_games import ReportedPlaytime
 from .domain.matching import steam_card_game_ids
 from .miniapp_avatar import pixel_avatar
 from .miniapp_discord import register_discord_routes
+from .miniapp_limits import WEBAPP_USER, http_admission, temporary_failure
 from .persistence.game_stats import account_version
 from .persistence.models import Event
 from .services.achievements import achievements_for
@@ -95,7 +97,7 @@ async def portrait(request):
 def authenticate(request, bot):
     scheme, _, raw = request.headers.get("Authorization", "").partition(" ")
     try:
-        if scheme != "tma" or not raw:
+        if scheme != "tma" or not raw or len(raw) > 8192:
             raise ValueError
         data = safe_parse_webapp_init_data(bot.token, raw)
         if not data.user or data.user.id <= 0 or not -30 <= time.time() - data.auth_date.timestamp() <= 3600:
@@ -114,7 +116,10 @@ async def headers(request, handler):
     except ValidationError:
         response = web.Response(status=400, text="Проверь имя (2–40 символов), возраст (18–99), часовой пояс и игры (до 10).")
     except web.HTTPException as error:
-        response = web.Response(status=error.status, text=error.text)
+        response = web.Response(status=error.status, reason=error.reason, body=error.body, headers=error.headers)
+    except PoolTimeout:
+        error = temporary_failure("pool_timeout", uncertain=request.method not in {"GET", "HEAD", "OPTIONS"})
+        response = web.Response(status=error.status, body=error.body, headers=error.headers)
     response.headers.update({
         "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; "
@@ -122,6 +127,8 @@ async def headers(request, handler):
         "frame-ancestors https://web.telegram.org https://*.web.telegram.org",
     })
     response.headers.setdefault("Cache-Control", "no-store")
+    if response.status in {429, 503}:
+        response.headers.setdefault("Retry-After", "1")
     return response
 
 
@@ -142,7 +149,10 @@ def create_web_app(
         response.headers["X-Frame-Options"] = "DENY"
         return response
 
-    app = web.Application(middlewares=[headers, local_only] if debug else [headers], client_max_size=16 * 1024)
+    middlewares = [headers, local_only] if debug else [headers]
+    if services and services.protection:
+        middlewares.append(http_admission(services.protection, authenticate, bot, debug))
+    app = web.Application(middlewares=middlewares, client_max_size=16 * 1024)
 
     async def page(request):
         demo = request.path == "/miniapp/demo"
@@ -227,7 +237,7 @@ def create_web_app(
             account = WebAppUser(id=telegram_id, first_name=user.name if user else "Игрок",
                                  username=user.username if user else None)
         else:
-            account = authenticate(request, bot)
+            account = request.get(WEBAPP_USER) or authenticate(request, bot)
             user = await profiles.user_by_telegram(account.id, include_games=include_games)
         if not user and not allow_new:
             raise web.HTTPForbidden(text="Сначала создай анкету командой /start в боте.")

@@ -18,7 +18,9 @@ def migrate(connection):
 
 
 async def run_online():
-    engine = create_async_engine(Settings().db_url, poolclass=pool.NullPool)
+    settings = Settings()
+    engine = create_async_engine(settings.db_url, poolclass=pool.NullPool,
+                                 connect_args={"timeout": settings.postgres_connect_timeout})
     try:
         async with engine.connect() as connection:
             await connection.run_sync(migrate)

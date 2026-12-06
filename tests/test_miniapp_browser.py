@@ -18,6 +18,64 @@ from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
 
 
+async def test_polling_backs_off_and_write_failure_is_not_retried(service, users):
+    player = await users(715)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page()
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            assert await page.evaluate("""() => {
+              const realNow = Date.now;
+              const realRandom = Math.random;
+              try {
+                let now = 1_000_000;
+                Date.now = () => now;
+                Math.random = () => .5;
+                const backoff = pollingBackoff(8000);
+                backoff.failure({status: 503, retryAfter: 20});
+                now += 19_999;
+                if (backoff.ready()) return false;
+                now += 1;
+                if (!backoff.ready()) return false;
+                backoff.failure({status: 429});
+                now += 31_999;
+                if (backoff.ready()) return false;
+                now += 1;
+                if (!backoff.ready()) return false;
+                for (let i = 0; i < 8; i++) backoff.failure({network: true});
+                now += 60_000;
+                if (!backoff.ready()) return false;
+                backoff.success();
+                backoff.failure({status: 400});
+                return backoff.ready();
+              } finally {
+                Date.now = realNow;
+                Math.random = realRandom;
+              }
+            }""")
+            writes = []
+
+            async def fail_write(route):
+                writes.append(route.request.method)
+                await route.fulfill(status=503, headers={"Retry-After": "1", "X-AltTab-Outcome": "unknown"})
+
+            await page.route("**/miniapp/api/party/stop/12", fail_write)
+            outcome = await page.evaluate("""async () => {
+              try { await api('party/stop/12', 'POST', {}); }
+              catch (error) { return [error.outcome, error.retryAfter]; }
+            }""")
+            assert outcome == ["unknown", 1] and writes == ["POST"]
+        finally:
+            await browser.close()
+
+
 async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens():
     async with TestServer(create_web_app()) as server, async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
