@@ -14,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.party_search import MAX_CAPACITY
@@ -233,6 +233,13 @@ class PartyOffer(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class PartyOfferActivity(Base):
+    __tablename__ = "party_offer_activity"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    submitted_at: Mapped[list[datetime]] = mapped_column(ARRAY(DateTime()))
+
+
 class PartyNotice(Base):
     __tablename__ = "party_lobby_notices"
     __table_args__ = (Index("ix_party_lobby_notice_pending", "send_after", postgresql_where=text("telegram_at IS NULL")),)
@@ -259,6 +266,8 @@ class UserAchievement(Base):
 
 class Block(Base):
     __tablename__ = "blocks"
+    __table_args__ = (Index("ix_blocks_target_actor", "target_id", "actor_id"),)
+
     actor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     target_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
 
