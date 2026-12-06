@@ -18,6 +18,64 @@ from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
 
 
+async def test_polling_backs_off_and_write_failure_is_not_retried(service, users):
+    player = await users(715)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page()
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            assert await page.evaluate("""() => {
+              const realNow = Date.now;
+              const realRandom = Math.random;
+              try {
+                let now = 1_000_000;
+                Date.now = () => now;
+                Math.random = () => .5;
+                const backoff = pollingBackoff(8000);
+                backoff.failure({status: 503, retryAfter: 20});
+                now += 19_999;
+                if (backoff.ready() || backoff.ready(true)) return false;
+                now += 1;
+                if (!backoff.ready()) return false;
+                backoff.failure({status: 429});
+                now += 31_999;
+                if (backoff.ready() || !backoff.ready(true)) return false;
+                now += 1;
+                if (!backoff.ready()) return false;
+                for (let i = 0; i < 8; i++) backoff.failure({network: true});
+                now += 60_000;
+                if (!backoff.ready()) return false;
+                backoff.success();
+                backoff.failure({status: 400});
+                return backoff.ready();
+              } finally {
+                Date.now = realNow;
+                Math.random = realRandom;
+              }
+            }""")
+            writes = []
+
+            async def fail_write(route):
+                writes.append(route.request.method)
+                await route.fulfill(status=503, headers={"Retry-After": "1", "X-AltTab-Outcome": "unknown"})
+
+            await page.route("**/miniapp/api/party/stop/12", fail_write)
+            outcome = await page.evaluate("""async () => {
+              try { await api('party/stop/12', 'POST', {}); }
+              catch (error) { return [error.outcome, error.retryAfter]; }
+            }""")
+            assert outcome == ["unknown", 1] and writes == ["POST"]
+        finally:
+            await browser.close()
+
+
 async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens():
     async with TestServer(create_web_app()) as server, async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
@@ -215,6 +273,56 @@ async def test_party_filter_discards_stale_responses_and_keeps_catalog(service, 
         finally:
             release_cs2.set()
             release_dota.set()
+            await browser.close()
+
+
+async def test_manual_party_filter_skips_polling_delay_but_respects_retry_after(service, users):
+    player, host = await users(9071), await users(9072)
+    await service.party.create(host.id, 730, 1, 1, "Контрольное лобби", True)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        calls = []
+
+        async def respond(route):
+            url = route.request.url
+            calls.append(url)
+            if "game=730" in url:
+                await route.fulfill(status=503, body="Busy")
+            elif "game=570" in url:
+                await route.fulfill(status=429, headers={"Retry-After": "2"}, body="Слишком много запросов.")
+            else:
+                await route.continue_()
+
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.route(re.compile(r"/miniapp/api/party(?:\?.*)?$"), respond)
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=party]").click()
+            listing = page.locator("#party-lobbies").get_by_text("Контрольное лобби")
+            await expect(listing).to_be_visible()
+            picker = page.get_by_role("button", name="Фильтр по игре")
+            status = page.locator("#party-status")
+            await picker.click()
+            await page.get_by_role("option", name="Counter-Strike 2").click()
+            await expect(status).to_contain_text("временно недоступен")
+            await picker.click()
+            await page.get_by_role("option", name="Dota 2").click()
+            await expect(status).to_have_text("Слишком много запросов.", timeout=1500)
+            seen = len(calls)
+            await picker.click()
+            await page.get_by_role("option", name="Все игры").click()
+            await expect(status).to_contain_text("Сервер попросил подождать")
+            assert len(calls) == seen
+            await expect(listing).to_be_visible(timeout=5000)
+            await expect(status).to_be_empty()
+            assert len(calls) == seen + 1
+        finally:
             await browser.close()
 
 

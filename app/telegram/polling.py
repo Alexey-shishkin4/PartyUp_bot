@@ -1,42 +1,66 @@
 import asyncio
 import logging
+from contextlib import nullcontext
 
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+from app.overload import AdmissionRejected
 
 from .party_notices import party_notifications
 
 log = logging.getLogger(__name__)
 
 
-async def deliver_profile_alerts(bot, discovery):
-    for user_id, telegram_id in await discovery.pending_profile_alerts():
-        if not await discovery.feed(user_id, record_impressions=False, real_only=True, availability_only=True):
-            continue
-        claimed_at = await discovery.claim_profile_alert(user_id)
-        if claimed_at is None:
-            continue
-        delivered = False
-        try:
-            await bot.send_message(
-                telegram_id, "В твоём поиске появилась подходящая анкета. Открыть подборку — /find.", request_timeout=8,
-            )
-            delivered = True
-        except TelegramForbiddenError:
-            delivered = True
-        except (TelegramAPIError, TimeoutError) as error:
-            log.info("Could not deliver a discovery notification: %s", type(error).__name__)
-        finally:
-            await discovery.finish_profile_alert(user_id, claimed_at, delivered=delivered)
+async def deliver_profile_alert(bot, discovery, user_id, telegram_id):
+    if not await discovery.feed(user_id, record_impressions=False, real_only=True, availability_only=True):
+        return
+    claimed_at = await discovery.claim_profile_alert(user_id)
+    if claimed_at is None:
+        return
+    delivered = False
+    try:
+        await bot.send_message(
+            telegram_id, "В твоём поиске появилась подходящая анкета. Открыть подборку — /find.", request_timeout=8,
+        )
+        delivered = True
+    except TelegramForbiddenError:
+        delivered = True
+    except (TelegramAPIError, TimeoutError) as error:
+        log.info("Could not deliver a discovery notification: %s", type(error).__name__)
+    finally:
+        await discovery.finish_profile_alert(user_id, claimed_at, delivered=delivered)
 
 
-async def profile_alerts(bot, discovery):
+async def deliver_profile_alerts(bot, discovery, *, batch_size=32, admit=nullcontext):
+    after = 0
     while True:
-        await asyncio.sleep(90)
-        await deliver_profile_alerts(bot, discovery)
+        async with admit():
+            pending = await discovery.pending_profile_alerts(after=after, limit=batch_size)
+        for user_id, telegram_id in pending:
+            async with admit():
+                await deliver_profile_alert(bot, discovery, user_id, telegram_id)
+        if len(pending) < batch_size:
+            return
+        after = pending[-1][0]
 
 
-async def run_polling(bot, dispatcher, settings, discovery, *, party=None):
+async def profile_alerts(bot, discovery, protection=None):
+    admit = protection.background_slot if protection else nullcontext
+    settings = protection.settings if protection else None
+    while True:
+        await asyncio.sleep(settings.background_alert_interval if settings else 90)
+        try:
+            await deliver_profile_alerts(bot, discovery, batch_size=settings.background_batch_size if settings else 32,
+                                         admit=admit)
+        except AdmissionRejected:
+            continue
+        except PoolTimeout:
+            log.warning("Discovery alerts temporarily unavailable due to pool timeout")
+
+
+async def run_polling(bot, dispatcher, settings, discovery, *, party=None, protection=None):
     commands = [
         BotCommand(command="find", description="Найти своих"),
         BotCommand(command="play", description="Найти компанию для игры сейчас"),
@@ -74,12 +98,15 @@ async def run_polling(bot, dispatcher, settings, discovery, *, party=None):
             )
         except TelegramAPIError:
             log.warning("Could not set private developer command menu")
-    tasks = [asyncio.create_task(profile_alerts(bot, discovery))]
+    tasks = [asyncio.create_task(profile_alerts(bot, discovery, protection))]
     if party is not None:
-        tasks.append(asyncio.create_task(party_notifications(bot, party)))
+        tasks.append(asyncio.create_task(party_notifications(bot, party, protection)))
+    if protection is not None:
+        tasks.append(asyncio.create_task(protection.monitor(discovery.db)))
     try:
         await dispatcher.start_polling(
-            bot, close_bot_session=False, allowed_updates=dispatcher.resolve_used_update_types()
+            bot, close_bot_session=False, allowed_updates=dispatcher.resolve_used_update_types(),
+            tasks_concurrency_limit=settings.telegram_update_concurrency,
         )
     finally:
         for task in tasks:

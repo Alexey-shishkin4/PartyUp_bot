@@ -63,8 +63,9 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
     def fake_bot(*args, **kwargs):
         return bot_class(*args, **kwargs, session=session)
 
-    async def poll(dispatcher, bot, *, close_bot_session, allowed_updates):
+    async def poll(dispatcher, bot, *, close_bot_session, allowed_updates, tasks_concurrency_limit):
         assert not close_bot_session
+        assert tasks_concurrency_limit == 32
         assert {"message", "callback_query"} <= set(allowed_updates)
         private_router = next(router for router in dispatcher.sub_routers if router.name == "private")
         assert {"steam", "game_accounts"} <= {

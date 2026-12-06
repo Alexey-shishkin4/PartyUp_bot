@@ -23,6 +23,7 @@ from app.integrations.steam_public import PublicSteamParser
 from app.integrations.xbox import XboxClient
 from app.integrations.xbox_auth import XboxAuth
 from app.persistence.database import Database
+from app.overload import OverloadProtection
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
 from app.telegram.dispatcher import build_bot
@@ -42,11 +43,13 @@ async def run(settings: Settings, *, serve_miniapp=True):
 
     if not settings.postgres_password.get_secret_value():
         raise SystemExit("Укажите POSTGRES_PASSWORD в .env.")
-    db = Database(settings.db_url)
+    db = Database(settings.db_url, settings=settings)
+    protection = OverloadProtection(settings)
     try:
         await db.initialize()
         discord_enabled = settings.discord_enabled and serve_miniapp
-        services = Services(db, include_test_profiles=settings.enable_test_profiles, discord_enabled=discord_enabled)
+        services = Services(db, include_test_profiles=settings.enable_test_profiles, discord_enabled=discord_enabled,
+                            protection=protection)
         if settings.enable_test_profiles or settings.miniapp_test_feed_telegram_id in settings.developers:
             await seed_test_profiles(services)
 
@@ -100,7 +103,8 @@ async def run(settings: Settings, *, serve_miniapp=True):
                     discord_oauth=discord_oauth, bot_username=me.username,
                 ) if serve_miniapp else nullcontext()
                 async with server:
-                    await run_polling(bot, dispatcher, settings, services.discovery, party=services.party)
+                    await run_polling(bot, dispatcher, settings, services.discovery, party=services.party,
+                                      protection=protection)
             except TelegramUnauthorizedError:
                 raise SystemExit("Telegram отклонил BOT_TOKEN. Проверьте токен в @BotFather.") from None
             except (TelegramAPIError, ClientDecodeError) as error:

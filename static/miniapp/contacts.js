@@ -119,18 +119,40 @@ function bindContactSettings(api, onOpen) {
     finally { working = false; render(); }
   }
 
-  const refresh = () => run(async () => update(await api("contact-settings")));
+  const backoff = pollingBackoff(3000);
+  let manualRetry;
+  const refresh = (manual = false) => run(async () => {
+    if (manual) window.clearTimeout(manualRetry);
+    if (!backoff.ready(manual)) {
+      if (manual) {
+        const delay = backoff.waitForServer();
+        status.textContent = `Сервер попросил подождать ${Math.ceil(delay / 1000)} с.`;
+        manualRetry = window.setTimeout(() => { if (dialog.open) void refresh(true); }, Math.max(1, delay));
+      }
+      return;
+    }
+    try {
+      update(await api("contact-settings"));
+      backoff.success();
+    } catch (error) {
+      backoff.failure(error);
+      throw error;
+    }
+  });
   function refreshPending() {
-    if (dialog.open && !document.hidden && ["waiting", "working"].includes(state?.status)) void refresh();
+    if (dialog.open && !document.hidden && backoff.ready() && ["waiting", "working"].includes(state?.status)) void refresh();
   }
   function open() {
     if (!enabled || dialog.open) return;
     dialog.showModal();
     onOpen();
-    void refresh();
+    void refresh(true);
     polling = setInterval(refreshPending, 3000);
   }
-  dialog.addEventListener("close", () => clearInterval(polling));
+  dialog.addEventListener("close", () => {
+    clearInterval(polling);
+    window.clearTimeout(manualRetry);
+  });
   document.addEventListener("visibilitychange", refreshPending);
   window.addEventListener("focus", refreshPending);
   settings.onclick = () => { find("app-settings").close(); open(); };
@@ -156,7 +178,7 @@ function bindContactSettings(api, onOpen) {
     authLink = null;
     render();
   };
-  check.onclick = refresh;
+  check.onclick = () => refresh(true);
   confirm.onclick = () => run(async () => {
     const next = await api("discord/confirm", "POST", {id: state.pending.id});
     update(next);

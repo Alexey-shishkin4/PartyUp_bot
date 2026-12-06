@@ -11,6 +11,7 @@ from app.domain.riot import RiotGame, RiotId
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID
 from app.domain.xbox import parse_gamertag
 from app.persistence.models import utcnow
+from app.overload import bound_provider
 
 from .game_labels import RIOT_GAME_NAMES
 
@@ -21,7 +22,12 @@ PUBG_PLAYTIME_INTERVAL = timedelta(hours=6)
 class GameAccounts:
     def __init__(self, services, **fetchers):
         self.services = services
-        self.fetchers = {name: fetch for name, fetch in fetchers.items() if fetch is not None}
+        protection = services.protection
+        # PSN runs in a synchronous SDK thread. Keep its slot until the thread actually returns.
+        self.fetchers = {
+            name: bound_provider(fetch, protection.settings.provider_timeout) if protection and name != "psn" else fetch
+            for name, fetch in fetchers.items() if fetch is not None
+        }
 
     @property
     def draft_providers(self):

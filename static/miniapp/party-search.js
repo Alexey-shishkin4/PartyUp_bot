@@ -26,8 +26,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const announced = new Set();
   const expanded = new Set();
   const urls = new Set();
+  const lobbyBackoff = pollingBackoff(8000);
+  const noticeBackoff = pollingBackoff(8000);
   let payload;
   let pending;
+  let manualRetry;
+  let refreshError;
   let writing = false;
   let running = false;
   let drafting = false;
@@ -475,11 +479,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     notices.hidden = !notices.children.length;
   }
 
-  async function load(foreground) {
+  async function load(foreground, open, backoff, signal) {
     const requestRevision = revision;
     try {
-      if (!isOpen()) {
-        const {notices: items} = await api("party/notices");
+      if (!open) {
+        const {notices: items} = await api("party/notices", "GET", undefined, null, signal);
+        backoff.success();
         return announce(items);
       }
       const query = new URLSearchParams();
@@ -487,7 +492,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       if (selectedGame()) query.set("game", selectedGame().id);
       if (!catalogNeeded) query.set("catalog", "0");
       const path = query.size ? "party?" + query : "party";
-      const {state, etag} = await api(path, "GET", undefined, {etag: cached?.path === path ? cached.etag : null});
+      const {state, etag} = await api(path, "GET", undefined, {etag: cached?.path === path ? cached.etag : null}, signal);
       if (!isOpen() || requestRevision !== revision || writing) return;
       if (state) {
         cached = {path, etag};
@@ -497,28 +502,49 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       }
       const items = state?.notices || payload?.notices || [];
       if (items.length) {
+        // The server only marks unread IDs, so sending the same IDs from the next poll is safe.
         await api("party/seen", "POST", {ids: items.map(notice => notice.id)});
         badge.hidden = true;
       }
+      backoff.success();
+      if (refreshError && status.textContent === refreshError) status.textContent = "";
+      refreshError = null;
     } catch (error) {
-      if (foreground && isOpen() && requestRevision === revision) status.textContent = error.message;
+      if (signal.aborted && signal.reason?.name !== "TimeoutError") return;
+      if (requestRevision !== revision) {
+        if (error.retryAfter) backoff.failure(error);
+        return;
+      }
+      backoff.failure(error);
+      if (foreground && isOpen()) status.textContent = refreshError = error.message;
     }
   }
 
   async function refresh(foreground = false) {
-    if (writing || (document.hidden && !foreground)) return;
-    if (pending) {
-      if (foreground) {
-        await pending;
-        return refresh();
+    const open = isOpen();
+    const backoff = open ? lobbyBackoff : noticeBackoff;
+    if (writing || (!foreground && (document.hidden || pending))) return;
+    if (foreground) window.clearTimeout(manualRetry);
+    if (!backoff.ready(foreground)) {
+      if (foreground && open) {
+        const requested = revision;
+        const delay = backoff.waitForServer();
+        status.textContent = refreshError = `Сервер попросил подождать ${Math.ceil(delay / 1000)} с.`;
+        manualRetry = window.setTimeout(() => {
+          if (isOpen() && requested === revision) void refresh(true);
+        }, Math.max(1, delay));
       }
       return;
     }
-    pending = load(foreground);
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    const deadline = window.setTimeout(() => controller.abort(new DOMException("Deadline", "TimeoutError")), 15000);
     try {
-      await pending;
+      await load(foreground, open, backoff, controller.signal);
     } finally {
-      pending = null;
+      window.clearTimeout(deadline);
+      if (pending === controller) pending = null;
     }
   }
 
@@ -531,9 +557,10 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     dialogSubmit.disabled = true;
     message.textContent = "";
     try {
-      await pending;
+      pending?.abort();
       const result = await api(path, "POST", data);
       if (result.ok === false) throw new Error("Действие больше недоступно или данные изменились.");
+      lobbyBackoff.success();
       if (path === "party") {
         drafting = false;
         form.reset();

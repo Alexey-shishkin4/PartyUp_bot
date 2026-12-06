@@ -1,5 +1,6 @@
 import re
 import time
+from asyncio import timeout
 from base64 import urlsafe_b64encode
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ class DiscordOAuth:
         self.client_id = settings.discord_client_id
         self.client_secret = settings.discord_client_secret.get_secret_value()
         self.redirect_uri = settings.discord_redirect_uri
+        self.provider_timeout = settings.provider_timeout
         self.attempts = OrderedDict()
         self.drafts = OrderedDict()
 
@@ -75,8 +77,9 @@ class DiscordOAuth:
             attempt.status = "cancelled" if error == "access_denied" else "failed"
             return False
         try:
-            attempt.identity = await self.fetch_identity(code, attempt.verifier)
-        except (httpx.HTTPError, ValueError, TypeError):
+            async with timeout(self.provider_timeout):
+                attempt.identity = await self.fetch_identity(code, attempt.verifier)
+        except (httpx.HTTPError, TimeoutError, ValueError, TypeError):
             attempt.status = "failed"
             return False
         if self.attempt(owner) is not attempt:

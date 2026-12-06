@@ -40,23 +40,79 @@ function node(tag, text, cls) {
   return out;
 }
 
-async function api(path, method = "GET", data, conditional = null) {
+function transportError(writing, cause) {
+  const timeout = cause.name === "TimeoutError";
+  const error = new Error(writing ? "Результат операции неизвестен. Обнови данные перед повтором."
+    : timeout ? "Запрос занял слишком много времени. Попробуй чуть позже."
+      : "Сервис временно недоступен. Попробуй чуть позже.");
+  error.outcome = writing ? "unknown" : timeout ? "timeout" : "unavailable";
+  error.network = true;
+  return error;
+}
+
+async function api(path, method = "GET", data, conditional = null, signal = null) {
   const file = data instanceof Blob;
+  const writing = !["GET", "HEAD", "OPTIONS"].includes(method);
   const identity = localDebug ? { "X-PartyUp-Debug": "1" } : { Authorization: "tma " + tg.initData };
-  const response = await fetch("/miniapp/api/" + path, {
-    method, headers: { ...identity, "Content-Type": file ? data.type : "application/json",
-      ...(conditional?.etag ? {"If-None-Match": conditional.etag} : {}) },
-    body: file ? data : (data === undefined ? undefined : JSON.stringify(data)),
-    signal: method === "GET" ? AbortSignal.timeout?.(/^(photo|contact)\//.test(path) ? 8000 : 15000) : undefined
-  });
+  const deadline = writing ? 30000 : /^(photo|contact)\//.test(path) ? 8000 : 15000;
+  let response;
+  try {
+    response = await fetch("/miniapp/api/" + path, {
+      method, headers: { ...identity, "Content-Type": file ? data.type : "application/json",
+        ...(conditional?.etag ? {"If-None-Match": conditional.etag} : {}) },
+      body: file ? data : (data === undefined ? undefined : JSON.stringify(data)),
+      signal: signal || window.AbortSignal?.timeout?.(deadline)
+    });
+  } catch (cause) {
+    throw transportError(writing, cause);
+  }
   if (conditional && response.status === 304) return {state: null, etag: conditional.etag};
   if (!response.ok) {
-    throw new Error(response.status >= 500 ? "Сервис временно недоступен. Попробуй ещё раз."
-      : (await response.text()) || "Не удалось выполнить запрос.");
+    const outcome = response.headers.get("X-AltTab-Outcome") || (writing && response.status >= 500 ? "unknown" : "");
+    const reason = response.headers.get("X-AltTab-Reason");
+    const messages = {
+      unknown: "Результат операции неизвестен. Обнови данные перед повтором.",
+      queue_full: "Сервис занят. Запрос не начался, попробуй чуть позже.",
+      admission_timeout: "Не удалось дождаться запуска запроса. Попробуй чуть позже.",
+      body_timeout: "Отправка данных заняла слишком много времени. Действие не началось.",
+      execution_timeout: "Запрос занял слишком много времени. Попробуй чуть позже.",
+    };
+    const error = new Error(messages[outcome] || messages[reason] ||
+      (response.status >= 500 ? "Сервис временно недоступен. Попробуй чуть позже."
+        : (await response.text()) || "Не удалось выполнить запрос."));
+    error.status = response.status;
+    error.reason = reason;
+    error.outcome = outcome;
+    const retryAfter = response.headers.get("Retry-After");
+    error.retryAfter = (Number(retryAfter) || Math.max(0, (Date.parse(retryAfter) - Date.now()) / 1000)) || 0;
+    throw error;
   }
   if (path === "feed") el("undo-button").hidden = response.headers.get("X-Can-Undo") !== "1";
-  if (conditional) return {state: await response.json(), etag: response.headers.get("ETag")};
-  return path.startsWith("photo/") ? response.blob() : response.json();
+  try {
+    if (conditional) return {state: await response.json(), etag: response.headers.get("ETag")};
+    return path.startsWith("photo/") ? await response.blob() : await response.json();
+  } catch (cause) {
+    throw transportError(writing, cause);
+  }
+}
+
+function pollingBackoff(baseMs) {
+  let failures = 0;
+  let next = 0;
+  let retryUntil = 0;
+  return {
+    ready: (manual = false) => Date.now() >= (manual ? retryUntil : Math.max(next, retryUntil)),
+    waitForServer: () => Math.max(0, retryUntil - Date.now()),
+    success() { failures = 0; next = 0; },
+    failure(error) {
+      if (!error.network && error.status !== 429 && !(error.status >= 500)) return;
+      failures = Math.min(failures + 1, 6);
+      const delay = Math.min(60000, baseMs * 2 ** failures * (.75 + Math.random() * .5));
+      const now = Date.now();
+      next = now + delay;
+      retryUntil = Math.max(retryUntil, now + (error.retryAfter || 0) * 1000);
+    },
+  };
 }
 
 function backButton() {

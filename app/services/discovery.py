@@ -54,16 +54,17 @@ class DiscoveryService:
     def unclaimed_alert(now):
         return or_(User.profile_alert_claimed_at.is_(None), User.profile_alert_claimed_at <= now - ALERT_LEASE)
 
-    async def pending_profile_alerts(self):
+    async def pending_profile_alerts(self, *, after=0, limit=32):
         async with self.db.session() as session:
             return (await session.execute(
                 select(User.id, User.telegram_id).where(
+                    User.id > after,
                     User.notify_new_profiles.is_(True),
                     User.active.is_(True),
                     User.banned.is_(False),
                     User.is_test.is_(False),
                     self.unclaimed_alert(utcnow()),
-                )
+                ).order_by(User.id).limit(limit)
             )).tuples().all()
 
     async def claim_profile_alert(self, user_id):
