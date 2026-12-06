@@ -23,7 +23,7 @@ class GameAccounts:
     def __init__(self, services, **fetchers):
         self.services = services
         protection = services.protection
-        # PSN runs in a synchronous SDK thread. Keep its slot until the thread actually returns.
+        # PSN enforces its own deadline and reserves its worker until the synchronous job stops.
         self.fetchers = {
             name: bound_provider(fetch, protection.settings.provider_timeout) if protection and name != "psn" else fetch
             for name, fetch in fetchers.items() if fetch is not None

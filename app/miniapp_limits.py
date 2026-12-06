@@ -114,7 +114,10 @@ def http_admission(protection, authenticate, bot, debug, *, writes=None):
             return await handler(request)
         name = request.match_info.route.handler.__name__
         mutation = request.method not in READ_METHODS or callback
-        if callback or name in EXTERNAL:
+        if (name in {"import_registration_account", "manage_game_account"} and request.method != "DELETE"
+                and request.match_info.get("provider") == "psn"):
+            lane = "psn"
+        elif callback or name in EXTERNAL:
             lane = "external"
         elif name == "photo":
             lane = photo_lane(request)
@@ -122,7 +125,7 @@ def http_admission(protection, authenticate, bot, debug, *, writes=None):
             lane = "critical"
         else:
             lane = "heavy" if name in HEAVY else "light"
-        group = "media" if name == "photo" else "external" if lane == "external" else "write" if mutation else lane
+        group = "media" if name == "photo" else "external" if lane in {"external", "psn"} else "write" if mutation else lane
 
         if not callback:
             try:

@@ -54,7 +54,9 @@ async function api(path, method = "GET", data, conditional = null, signal = null
   const file = data instanceof Blob;
   const writing = !["GET", "HEAD", "OPTIONS"].includes(method);
   const identity = localDebug ? { "X-PartyUp-Debug": "1" } : { Authorization: "tma " + tg.initData };
-  const deadline = writing ? 30000 : /^(photo|contact)\//.test(path) ? 8000 : 15000;
+  const psn = (method === "POST" || method === "PUT") && /^(registration|accounts)\/psn(?:\/refresh)?$/.test(path);
+  const deadline = psn ? Number(document.body.dataset.psnTimeoutMs) || 30000
+    : writing ? 30000 : /^(photo|contact)\//.test(path) ? 8000 : 15000;
   let response;
   try {
     response = await fetch("/miniapp/api/" + path, {

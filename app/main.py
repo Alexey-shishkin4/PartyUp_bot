@@ -45,6 +45,7 @@ async def run(settings: Settings, *, serve_miniapp=True):
         raise SystemExit("Укажите POSTGRES_PASSWORD в .env.")
     db = Database(settings.db_url, settings=settings)
     protection = OverloadProtection(settings)
+    psn = None
     try:
         await db.initialize()
         discord_enabled = settings.discord_enabled and serve_miniapp
@@ -84,7 +85,7 @@ async def run(settings: Settings, *, serve_miniapp=True):
             )
             xbox = XboxClient(client, XboxAuth(client, settings)) if xbox_ready else None
             npsso = settings.psn_npsso.get_secret_value().strip()
-            psn = PsnClient(npsso) if npsso else None
+            psn = PsnClient(npsso, timeout=settings.psn_operation_timeout) if npsso else None
             bot, dispatcher = build_bot(
                 services, settings, fetch_steam_profile, fortnite.fetch, riot.fetch,
                 fetch_pubg_profile=pubg.fetch,
@@ -112,6 +113,8 @@ async def run(settings: Settings, *, serve_miniapp=True):
             finally:
                 await bot.session.close()
     finally:
+        if psn is not None:
+            psn.close()
         await db.engine.dispose()
 
 
