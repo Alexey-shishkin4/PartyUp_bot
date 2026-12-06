@@ -1,10 +1,10 @@
 from asyncio import Event
 from collections import defaultdict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, timedelta
 from time import monotonic
 
-from sqlalchemy import BigInteger, delete, func, literal, null, or_, select, true, union_all, update
+from sqlalchemy import BigInteger, delete, func, literal, null, or_, select, true, tuple_, union_all, update
 from sqlalchemy.orm import load_only, raiseload
 
 from app.domain.errors import DomainError
@@ -25,7 +25,6 @@ ACTIVE_OFFER_LIMIT = 5
 NEW_OFFER_LIMIT = 5
 OFFER_RATE_WINDOW = timedelta(minutes=1)
 OFFER_SWEEP_INTERVAL = 10
-OFFER_SWEEP_BATCH = 250
 
 
 def number(value, minimum=1):
@@ -504,48 +503,74 @@ class PartyFinder:
         for lobby in await session.scalars(select(PartyLobby).where(PartyLobby.id.in_(lobby_ids), ~has_leader)):
             await self.hand_off(session, now, lobby)
 
-    async def tick(self):
+    async def tick(self, *, batch_size=32, admit=nullcontext):
         now = utcnow()
-        async with self.db.session.begin() as session:
-            await session.execute(delete(PartyNotice).where(or_(
-                PartyNotice.created_at < now - timedelta(days=1),
-                PartyNotice.telegram_at.is_not(None) & PartyNotice.seen_at.is_not(None) & (PartyNotice.contact_ids == []),
-            )))
-            banned_member = select(PartyMember.user_id).join(User, User.id == PartyMember.user_id).where(
-                PartyMember.lobby_id == PartyLobby.id, User.banned.is_(True),
-            ).exists()
-            ids = (await session.scalars(select(PartyLobby.id).where(or_(
-                PartyLobby.expires_at <= now,
-                (PartyLobby.expires_at <= now + REMINDER_WINDOW) & PartyLobby.reminded.is_(False),
-                PartyLobby.leader_id.is_(None), banned_member,
-            )).order_by(PartyLobby.id))).all()
-        for lobby_id in ids:
-            await self.tick_lobby(lobby_id)
+        await self.clean_notices(now, batch_size, admit)
+        banned_member = select(PartyMember.user_id).join(User, User.id == PartyMember.user_id).where(
+            PartyMember.lobby_id == PartyLobby.id, User.banned.is_(True),
+        ).exists()
+        candidates = select(PartyLobby.id).where(or_(
+            PartyLobby.expires_at <= now,
+            (PartyLobby.expires_at <= now + REMINDER_WINDOW) & PartyLobby.reminded.is_(False),
+            PartyLobby.leader_id.is_(None), banned_member,
+        )).order_by(PartyLobby.id).limit(batch_size)
+        after = 0
+        while True:
+            async with admit(), self.db.session() as session:
+                ids = (await session.scalars(candidates.where(PartyLobby.id > after))).all()
+            for lobby_id in ids:
+                async with admit():
+                    await self.tick_lobby(lobby_id)
+            if len(ids) < batch_size:
+                break
+            after = ids[-1]
         if monotonic() >= self._next_offer_sweep:
             self._next_offer_sweep = monotonic() + OFFER_SWEEP_INTERVAL
             try:
-                for lobby_id in await self.invalid_offer_targets():
+                async for lobby_id in self.invalid_offer_targets(batch_size, admit):
                     # The normal write path checks compatibility again under locks.
-                    await self.tick_lobby(lobby_id)
+                    async with admit():
+                        await self.tick_lobby(lobby_id)
             except BaseException:
                 self._next_offer_sweep = 0.0
                 raise
 
-    async def invalid_offer_targets(self):
-        async with self.db.session() as session:
+    async def clean_notices(self, now, batch_size, admit):
+        async with admit(), self.db.session() as session:
+            upper = await session.scalar(select(func.max(PartyNotice.id)))
+        if upper is None:
+            return
+        expired = select(PartyNotice.id).where(PartyNotice.id <= upper, or_(
+            PartyNotice.created_at < now - timedelta(days=1),
+            PartyNotice.telegram_at.is_not(None) & PartyNotice.seen_at.is_not(None) & (PartyNotice.contact_ids == []),
+        )).order_by(PartyNotice.id).limit(batch_size)
+        while True:
+            async with admit(), self.db.session.begin() as session:
+                removed = (await session.scalars(delete(PartyNotice).where(
+                    PartyNotice.id.in_(expired),
+                ).returning(PartyNotice.id))).all()
+            if len(removed) < batch_size:
+                return
+
+    async def invalid_offer_targets(self, batch_size, admit):
+        async with admit(), self.db.session() as session:
             upper = await session.scalar(select(func.max(PartyOffer.id)))
-        targets, after = set(), 0
-        while upper is not None and after < upper:
-            async with self.read_view() as (session, now):
+        after = (0, 0)
+        last_target = 0
+        while upper is not None:
+            async with admit(), self.read_view() as (session, now):
                 offers = (await session.scalars(select(PartyOffer).where(
-                    PartyOffer.id > after, PartyOffer.id <= upper,
-                ).order_by(PartyOffer.id).limit(OFFER_SWEEP_BATCH))).all()
+                    tuple_(PartyOffer.target_id, PartyOffer.id) > after, PartyOffer.id <= upper,
+                ).order_by(PartyOffer.target_id, PartyOffer.id).limit(batch_size))).all()
                 if not offers:
                     break
                 _, valid = await self.check_offers(session, offers, now)
-                targets.update(offer.target_id for offer in offers if offer.id not in valid)
-                after = offers[-1].id
-        return sorted(targets)
+                after = (offers[-1].target_id, offers[-1].id)
+                targets = sorted({offer.target_id for offer in offers
+                                  if offer.target_id > last_target and offer.id not in valid})
+            for lobby_id in targets:
+                last_target = lobby_id
+                yield lobby_id
 
     @retry_transaction
     async def tick_lobby(self, lobby_id):

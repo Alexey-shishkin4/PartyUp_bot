@@ -1,9 +1,12 @@
+from functools import partial
+
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import SimpleEventIsolation
 
 from app.services.game_accounts import GameAccounts
+from app.overload import bound_provider
 
 from .api_logging import log_telegram_request
 from .cards import ProfileCards, profile_text
@@ -33,12 +36,13 @@ def build_bot(
     discord_oauth=None,
 ):
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    bot.session.middleware.register(log_telegram_request)
+    bot.session.middleware.register(partial(log_telegram_request, deadline=settings.telegram_api_timeout))
     dispatcher = Dispatcher(storage=DatabaseStorage(services.db), events_isolation=SimpleEventIsolation())
     if services.protection:
         dispatcher.update.outer_middleware.unregister(dispatcher.fsm)
-        dispatcher.update.outer_middleware.register(TelegramAdmission(services.protection))
+        dispatcher.update.outer_middleware.register(TelegramAdmission(services.protection, dispatcher.fsm))
         dispatcher.update.outer_middleware.register(dispatcher.fsm)
+        fetch_steam_profile = bound_provider(fetch_steam_profile, services.protection.settings.provider_timeout)
     cards = ProfileCards(services.profiles)
     feed_view = FeedView(services.discovery, cards)
     game_flow = GameAccountFlow(

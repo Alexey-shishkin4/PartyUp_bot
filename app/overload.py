@@ -2,10 +2,14 @@
 import asyncio
 import logging
 from collections import Counter, OrderedDict, defaultdict, deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
+from functools import wraps
 from math import ceil
 from time import monotonic
+
+from .config import USER_BUCKETS
+from .domain.errors import DomainError
 
 log = logging.getLogger("app.runtime")
 
@@ -28,6 +32,10 @@ class AdmissionRejected(Exception):
     def __init__(self, reason):
         self.reason = reason
         super().__init__(reason)
+
+
+class ProviderTimeout(DomainError):
+    pass
 
 
 class Lane:
@@ -67,7 +75,8 @@ class Bucket:
     tokens: float
     used_at: float
 
-    def take(self, burst, refill, now):
+    def take(self, policy, now):
+        burst, refill = policy.burst, policy.refill
         self.tokens = min(burst, self.tokens + (now - self.used_at) * refill)
         self.used_at = now
         if self.tokens < 1:
@@ -76,22 +85,12 @@ class Bucket:
         return 0
 
 
-USER_QUOTAS = {
-    "heavy": (8, 2),
-    "light": (24, 10),
-    "write": (8, 3),
-    "external": (4, .5),
-    "media": (32, 12),
-}
-
-HTTP_INGRESS = {"heavy": (256, 160), "light": (128, 80), "external": (32, 24), "callback": (16, 8)}
-
-
 class UserQuotas:
-    def __init__(self, capacity, ttl=600, clock=monotonic):
+    def __init__(self, capacity, ttl=600, clock=monotonic, *, policies=USER_BUCKETS):
         self.capacity = capacity
         self.ttl = ttl
         self.clock = clock
+        self.policies = policies
         self.buckets = OrderedDict()
 
     def expire(self, now=None):
@@ -103,31 +102,44 @@ class UserQuotas:
         now = self.clock()
         self.expire(now)
         key = user_id, group
-        burst, refill = USER_QUOTAS[group]
+        policy = self.policies[group]
         bucket = self.buckets.get(key)
         if bucket is None:
             if len(self.buckets) >= self.capacity:
                 # Preserve existing quotas even if many other valid identities are active.
                 oldest = next(iter(self.buckets.values())).used_at
                 return max(1, ceil(oldest + self.ttl - now)), "quota_store_full"
-            bucket = self.buckets[key] = Bucket(burst, now)
+            bucket = self.buckets[key] = Bucket(policy.burst, now)
         self.buckets.move_to_end(key)
-        return bucket.take(burst, refill, now), "rate_limit"
+        return bucket.take(policy, now), "rate_limit"
+
+    def refund(self, user_id, group):
+        bucket = self.buckets[user_id, group]
+        bucket.tokens = min(self.policies[group].burst, bucket.tokens + 1)
 
 
 class OverloadProtection:
     def __init__(self, settings):
+        self.settings = settings
         wait = settings.admission_wait_timeout
         self.lanes = {
             "heavy": Lane(settings.admission_heavy_slots, settings.admission_heavy_queue, wait),
             "light": Lane(settings.admission_light_slots, settings.admission_light_queue, wait),
+            "critical": Lane(settings.admission_critical_slots, settings.admission_critical_queue, wait),
             "external": Lane(settings.admission_external_slots, settings.admission_external_queue, wait),
-            "background": Lane(1, 2, wait),
+            # Only the fixed workers enqueue here. Let them take turns instead of timing each other out.
+            "background": Lane(1, settings.admission_background_queue, None),
         }
         self.read_timeout = settings.admission_read_timeout
-        self.quotas = UserQuotas(settings.user_quota_capacity)
+        self.quotas = UserQuotas(settings.user_quota_capacity, settings.user_quota_ttl, policies={
+            group: getattr(settings, f"user_quota_{group}") for group in USER_BUCKETS
+        })
+        self.uncached_peers = UserQuotas(settings.ingress_peer_capacity, settings.user_quota_ttl,
+                                        policies={"peer": settings.ingress_peer})
+        self.ingress = {group: getattr(settings, f"ingress_{group}")
+                        for group in ("heavy", "light", "critical", "external", "callback", "unverified")}
         now = monotonic()
-        self.authentication = {name: Bucket(burst, now) for name, (burst, _) in HTTP_INGRESS.items()}
+        self.authentication = {name: Bucket(policy.burst, now) for name, policy in self.ingress.items()}
         self.rejected = Counter()
         self.wait_times = defaultdict(Timing)
         self.run_times = defaultdict(Timing)
@@ -137,8 +149,10 @@ class OverloadProtection:
         self.rejected[source, lane, reason] += 1
 
     def admits_authentication(self, group):
-        burst, rate = HTTP_INGRESS[group]
-        return not self.authentication[group].take(burst, rate, monotonic())
+        return not self.authentication[group].take(self.ingress[group], monotonic())
+
+    def background_slot(self):
+        return self.admit("background", "background")
 
     @asynccontextmanager
     async def admit(self, source, lane):
@@ -185,5 +199,25 @@ class OverloadProtection:
             self.loop_lag.add(max(0, now - deadline))
             if now - last_log >= 30:
                 self.quotas.expire(now)
+                self.uncached_peers.expire(now)
                 log.info("runtime metrics=%s pool=%s", self.snapshot(), db.pool_snapshot())
                 last_log = now
+
+
+def optional_admission(protection, source, lane):
+    return protection.admit(source, lane) if protection else nullcontext()
+
+
+def bound_provider(fetch, seconds):
+    if fetch is None:
+        return None
+
+    @wraps(fetch)
+    async def bounded(*args, **kwargs):
+        try:
+            async with asyncio.timeout(seconds):
+                return await fetch(*args, **kwargs)
+        except TimeoutError:
+            raise ProviderTimeout("Игровой сервис не ответил вовремя. Попробуй чуть позже.") from None
+
+    return bounded

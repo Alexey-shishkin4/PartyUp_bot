@@ -2,7 +2,7 @@
 import json
 from hashlib import sha256
 import time
-from asyncio import to_thread, wait_for
+from asyncio import gather, to_thread, wait_for
 from collections import OrderedDict
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
@@ -29,7 +29,8 @@ from .domain.registration_games import ReportedPlaytime
 from .domain.matching import steam_card_game_ids
 from .miniapp_avatar import pixel_avatar
 from .miniapp_discord import register_discord_routes
-from .miniapp_limits import WEBAPP_USER, http_admission, temporary_failure
+from .miniapp_limits import WEBAPP_USER, http_admission, photo_lane, photo_upload_request, temporary_failure
+from .overload import bound_provider, optional_admission
 from .persistence.game_stats import account_version
 from .persistence.models import Event
 from .services.achievements import achievements_for
@@ -102,7 +103,7 @@ def authenticate(request, bot):
         data = safe_parse_webapp_init_data(bot.token, raw)
         if not data.user or data.user.id <= 0 or not -30 <= time.time() - data.auth_date.timestamp() <= 3600:
             raise ValueError
-        return data.user
+        return data
     except (ValueError, KeyError, OverflowError, OSError):
         raise web.HTTPUnauthorized(text="Открой Mini App заново через Telegram.") from None
 
@@ -150,9 +151,15 @@ def create_web_app(
         return response
 
     middlewares = [headers, local_only] if debug else [headers]
-    if services and services.protection:
-        middlewares.append(http_admission(services.protection, authenticate, bot, debug))
     app = web.Application(middlewares=middlewares, client_max_size=16 * 1024)
+    if services and services.protection:
+        writes = set()
+        app.middlewares.append(http_admission(services.protection, authenticate, bot, debug, writes=writes))
+
+        async def drain_writes(_app):
+            await gather(*writes, return_exceptions=True)
+
+        app.on_cleanup.append(drain_writes)
 
     async def page(request):
         demo = request.path == "/miniapp/demo"
@@ -204,6 +211,8 @@ def create_web_app(
     app.router.add_static("/static/miniapp", STATIC)
     if services is None:
         return app
+    if services.protection:
+        fetch_steam_profile = bound_provider(fetch_steam_profile, services.protection.settings.provider_timeout)
 
     profiles, discovery = services.profiles, services.discovery
     contacts = services.contacts
@@ -237,7 +246,7 @@ def create_web_app(
             account = WebAppUser(id=telegram_id, first_name=user.name if user else "Игрок",
                                  username=user.username if user else None)
         else:
-            account = request.get(WEBAPP_USER) or authenticate(request, bot)
+            account = request.get(WEBAPP_USER) or authenticate(request, bot).user
             user = await profiles.user_by_telegram(account.id, include_games=include_games)
         if not user and not allow_new:
             raise web.HTTPForbidden(text="Сначала создай анкету командой /start в боте.")
@@ -482,7 +491,7 @@ def create_web_app(
         else:
             if request.content_type not in {"image/jpeg", "image/png"}:
                 raise web.HTTPBadRequest(text="Выбери фотографию JPEG или PNG.")
-            upload = await request.clone(client_max_size=MAX_PHOTO_SIZE + 1).read()
+            upload = await photo_upload_request(request).read()
             if not upload or len(upload) > MAX_PHOTO_SIZE:
                 raise web.HTTPBadRequest(text="Можно загрузить фото до 10 МБ.")
             try:
@@ -615,7 +624,7 @@ def create_web_app(
             return web.json_response({"id": offer_id}, status=201)
         if action in {"accept", "reject", "withdraw"}:
             expected = None
-            if action == "accept" and request.can_read_body:
+            if action == "accept" and await request.read():
                 data = await body(request)
                 expected = tuple(data.get(field) for field in ("size", "used", "capacity"))
                 if any(type(value) is not int or value <= 0 for value in expected):
@@ -646,16 +655,12 @@ def create_web_app(
         return web.json_response({**payload, **channels} if discord_enabled else payload)
 
     async def photo(request):
-        user, _ = await viewer(request)
         target_id = int(request.match_info["id"])
         small = request.query.get("size") == "thumb"
         match = request.query.get("match")
         party = request.query.get("party")
-        if match is not None and (len(match) > 10 or not match.isascii() or not match.isdecimal()):
-            raise web.HTTPNotFound()
-        if party is not None and (len(party) > 10 or not party.isascii() or not party.isdecimal()):
-            raise web.HTTPNotFound()
         cache = avatar_cache if small else photo_cache
+        visibility_lane = photo_lane(request)
 
         def remember(key, image):
             if len(image) <= 256 * 1024:
@@ -687,40 +692,45 @@ def create_web_app(
             return shown is not None and await discover(
                 user, preferred_id=target_id, availability_only=True, record_impressions=False)
 
-        if not await allowed():
-            raise web.HTTPNotFound()
-        fixture = await profiles.test_photo_file(target_id)
-        if fixture:
-            key = (fixture, fixture.stat().st_mtime_ns)
-            if key not in cache:
+        async with optional_admission(services.protection, "http", visibility_lane):
+            user, _ = await viewer(request)
+            if any(value is not None and (len(value) > 10 or not value.isascii() or not value.isdecimal())
+                   for value in (match, party)) or not await allowed():
+                raise web.HTTPNotFound()
+            fixture = await profiles.test_photo_file(target_id)
+            file_id = None if fixture else await profiles.photo_file(target_id)
+            key = (fixture, fixture.stat().st_mtime_ns) if fixture else file_id
+            if key in cache:
+                cache.move_to_end(key)
+                return web.Response(body=cache[key], content_type="image/webp")
+
+        async with optional_admission(services.protection, "http", "external"):
+            if fixture:
                 image = await to_thread(lambda: thumbnail(fixture.read_bytes(), square=small))
-                if not await allowed():
-                    raise web.HTTPNotFound()
-                remember(key, image)
-                return web.Response(body=image, content_type="image/webp")
-            cache.move_to_end(key)
-            return web.Response(body=cache[key], content_type="image/webp")
-        file_id = await profiles.photo_file(target_id)
-        if file_id:
-            if file_id in cache:
-                cache.move_to_end(file_id)
-                return web.Response(body=cache[file_id], content_type="image/webp")
-            try:
-                source = photo_cache.get(file_id) if small else None
-                if source is None:
-                    result = await wait_for(bot.download(file_id, timeout=8), timeout=8)
-                    source = result.read() if result is not None else None
-                if source:
+            elif file_id:
+                try:
+                    source = photo_cache.get(file_id) if small else None
+                    if source is None:
+                        result = await wait_for(bot.download(file_id, timeout=8), timeout=8)
+                        source = result.read() if result is not None else None
+                    if not source:
+                        raise ValueError("Empty photo")
                     image = await to_thread(thumbnail, source, square=small)
-                    if not await allowed() or await profiles.photo_file(target_id) != file_id:
-                        raise web.HTTPNotFound()
-                    remember(file_id, image)
-                    return web.Response(body=image, content_type="image/webp")
-            except (TelegramAPIError, TimeoutError, Image.DecompressionBombError, OSError, ValueError):
-                pass
-            raise web.HTTPServiceUnavailable(text="Фото пока недоступно.")
-        image = await to_thread(pixel_avatar, target_id, small=small)
-        return web.Response(body=image, content_type="image/png")
+                except TimeoutError:
+                    if services.protection:
+                        services.protection.reject("http", "external", "execution_timeout")
+                    raise temporary_failure("execution_timeout", performed=True) from None
+                except (TelegramAPIError, Image.DecompressionBombError, OSError, ValueError):
+                    raise web.HTTPServiceUnavailable(text="Фото пока недоступно.") from None
+            else:
+                image = await to_thread(pixel_avatar, target_id, small=small)
+                return web.Response(body=image, content_type="image/png")
+
+        async with optional_admission(services.protection, "http", visibility_lane):
+            if not await allowed() or (file_id and await profiles.photo_file(target_id) != file_id):
+                raise web.HTTPNotFound()
+            remember(key, image)
+            return web.Response(body=image, content_type="image/webp")
 
     app.add_routes([
         web.get("/miniapp/api/bootstrap", bootstrap),
@@ -763,7 +773,7 @@ async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, a
             fetch_steam_profile=fetch_steam_profile, accounts=accounts,
             discord_oauth=discord_oauth, bot_username=bot_username,
         ),
-        access_log=None,
+        access_log=None, handler_cancellation=True,
     )
     await runner.setup()
     try:

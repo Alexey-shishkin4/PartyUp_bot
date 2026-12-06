@@ -50,7 +50,7 @@ function transportError(writing, cause) {
   return error;
 }
 
-async function api(path, method = "GET", data, conditional = null) {
+async function api(path, method = "GET", data, conditional = null, signal = null) {
   const file = data instanceof Blob;
   const writing = !["GET", "HEAD", "OPTIONS"].includes(method);
   const identity = localDebug ? { "X-PartyUp-Debug": "1" } : { Authorization: "tma " + tg.initData };
@@ -61,7 +61,7 @@ async function api(path, method = "GET", data, conditional = null) {
       method, headers: { ...identity, "Content-Type": file ? data.type : "application/json",
         ...(conditional?.etag ? {"If-None-Match": conditional.etag} : {}) },
       body: file ? data : (data === undefined ? undefined : JSON.stringify(data)),
-      signal: window.AbortSignal?.timeout?.(deadline)
+      signal: signal || window.AbortSignal?.timeout?.(deadline)
     });
   } catch (cause) {
     throw transportError(writing, cause);
@@ -74,6 +74,7 @@ async function api(path, method = "GET", data, conditional = null) {
       unknown: "Результат операции неизвестен. Обнови данные перед повтором.",
       queue_full: "Сервис занят. Запрос не начался, попробуй чуть позже.",
       admission_timeout: "Не удалось дождаться запуска запроса. Попробуй чуть позже.",
+      body_timeout: "Отправка данных заняла слишком много времени. Действие не началось.",
       execution_timeout: "Запрос занял слишком много времени. Попробуй чуть позже.",
     };
     const error = new Error(messages[outcome] || messages[reason] ||
@@ -98,14 +99,18 @@ async function api(path, method = "GET", data, conditional = null) {
 function pollingBackoff(baseMs) {
   let failures = 0;
   let next = 0;
+  let retryUntil = 0;
   return {
-    ready: () => Date.now() >= next,
+    ready: (manual = false) => Date.now() >= (manual ? retryUntil : Math.max(next, retryUntil)),
+    waitForServer: () => Math.max(0, retryUntil - Date.now()),
     success() { failures = 0; next = 0; },
     failure(error) {
       if (!error.network && error.status !== 429 && !(error.status >= 500)) return;
       failures = Math.min(failures + 1, 6);
       const delay = Math.min(60000, baseMs * 2 ** failures * (.75 + Math.random() * .5));
-      next = Date.now() + Math.max(delay, (error.retryAfter || 0) * 1000);
+      const now = Date.now();
+      next = now + delay;
+      retryUntil = Math.max(retryUntil, now + (error.retryAfter || 0) * 1000);
     },
   };
 }

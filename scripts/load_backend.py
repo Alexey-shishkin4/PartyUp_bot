@@ -27,9 +27,10 @@ from app.config import Settings
 from app.domain.errors import DomainError
 from app.miniapp import create_web_app
 from app.overload import OverloadProtection
-from app.persistence.models import Event, Match, PartyMember, Reaction, User, UserGame
+from app.persistence.models import Event, Match, PartyLobby, PartyMember, Reaction, User, UserGame, utcnow
 from app.services.application import Services
 from app.telegram.party_notices import party_notifications
+from app.telegram.polling import profile_alerts
 from scripts.seed_load import BASE, DatasetError, manifest, schema_name, scoped_db, user_row
 from tests.telegram.harness import FakeSession, Harness
 
@@ -39,10 +40,18 @@ ROUTES = {
     "party": ("GET", "party"), "party-filter": ("GET", "party?game=730"),
     "party-poll": ("GET", "party?catalog=0"),
     "notices": ("GET", "party/notices"), "matches": ("GET", "matches"), "patch": ("PATCH", "me"),
+    "party-resize": ("POST", "party/resize/{id}"),
 }
 REQUEST_METRICS = ContextVar("bench_metrics", default=None)
 MIX = ["feed"]*4 + ["party", "party-filter", "bootstrap", "me", "matches", "patch"]
 OVERLOAD_MIX = ["party-poll"] * 5 + ["feed"] * 2 + ["notices"] * 3
+ADMISSION_MIX = ["feed"] * 5 + ["bootstrap", "party-poll", "notices", "me", "patch", "party-resize"]
+MIXES = {"mixed": MIX, "overload-mixed": OVERLOAD_MIX, "admission-mixed": ADMISSION_MIX}
+ROUTE_CLASSES = {
+    "heavy_read": {"feed", "bootstrap", "party", "party-filter", "party-poll"},
+    "light_read": {"notices", "me", "matches"},
+    "critical_write": {"patch", "party-resize"},
+}
 
 
 @dataclass
@@ -125,23 +134,30 @@ class Sample:
     connection_ms: float | None = None
     handler_ms: float | None = None
     response_bytes: int | None = None
+    reason: str | None = None
 
 
 def percentile(values,p):
     return round(sorted(values)[max(0,math.ceil(p*len(values))-1)],3) if values else None
 
 
-async def hit(client,token,tg,route,index,scenario,concurrency):
+async def hit(client,token,tg,route,index,scenario,concurrency,room=None):
     method,path=ROUTES[route]
     payload={"bio":f"Synthetic update {index}"} if method=="PATCH" else None
+    if room:
+        lobby, seats = room
+        path = path.format(id=lobby)
+        payload = {"seats": seats}
     t=perf_counter()
     metrics={}
     detail=None
     response_bytes = None
+    reason = None
     try:
         response=await client.request(method,PREFIX+path,headers=signed(token,tg),json=payload)
         response_bytes = len(response.content)
         status=str(response.status_code)
+        reason = response.headers.get("X-AltTab-Reason")
         if "X-Bench-Metrics" in response.headers:
             metrics = json.loads(response.headers["X-Bench-Metrics"])
         ok=response.status_code==200
@@ -154,6 +170,8 @@ async def hit(client,token,tg,route,index,scenario,concurrency):
                 ok=ok and data.get("profile",{}).get("registered") is True
             elif route=="me":
                 ok=ok and data.get("registered") is True
+            elif route == "party-resize":
+                ok = ok and data.get("ok") is True
             elif route.startswith("party"):
                 ok=ok and "lobbies" in data
             if not ok:
@@ -165,18 +183,53 @@ async def hit(client,token,tg,route,index,scenario,concurrency):
         ok=False
         detail=str(e)[:300]
     return Sample(scenario,concurrency,route,1000*(perf_counter()-t),status,ok,
-                  detail=detail,response_bytes=response_bytes,**metrics)
+                  detail=detail,response_bytes=response_bytes,reason=reason,**metrics)
 
 
-async def run_load(client,token,actors,args,scenario,concurrency,protection=None,*,recovery=False):
+def latency_breakdown(samples):
+    good = [sample.ms for sample in samples if sample.ok]
+    rejected = [sample.ms for sample in samples if sample.status in {"429", "503"}]
+    return {"attempts": len(samples), "successes": len(good), "rejected": len(rejected),
+            "success_pct": round(100 * len(good) / len(samples), 2),
+            "errors": dict(Counter(sample.status for sample in samples if not sample.ok)),
+            "reasons": dict(Counter(sample.reason or sample.status for sample in samples if not sample.ok)),
+            **{f"{prefix}{label}_ms": percentile(latencies, quantile)
+               for prefix, latencies in (("", good), ("rejected_", rejected))
+               for label, quantile in (("p50", .5), ("p95", .95), ("p99", .99))}}
+
+
+async def resize_targets(db):
+    async with db.session() as session:
+        return (await session.execute(select(User.telegram_id, PartyLobby.id, PartyMember.seats)
+            .join(PartyLobby, PartyLobby.leader_id == User.id)
+            .join(PartyMember, PartyMember.user_id == User.id)
+            .where(PartyLobby.capacity >= 3, PartyLobby.expires_at > utcnow(),
+                   PartyLobby.id == PartyMember.lobby_id, PartyLobby.id.in_(
+                       select(PartyMember.lobby_id).group_by(PartyMember.lobby_id).having(func.count() == 1),
+                   )).order_by(PartyLobby.id))).all()
+
+
+async def run_load(client,token,actors,args,scenario,concurrency,protection=None,*,recovery=False,rooms=()):
     rng=random.Random(args.seed)
-    routes = {"mixed": MIX, "overload-mixed": OVERLOAD_MIX}.get(scenario, [scenario])
+    routes = MIXES.get(scenario, [scenario])
     rate = None if recovery else args.arrival_rate
-    plan=[(rng.choice(routes), actors[0] if args.hot_user and not recovery else actors[i%len(actors)])
-          for i in range(16 if recovery else args.requests)]
+    targets = iter(rooms)
+    plan = []
+    for i in range(16 if recovery else args.requests):
+        route = rng.choice(routes)
+        tg = actors[0] if args.hot_user and not recovery else actors[i % len(actors)]
+        room = None
+        if route == "party-resize":
+            target = next(targets, None)
+            if target is None:
+                raise DatasetError("Not enough live solo lobbies for the resize requests")
+            tg, lobby, seats = target
+            room = (lobby, 2 if seats == 1 else 1)
+        plan.append((route, tg, room))
     # warm up separately, not included in timing
     warmup = await asyncio.gather(*(hit(client,token,tg,route,i,scenario,concurrency)
-                                    for i,(route,tg) in enumerate(plan[:0 if recovery else min(4,concurrency)])))
+                                    for i,(route,tg,room) in enumerate(plan[:0 if recovery else min(4,concurrency)])
+                                    if room is None))
     if protection:
         for gate in protection.lanes.values():
             gate.peak_waiting = gate.waiting
@@ -185,10 +238,10 @@ async def run_load(client,token,actors,args,scenario,concurrency,protection=None
     samples=[]
     skipped = 0
     async def worker():
-        for i,(route,tg) in next_job:
-            samples.append(await hit(client,token,tg,route,i,scenario,concurrency))
-    async def send(i, route, tg):
-        samples.append(await hit(client, token, tg, route, i, scenario, concurrency))
+        for i,(route,tg,room) in next_job:
+            samples.append(await hit(client,token,tg,route,i,scenario,concurrency,room))
+    async def send(i, route, tg, room):
+        samples.append(await hit(client, token, tg, route, i, scenario, concurrency, room))
     start=perf_counter()
     cpu_start = time.process_time()
     lag = []
@@ -199,12 +252,12 @@ async def run_load(client,token,actors,args,scenario,concurrency,protection=None
         else:
             pending = set()
             async with asyncio.TaskGroup() as arrivals:
-                for i, (route, tg) in next_job:
+                for i, (route, tg, room) in next_job:
                     await asyncio.sleep(max(0, start + i / rate - perf_counter()))
                     if len(pending) >= concurrency:
                         skipped += 1
                         continue
-                    task = arrivals.create_task(send(i, route, tg))
+                    task = arrivals.create_task(send(i, route, tg, room))
                     pending.add(task)
                     task.add_done_callback(pending.discard)
     finally:
@@ -217,18 +270,20 @@ async def run_load(client,token,actors,args,scenario,concurrency,protection=None
     breakdown={}
     for route in sorted({s.route for s in samples}):
         subset=[s for s in samples if s.route==route]
-        latencies = [s.ms for s in subset if s.ok]
-        breakdown[route] = {"attempts": len(subset), "successes": len(latencies),
-                            "errors": dict(Counter(s.status for s in subset if not s.ok)),
-                            "p50_ms": percentile(latencies, .5), "p95_ms": percentile(latencies, .95),
-                            "p99_ms": percentile(latencies, .99)}
+        breakdown[route] = latency_breakdown(subset)
+    classes = {}
+    for category, routes in ROUTE_CLASSES.items():
+        subset = [sample for sample in samples if sample.route in routes]
+        if subset:
+            classes[category] = latency_breakdown(subset)
     summary=dict(scenario=scenario,concurrency=concurrency,requests=len(samples),successes=len(good),
                  errors=dict(Counter(s.status for s in samples if not s.ok)),
                  elapsed_s=round(elapsed,3),rps=round(len(samples)/elapsed,2),
                  successful_rps=round(len(good)/elapsed,2),
                  p50_ms=percentile(good,.5),p95_ms=percentile(good,.95),p99_ms=percentile(good,.99),
                  all_p95_ms=percentile([s.ms for s in samples],.95),
-                 mean_sql=round(sum(sql)/len(sql),2) if sql else None,route_breakdown=breakdown)
+                 mean_sql=round(sum(sql)/len(sql),2) if sql else None,route_breakdown=breakdown,
+                 class_breakdown=classes)
     summary.update(
         arrival_rate=rate, recovery=recovery, offered=len(plan), client_skipped=skipped,
         offered_rps=round(len(plan) / (len(plan) / rate if rate else elapsed), 2),
@@ -369,7 +424,7 @@ async def main(args):
 
         app=create_web_app(service,bot)
         app.middlewares.insert(0,metrics_middleware)
-        runner=web.AppRunner(app,access_log=None)
+        runner=web.AppRunner(app,access_log=None,handler_cancellation=True)
         await runner.setup()
         await web.TCPSite(runner,"127.0.0.1",args.port).start()
         args.output.mkdir(parents=True, exist_ok=True)
@@ -378,7 +433,8 @@ async def main(args):
         if args.runtime_traffic:
             harness = Harness(service)
             runtime_tasks = [asyncio.create_task(telegram_load(harness, actors, runtime_counts)),
-                             asyncio.create_task(party_notifications(bot, service.party, protection))]
+                             asyncio.create_task(party_notifications(bot, service.party, protection)),
+                             asyncio.create_task(profile_alerts(bot, service.discovery, protection))]
         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{args.port}",timeout=args.timeout,
                 limits=httpx.Limits(max_connections=max(args.concurrency),max_keepalive_connections=max(args.concurrency)),
                 trust_env=False) as client:
@@ -387,13 +443,16 @@ async def main(args):
             try:
                 for concurrency in args.concurrency:
                     for scenario in args.scenarios:
-                        rows,summary=await run_load(client,token,actors,args,scenario,concurrency,protection)
+                        rooms = await resize_targets(db) if "party-resize" in MIXES.get(scenario, [scenario]) else ()
+                        rows,summary=await run_load(client,token,actors,args,scenario,concurrency,protection,rooms=rooms)
                         samples.extend(rows)
                         summaries.append(summary)
                 if args.arrival_rate:
                     await asyncio.sleep(1)
-                    rows, summary = await run_load(client, token, actors, args, "overload-mixed", 1,
-                                                   protection, recovery=True)
+                    recovery = "admission-mixed" if "admission-mixed" in args.scenarios else "overload-mixed"
+                    rooms = await resize_targets(db) if recovery == "admission-mixed" else ()
+                    rows, summary = await run_load(client, token, actors, args, recovery, 1,
+                                                   protection, recovery=True, rooms=rooms)
                     samples.extend(rows)
                     summaries.append(summary)
             finally:
@@ -456,7 +515,7 @@ if __name__=="__main__":
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--concurrency",type=int,nargs="+",default=[1,8,16,32])
     p.add_argument("--requests",type=int,default=128,help="Requests per scenario per concurrency level")
-    p.add_argument("--scenarios",nargs="*",choices=[*ROUTES,"mixed","overload-mixed"],default=["bootstrap","feed","party","party-filter","patch","mixed"])
+    p.add_argument("--scenarios",nargs="*",choices=[*ROUTES,*MIXES],default=["bootstrap","feed","party","party-filter","patch","mixed"])
     p.add_argument("--hot-user",action="store_true",help="All HTTP requests use one user")
     p.add_argument("--race-rounds",type=int,default=8)
     p.add_argument("--race-parallel",type=int,default=2)
@@ -468,7 +527,7 @@ if __name__=="__main__":
     p.add_argument("--arrival-rate", type=float, help="Fixed HTTP requests per second, independent of responses")
     p.add_argument("--runtime-traffic", action="store_true", help="Also run Telegram updates and the +1 worker")
     a=p.parse_args()
-    if not (a.concurrency and all(1<=n<=256 for n in a.concurrency) and 1<=a.requests<=100000
+    if not (a.concurrency and all(1<=n<=512 for n in a.concurrency) and 1<=a.requests<=100000
             and 0<=a.race_rounds<=1000 and 1<=a.race_parallel<=16 and 1<=a.port<=65535 and a.timeout>0
             and (a.arrival_rate is None or math.isfinite(a.arrival_rate) and a.arrival_rate > 0)):
         p.error("Invalid load settings")
