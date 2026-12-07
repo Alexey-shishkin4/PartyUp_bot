@@ -99,12 +99,21 @@ async def stop_telegram(dispatcher, task, started):
         task.cancel()
 
 
+def cancel_telegram_polling(dispatcher, task):
+    # Cancelling start_polling() after startup can orphan aiogram's GetUpdates task.
+    # Signal its internal stop event so it cancels that task and drains active handlers itself.
+    if dispatcher._stop_signal is None:
+        task.cancel()
+    else:
+        dispatcher._stop_signal.set()
+
+
 def collect_shutdown_result(task):
     if not task.cancelled() and (error := task.exception()) is not None and task.get_name() == "telegram_stop":
         log.error("Telegram stop request failed", exc_info=error)
 
 
-async def drain_workers(tasks, shutdown_telegram, shutdown):
+async def drain_workers(tasks, shutdown_telegram, shutdown, *, cancel_polling):
     loop = asyncio.get_running_loop()
     deadline = loop.time() + min(shutdown.remaining(), WORKER_SHUTDOWN_TIMEOUT)
     polling = tasks["telegram_polling"]
@@ -113,6 +122,7 @@ async def drain_workers(tasks, shutdown_telegram, shutdown):
             task.cancel()
     stop = asyncio.create_task(shutdown_telegram(polling), name="telegram_stop")
     pending = {*tasks.values(), stop}
+    fallback_requested = False
     try:
         while pending:
             done, pending = await asyncio.wait(pending, timeout=max(0, deadline - loop.time()),
@@ -123,6 +133,9 @@ async def drain_workers(tasks, shutdown_telegram, shutdown):
                 collect_shutdown_result(task)
             if polling in done and not stop.done():
                 stop.cancel()
+            if stop in done and not polling.done() and (stop.cancelled() or stop.exception() is not None):
+                cancel_polling(polling)
+                fallback_requested = True
     finally:
         unfinished = [task for task in pending if not task.done()]
         if unfinished:
@@ -132,9 +145,21 @@ async def drain_workers(tasks, shutdown_telegram, shutdown):
             task.add_done_callback(collect_shutdown_result)
         if not stop.done():
             stop.cancel()
+        if not polling.done() and not fallback_requested:
+            cancel_polling(polling)
+        # A cancellation request does not prove that the receiver exited. Keep its resources
+        # alive until aiogram finishes, with the process shutdown watchdog still armed.
+        cancelled = None
+        while not polling.done():
+            try:
+                await asyncio.wait((polling,))
+            except asyncio.CancelledError as error:
+                cancelled = error
+        if cancelled is not None:
+            raise cancelled
 
 
-async def supervise_workers(health, runners, *, shutdown_telegram, shutdown=None):
+async def supervise_workers(health, runners, *, shutdown_telegram, cancel_polling=asyncio.Task.cancel, shutdown=None):
     shutdown = shutdown if shutdown is not None else ShutdownBudget()
     tasks = {name: asyncio.create_task(run_worker(health, name, run), name=name) for name, run in runners.items()}
     health.phase = "running"
@@ -149,7 +174,7 @@ async def supervise_workers(health, runners, *, shutdown_telegram, shutdown=None
     finally:
         health.stop()
         shutdown.begin()
-        await drain_workers(tasks, shutdown_telegram, shutdown)
+        await drain_workers(tasks, shutdown_telegram, shutdown, cancel_polling=cancel_polling)
 
 
 async def deliver_profile_alert(bot, discovery, user_id, telegram_id):
@@ -280,4 +305,4 @@ async def run_polling(bot, dispatcher, settings, discovery, *, health, shutdown,
     for name in runners:
         health.register(name, stall_after=deadlines.get(name, 45))
     await supervise_workers(health, runners, shutdown_telegram=partial(stop_telegram, dispatcher, started=started),
-                            shutdown=shutdown)
+                            cancel_polling=partial(cancel_telegram_polling, dispatcher), shutdown=shutdown)

@@ -41,16 +41,18 @@ async def test_invalid_configuration_stops_before_connecting(monkeypatch, token,
         await run(settings)
 
 
-@pytest.mark.parametrize(("miniapp_url", "serve_miniapp"), [
-    ("", True), ("https://party.example/miniapp", True), ("https://party.example/miniapp", False),
+@pytest.mark.parametrize(("miniapp_url", "serve_miniapp", "stop_failure"), [
+    ("", True, None), ("https://party.example/miniapp", True, None), ("https://party.example/miniapp", False, None),
+    ("", True, "error"), ("", True, "hang"),
 ])
 async def test_entrypoint_registers_commands_and_runs_telegram_polling(
-    postgres_url, monkeypatch, miniapp_url, serve_miniapp, unused_tcp_port, unused_tcp_port_factory,
+    postgres_url, monkeypatch, miniapp_url, serve_miniapp, stop_failure, unused_tcp_port, unused_tcp_port_factory, caplog,
 ):
     initialize = Database.initialize
     migration_entered, release_migration = asyncio.Event(), asyncio.Event()
     long_poll, poll_cancelled = asyncio.Event(), asyncio.Event()
     reply_started, release_reply = asyncio.Event(), asyncio.Event()
+    stop_attempted, stop_waiter_cancelled = asyncio.Event(), asyncio.Event()
     retries = {method: asyncio.Event() for method in (GetMe, SetMyCommands, SetChatMenuButton)} if not serve_miniapp else {}
     attempts = Counter()
     metrics_port = unused_tcp_port_factory()
@@ -126,6 +128,19 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
     monkeypatch.setattr(Dispatcher, "start_polling", poll)
     monkeypatch.setattr(Settings, "db_url", property(lambda self: postgres_url))
     monkeypatch.setattr(Database, "initialize", delayed_initialize)
+    if stop_failure:
+        async def broken_stop(_dispatcher):
+            stop_attempted.set()
+            if stop_failure == "error":
+                raise RuntimeError("stop failed before signalling aiogram")
+            try:
+                await asyncio.Future()
+            finally:
+                stop_waiter_cancelled.set()
+
+        monkeypatch.setattr(Dispatcher, "stop_polling", broken_stop)
+        if stop_failure == "hang":
+            monkeypatch.setattr("app.telegram.polling.WORKER_SHUTDOWN_TIMEOUT", .1)
     if not serve_miniapp:
         def unexpected_server(*args):
             pytest.fail("An external Mini App must not start another local listener")
@@ -170,6 +185,8 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
             task.cancel()
             await asyncio.wait_for(poll_cancelled.wait(), 5)
             assert not session.closed and not task.done()
+            if stop_failure:
+                assert stop_attempted.is_set()
             async with client.get(f"{base}/ready") as response:
                 assert response.status == 503 and (await response.json())["phase"] == "stopping"
         finally:
@@ -180,6 +197,11 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
                 await asyncio.wait_for(task, 10)
 
     assert session.closed and poll_cancelled.is_set()
+    if stop_failure == "error":
+        assert "Telegram stop request failed" in caplog.text
+    elif stop_failure == "hang":
+        assert stop_waiter_cancelled.is_set()
+        assert "Unfinished tasks after worker shutdown: telegram_polling, telegram_stop" in caplog.text
     assert all(attempts[method] == 2 for method in retries)
     button = next(call.menu_button for call in session.calls if isinstance(call, SetChatMenuButton))
     if miniapp_url:

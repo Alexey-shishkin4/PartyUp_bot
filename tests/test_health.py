@@ -264,13 +264,20 @@ async def test_worker_shutdown_deadline_reports_tasks_that_ignore_cancellation(c
         health.register(name)
     both_running = asyncio.Event()
     release = asyncio.Event()
+    release_polling = asyncio.Event()
     stop_requested = asyncio.Event()
     cancelled = asyncio.Event()
+    polling_cancelled = asyncio.Event()
     workers = []
 
     async def telegram(worker):
         workers.append(asyncio.current_task())
-        await release.wait()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            polling_cancelled.set()
+            await release_polling.wait()
+            raise
 
     async def alerts(worker):
         workers.append(asyncio.current_task())
@@ -297,15 +304,22 @@ async def test_worker_shutdown_deadline_reports_tasks_that_ignore_cancellation(c
     try:
         await asyncio.wait_for(both_running.wait(), 2)
         app.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await asyncio.wait_for(app, 2)
+        await asyncio.wait_for(polling_cancelled.wait(), 2)
         assert cancelled.is_set() and stop_requested.is_set()
         assert len(workers) == 2 and not any(task.done() for task in workers)
         assert budget.unfinished_workers == ("profile_alerts", "telegram_polling", "telegram_stop")
         assert health.phase == "stopping"
         assert "Unfinished tasks after worker shutdown: profile_alerts, telegram_polling, telegram_stop" in caplog.text
+        app.cancel()
+        await asyncio.sleep(0)
+        assert not app.done()
+        release_polling.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(app, 2)
+        assert workers[0].done() and not workers[1].done()
     finally:
         release.set()
+        release_polling.set()
         await asyncio.wait_for(asyncio.gather(*workers, app, return_exceptions=True), 2)
 
 
