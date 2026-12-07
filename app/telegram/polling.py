@@ -4,23 +4,50 @@ from contextlib import nullcontext
 from functools import partial
 from math import ceil
 
-from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
+from aiohttp import ClientSSLError, InvalidURL
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramEntityTooLarge,
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramServerError,
+    TelegramUnauthorizedError,
+)
 from aiogram.methods import GetUpdates
 from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
 
 from app.health import DB_TIMEOUT, probe_database, temporary_database_error
 from app.overload import AdmissionRejected
+from app.shutdown import ShutdownBudget
 
 from .party_notices import party_notifications
 
 log = logging.getLogger(__name__)
 POLLING_TIMEOUT = 10
 UPDATES_SHUTDOWN_TIMEOUT = 25
+WORKER_SHUTDOWN_TIMEOUT = 35
+STARTUP_ATTEMPTS = 8
+STARTUP_MAX_DELAY = 15
 
 
 class WorkerStopped(RuntimeError):
     pass
+
+
+async def retry_startup(operation, request):
+    delay = 1
+    for attempt in range(1, STARTUP_ATTEMPTS + 1):
+        try:
+            return await request()
+        except (TelegramNetworkError, TelegramServerError, TimeoutError) as error:
+            if (attempt == STARTUP_ATTEMPTS or isinstance(error, TelegramEntityTooLarge)
+                    or isinstance(error.__cause__, (ClientSSLError, InvalidURL))):
+                raise
+            log.warning("Telegram startup retry operation=%s attempt=%s delay_s=%s error=%s",
+                        operation, attempt, delay, type(error).__name__)
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, STARTUP_MAX_DELAY)
 
 
 async def record_polling_request(make_request, bot, method, *, worker, settings):
@@ -65,21 +92,50 @@ async def run_worker(health, name, runner):
 async def stop_telegram(dispatcher, task, started):
     if task.done():
         return
-    if not started.is_set():
+    if started.is_set():
+        # Aiogram stops GetUpdates, drains its handlers and closes FSM storage.
+        await dispatcher.stop_polling()
+    else:
         task.cancel()
-        return
-    # Let aiogram stop GetUpdates, drain its handlers and close FSM storage itself.
-    stop = asyncio.create_task(dispatcher.stop_polling())
-    try:
-        await asyncio.wait((task, stop), return_when=asyncio.FIRST_COMPLETED)
-        if stop.done() and not task.done() and stop.exception() is not None:
+
+
+def collect_shutdown_result(task):
+    if not task.cancelled() and (error := task.exception()) is not None and task.get_name() == "telegram_stop":
+        log.error("Telegram stop request failed", exc_info=error)
+
+
+async def drain_workers(tasks, shutdown_telegram, shutdown):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + min(shutdown.remaining(), WORKER_SHUTDOWN_TIMEOUT)
+    polling = tasks["telegram_polling"]
+    for task in tasks.values():
+        if task is not polling and not task.done():
             task.cancel()
+    stop = asyncio.create_task(shutdown_telegram(polling), name="telegram_stop")
+    pending = {*tasks.values(), stop}
+    try:
+        while pending:
+            done, pending = await asyncio.wait(pending, timeout=max(0, deadline - loop.time()),
+                                               return_when=asyncio.FIRST_COMPLETED)
+            if not done:
+                break
+            for task in done:
+                collect_shutdown_result(task)
+            if polling in done and not stop.done():
+                stop.cancel()
     finally:
-        stop.cancel()
-        await asyncio.gather(stop, return_exceptions=True)
+        unfinished = [task for task in pending if not task.done()]
+        if unfinished:
+            shutdown.unfinished_workers = tuple(sorted(task.get_name() for task in unfinished))
+            log.error("Unfinished tasks after worker shutdown: %s", ", ".join(shutdown.unfinished_workers))
+        for task in pending:
+            task.add_done_callback(collect_shutdown_result)
+        if not stop.done():
+            stop.cancel()
 
 
-async def supervise_workers(health, runners, *, shutdown_telegram):
+async def supervise_workers(health, runners, *, shutdown_telegram, shutdown=None):
+    shutdown = shutdown if shutdown is not None else ShutdownBudget()
     tasks = {name: asyncio.create_task(run_worker(health, name, run), name=name) for name, run in runners.items()}
     health.phase = "running"
     try:
@@ -92,13 +148,8 @@ async def supervise_workers(health, runners, *, shutdown_telegram):
             task.result()
     finally:
         health.stop()
-        for name, task in tasks.items():
-            if name != "telegram_polling":
-                task.cancel()
-        try:
-            await shutdown_telegram(tasks["telegram_polling"])
-        finally:
-            await asyncio.gather(*tasks.values(), return_exceptions=True)
+        shutdown.begin()
+        await drain_workers(tasks, shutdown_telegram, shutdown)
 
 
 async def deliver_profile_alert(bot, discovery, user_id, telegram_id):
@@ -156,7 +207,7 @@ async def profile_alerts(bot, discovery, protection=None, *, worker):
                 worker.succeeded()
 
 
-async def run_polling(bot, dispatcher, settings, discovery, *, health, party=None, protection=None):
+async def run_polling(bot, dispatcher, settings, discovery, *, health, shutdown, party=None, protection=None):
     commands = [
         BotCommand(command="find", description="Найти своих"),
         BotCommand(command="play", description="Найти компанию для игры сейчас"),
@@ -180,19 +231,23 @@ async def run_polling(bot, dispatcher, settings, discovery, *, health, party=Non
         commands.append(BotCommand(command="miniapp", description="Открыть AltTab"))
     if discovery.profiles.contacts.discord_enabled:
         commands.append(BotCommand(command="contacts", description="Способы связи в AltTab"))
-    await bot.set_my_commands(commands)
+    await retry_startup("SetMyCommands", partial(bot.set_my_commands, commands))
     menu_button = (
         MenuButtonWebApp(text="Открыть AltTab", web_app=WebAppInfo(url=settings.miniapp_url))
         if settings.miniapp_url and not settings.miniapp_debug else MenuButtonCommands()
     )
-    await bot.set_chat_menu_button(menu_button=menu_button)
+    await retry_startup("SetChatMenuButton", partial(bot.set_chat_menu_button, menu_button=menu_button))
     for developer_id in settings.developers:
         try:
-            await bot.set_my_commands(
+            developer_commands = partial(
+                bot.set_my_commands,
                 [*commands, BotCommand(command="dev", description="Панель разработчика")],
                 scope=BotCommandScopeChat(chat_id=developer_id),
             )
-        except TelegramAPIError:
+            await retry_startup("SetDeveloperCommands", developer_commands)
+        except TelegramUnauthorizedError:
+            raise
+        except (TelegramAPIError, TimeoutError):
             log.warning("Could not set private developer command menu")
     started = asyncio.Event()
 
@@ -224,4 +279,5 @@ async def run_polling(bot, dispatcher, settings, discovery, *, health, party=Non
     deadlines = {"database_probe": DB_TIMEOUT + 3, "telegram_polling": 15, "runtime_monitor": 3}
     for name in runners:
         health.register(name, stall_after=deadlines.get(name, 45))
-    await supervise_workers(health, runners, shutdown_telegram=partial(stop_telegram, dispatcher, started=started))
+    await supervise_workers(health, runners, shutdown_telegram=partial(stop_telegram, dispatcher, started=started),
+                            shutdown=shutdown)

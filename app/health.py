@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 DB_INTERVAL = 5
 DB_TIMEOUT = 1
 DB_STALE_AFTER = 15
+WORKER_FAILURE_THRESHOLD = 3
 
 
 @dataclass
@@ -30,6 +31,7 @@ class WorkerHealth:
     last_result_at: float = 0
     last_success: float = 0
     failures: int = 0
+    consecutive_failures: int = 0
 
     def checkpoint(self, grace=0):
         self.heartbeat = self.clock()
@@ -42,12 +44,14 @@ class WorkerHealth:
         self.last_result = True
         self.last_result_at = self.clock()
         self.last_success = time()
+        self.consecutive_failures = 0
         self.checkpoint()
 
     def failed(self):
         self.last_result = False
         self.last_result_at = self.clock()
         self.failures += 1
+        self.consecutive_failures += 1
         self.checkpoint()
 
     @contextmanager
@@ -85,12 +89,16 @@ class Health:
     def snapshot(self):
         now = self.clock()
         workers = {name: worker.up(now) for name, worker in self.workers.items()}
+        streaks = {name: worker.consecutive_failures for name, worker in self.workers.items()}
         db = self.workers.get("database_probe")
         db_up = bool(db and db.last_result and db.up(now) and now - db.last_result_at < DB_STALE_AFTER)
         polling = self.workers.get("telegram_polling")
-        polling_up = bool(polling and polling.last_result and polling.up(now))
-        ready = self.phase == "running" and db_up and polling_up and all(workers.values())
-        return {"ready": ready, "phase": self.phase, "database": db_up, "polling": polling_up, "workers": workers}
+        polling_up = bool(polling and polling.last_success and workers["telegram_polling"]
+                          and streaks["telegram_polling"] < WORKER_FAILURE_THRESHOLD)
+        ready = (self.phase == "running" and db_up and polling_up and all(workers.values())
+                 and all(failures < WORKER_FAILURE_THRESHOLD for failures in streaks.values()))
+        return {"ready": ready, "phase": self.phase, "database": db_up, "polling": polling_up, "workers": workers,
+                "worker_consecutive_failures": streaks}
 
 
 def temporary_database_error(error):
@@ -101,7 +109,7 @@ def temporary_database_error(error):
     if isinstance(error, DBAPIError):
         sqlstate = getattr(error.orig, "sqlstate", "") or ""
         return error.connection_invalidated or sqlstate.startswith("08") or sqlstate in {
-            "53300", "57P01", "57P02", "57P03",
+            "40001", "40P01", "53300", "55P03", "57P01", "57P02", "57P03",
         }
     return False
 

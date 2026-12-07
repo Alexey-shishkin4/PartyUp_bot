@@ -27,14 +27,15 @@ from app.persistence.database import Database
 from app.overload import OverloadProtection
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
+from app.shutdown import ShutdownBudget, force_exit
 from app.telemetry import Telemetry, configure_logging
 from app.telegram.dispatcher import build_bot
-from app.telegram.polling import run_polling
+from app.telegram.polling import retry_startup, run_polling
 
 log = logging.getLogger("app.main")
 
 
-async def run(settings: Settings, *, serve_miniapp=True):
+async def run(settings: Settings, *, serve_miniapp=True, shutdown=None):
     settings.bot_token = settings.bot_token.strip()
     if not settings.bot_token:
         raise SystemExit("Укажите BOT_TOKEN в .env. Токен выдаёт @BotFather.")
@@ -45,18 +46,20 @@ async def run(settings: Settings, *, serve_miniapp=True):
 
     if not settings.postgres_password.get_secret_value():
         raise SystemExit("Укажите POSTGRES_PASSWORD в .env.")
+    shutdown = shutdown if shutdown is not None else ShutdownBudget()
     db = Database(settings.db_url, settings=settings)
     telemetry = Telemetry()
     protection = OverloadProtection(settings, telemetry=telemetry)
     telemetry.bind_runtime(protection, db)
     try:
         async with telemetry.serve(settings.metrics_port):
-            await run_services(settings, db, telemetry, protection, serve_miniapp=serve_miniapp)
+            await run_services(settings, db, telemetry, protection, serve_miniapp=serve_miniapp, shutdown=shutdown)
     finally:
+        shutdown.begin()
         await db.engine.dispose()
 
 
-async def run_services(settings, db, telemetry, protection, *, serve_miniapp):
+async def run_services(settings, db, telemetry, protection, *, serve_miniapp, shutdown):
     psn = None
     try:
         await initialize_database(db)
@@ -111,8 +114,7 @@ async def run_services(settings, db, telemetry, protection, *, serve_miniapp):
                 telemetry=telemetry,
             )
             try:
-                me = await bot.me()
-                log.info("PartyUp запущен")
+                me = await retry_startup("GetMe", bot.me)
                 server = miniapp_server(
                     settings, services, bot, fetch_steam_profile=fetch_steam_profile,
                     accounts=dispatcher["registration_accounts"],
@@ -120,22 +122,28 @@ async def run_services(settings, db, telemetry, protection, *, serve_miniapp):
                     telemetry=telemetry,
                 ) if serve_miniapp else nullcontext()
                 async with server:
-                    await run_polling(bot, dispatcher, settings, services.discovery, party=services.party,
-                                      protection=protection, health=telemetry.health)
+                    try:
+                        await run_polling(bot, dispatcher, settings, services.discovery, party=services.party,
+                                          protection=protection, health=telemetry.health, shutdown=shutdown)
+                    finally:
+                        telemetry.health.stop()
+                        shutdown.begin()
             except TelegramUnauthorizedError:
                 raise SystemExit("Telegram отклонил BOT_TOKEN. Проверьте токен в @BotFather.") from None
-            except (TelegramAPIError, ClientDecodeError) as error:
+            except (TelegramAPIError, ClientDecodeError, TimeoutError) as error:
                 raise SystemExit(f"Не удалось запустить Telegram polling ({type(error).__name__}).") from None
             finally:
                 telemetry.health.stop()
+                shutdown.begin()
                 await bot.session.close()
     finally:
         telemetry.health.stop()
+        shutdown.begin()
         if psn is not None:
             psn.close()
 
 
-async def run_process(settings, *, serve_miniapp):
+async def run_process(settings, *, serve_miniapp, shutdown):
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     stopping = False
@@ -144,30 +152,36 @@ async def run_process(settings, *, serve_miniapp):
         nonlocal stopping
         if not stopping:
             stopping = True
+            shutdown.begin()
             task.cancel()
 
     try:
         loop.add_signal_handler(signal.SIGTERM, terminate)
     except NotImplementedError:
-        await run(settings, serve_miniapp=serve_miniapp)
+        await run(settings, serve_miniapp=serve_miniapp, shutdown=shutdown)
         return
     try:
-        await run(settings, serve_miniapp=serve_miniapp)
+        await run(settings, serve_miniapp=serve_miniapp, shutdown=shutdown)
     except asyncio.CancelledError:
         if not stopping:
             raise
-        log.info("PartyUp остановлен")
+        if not shutdown.unfinished_workers:
+            log.info("PartyUp остановлен")
     finally:
         loop.remove_signal_handler(signal.SIGTERM)
 
 
 def main(*, serve_miniapp=True):
+    shutdown = ShutdownBudget(on_timeout=force_exit)
     try:
         settings = Settings()
         configure_logging(settings)
-        asyncio.run(run_process(settings, serve_miniapp=serve_miniapp))
+        asyncio.run(run_process(settings, serve_miniapp=serve_miniapp, shutdown=shutdown))
     except KeyboardInterrupt:
-        log.info("PartyUp остановлен")
+        if not shutdown.unfinished_workers:
+            log.info("PartyUp остановлен")
+    if shutdown.unfinished_workers:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

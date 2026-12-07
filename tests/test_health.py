@@ -1,22 +1,34 @@
 import asyncio
+import sys
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
-from aiogram.exceptions import TelegramNetworkError
-from aiogram.methods import GetUpdates
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramUnauthorizedError
+from aiogram.methods import GetMe, GetUpdates
 from sqlalchemy import event
+from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.config import Settings
-from app.health import DB_STALE_AFTER, initialize_database, probe_database
+from app.health import DB_STALE_AFTER, WORKER_FAILURE_THRESHOLD, initialize_database, probe_database
 from app.miniapp import create_web_app
 from app.overload import OverloadProtection
 from app.persistence.database import Database
+from app.shutdown import ShutdownBudget
 from app.telemetry import Telemetry
 from app.telegram.party_notices import party_notifications
-from app.telegram.polling import WorkerStopped, profile_alerts, record_polling_request, supervise_workers
+from app.telegram.polling import (
+    STARTUP_ATTEMPTS,
+    STARTUP_MAX_DELAY,
+    WorkerStopped,
+    profile_alerts,
+    record_polling_request,
+    retry_startup,
+    stop_telegram,
+    supervise_workers,
+)
 
 
 class Clock:
@@ -54,6 +66,7 @@ async def test_health_endpoints_and_metrics_use_the_same_cached_snapshot():
         assert await read_json(client, "/health/live", 200) == {"live": True}
         assert await read_json(client, "/health/ready", 503) == {
             "ready": False, "phase": "starting", "database": False, "polling": False, "workers": {},
+            "worker_consecutive_failures": {},
         }
         health.phase = "running"
         database = started_worker(health, "database_probe")
@@ -70,8 +83,19 @@ async def test_health_endpoints_and_metrics_use_the_same_cached_snapshot():
         labels = {"worker": "profile_alerts"}
         assert sample("alttab_worker_up", labels) == 1
         assert sample("alttab_worker_failures_total", labels) == 1
+        assert sample("alttab_worker_consecutive_failures", labels) == 1
         assert sample("alttab_worker_last_success_timestamp_seconds", labels) > 0
         assert sample("alttab_worker_iteration_duration_seconds_sum", labels) == .5
+        for _ in range(WORKER_FAILURE_THRESHOLD - 1):
+            profile.failed()
+        failing = await read_json(client, "/health/ready", 503)
+        assert failing["workers"]["profile_alerts"] and failing["database"]
+        assert failing["worker_consecutive_failures"]["profile_alerts"] == WORKER_FAILURE_THRESHOLD
+        assert sample("alttab_worker_up", labels) == 1
+        profile.succeeded()
+        assert (await read_json(client, "/health/ready", 200))["worker_consecutive_failures"]["profile_alerts"] == 0
+        assert sample("alttab_worker_consecutive_failures", labels) == 0
+        assert sample("alttab_worker_failures_total", labels) == WORKER_FAILURE_THRESHOLD
         clock.now += DB_STALE_AFTER
         stale = await read_json(client, "/health/ready", 503)
         assert stale["workers"]["database_probe"] and not stale["database"]
@@ -234,6 +258,91 @@ async def test_unexpected_worker_exit_is_fatal_and_drains_peers(mode):
     assert not any(health.snapshot()["workers"].values())
 
 
+async def test_worker_shutdown_deadline_reports_tasks_that_ignore_cancellation(caplog):
+    health = Telemetry().health
+    for name in ("telegram_polling", "profile_alerts"):
+        health.register(name)
+    both_running = asyncio.Event()
+    release = asyncio.Event()
+    stop_requested = asyncio.Event()
+    cancelled = asyncio.Event()
+    workers = []
+
+    async def telegram(worker):
+        workers.append(asyncio.current_task())
+        await release.wait()
+
+    async def alerts(worker):
+        workers.append(asyncio.current_task())
+        both_running.set()
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            cancelled.set()
+            await release.wait()
+            raise
+
+    async def stop_polling():
+        stop_requested.set()
+        await release.wait()
+
+    dispatcher = SimpleNamespace(stop_polling=stop_polling)
+    started = asyncio.Event()
+    started.set()
+    budget = ShutdownBudget(timeout=.08)
+    app = asyncio.create_task(supervise_workers(
+        health, {"telegram_polling": telegram, "profile_alerts": alerts}, shutdown=budget,
+        shutdown_telegram=lambda task: stop_telegram(dispatcher, task, started),
+    ))
+    try:
+        await asyncio.wait_for(both_running.wait(), 2)
+        app.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(app, 2)
+        assert cancelled.is_set() and stop_requested.is_set()
+        assert len(workers) == 2 and not any(task.done() for task in workers)
+        assert budget.unfinished_workers == ("profile_alerts", "telegram_polling", "telegram_stop")
+        assert health.phase == "stopping"
+        assert "Unfinished tasks after worker shutdown: profile_alerts, telegram_polling, telegram_stop" in caplog.text
+    finally:
+        release.set()
+        await asyncio.wait_for(asyncio.gather(*workers, app, return_exceptions=True), 2)
+
+
+async def test_stop_telegram_before_dispatcher_startup_cancels_the_outer_task():
+    stop_polling = AsyncMock()
+    task = asyncio.create_task(asyncio.sleep(60))
+    try:
+        await stop_telegram(SimpleNamespace(stop_polling=stop_polling), task, asyncio.Event())
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        stop_polling.assert_not_awaited()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_global_shutdown_watchdog_bounds_lingering_executor_threads():
+    script = """
+from threading import Event, Thread
+from app.shutdown import ShutdownBudget, force_exit
+
+Thread(target=Event().wait).start()
+budget = ShutdownBudget(timeout=.1, on_timeout=force_exit)
+budget.begin()
+"""
+    process = await asyncio.create_subprocess_exec(sys.executable, "-c", script, stderr=asyncio.subprocess.PIPE)
+    try:
+        _, error = await asyncio.wait_for(process.communicate(), 5)
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    assert process.returncode == 1
+    assert b"Graceful shutdown deadline exceeded" in error
+
+
 async def test_worker_stale_during_stall_and_healthy_across_long_batch_and_idle():
     health = Telemetry().health
     clock = health.clock = Clock()
@@ -289,9 +398,11 @@ async def test_polling_temporary_failure_and_idle_long_poll():
     def run(make_request):
         return record_polling_request(make_request, bot, method, worker=worker, settings=settings)
 
-    with pytest.raises(TelegramNetworkError):
-        await run(AsyncMock(side_effect=TelegramNetworkError(method, "private upstream failure")))
-    assert worker.failures == 1 and not health.snapshot()["polling"]
+    for failures in range(1, WORKER_FAILURE_THRESHOLD + 1):
+        with pytest.raises(TelegramNetworkError):
+            await run(AsyncMock(side_effect=TelegramNetworkError(method, "private upstream failure")))
+        assert worker.failures == failures and worker.consecutive_failures == failures
+        assert health.snapshot()["polling"] is (failures < WORKER_FAILURE_THRESHOLD)
     assert await run(AsyncMock(return_value=[])) == []
     assert health.snapshot()["ready"]
 
@@ -303,8 +414,75 @@ async def test_polling_temporary_failure_and_idle_long_poll():
 
     await run(idle)
     sample = telemetry.registry.get_sample_value
-    assert worker.failures == 1 and health.snapshot()["ready"]
-    assert sample("alttab_worker_iteration_duration_seconds_count", {"worker": "telegram_polling"}) == 3
+    assert worker.failures == WORKER_FAILURE_THRESHOLD and health.snapshot()["ready"]
+    assert worker.consecutive_failures == 0
+    labels = {"worker": "telegram_polling"}
+    assert sample("alttab_worker_iteration_duration_seconds_count", labels) == WORKER_FAILURE_THRESHOLD + 2
+
+
+async def test_party_worker_recovers_from_database_restart_and_surfaces_programming_error():
+    class RestartedDatabase(Exception):
+        sqlstate = "57P01"
+
+    class InvalidSql(Exception):
+        sqlstate = "42601"
+
+    transient = OperationalError(None, None, RestartedDatabase())
+    unexpected = ProgrammingError(None, None, InvalidSql())
+    tick = AsyncMock(side_effect=[transient, None, unexpected])
+    party = SimpleNamespace(changed=asyncio.Event(), tick=tick, take_notice=AsyncMock(return_value=None))
+    worker = Telemetry().health.register("party_notifications")
+    task = asyncio.create_task(party_notifications(None, party, worker=worker))
+    try:
+        await until(lambda: worker.consecutive_failures == 1)
+        assert not task.done()
+        party.changed.set()
+        await until(lambda: worker.last_result is True)
+        assert worker.consecutive_failures == 0 and worker.failures == 1
+        party.changed.set()
+        with pytest.raises(ProgrammingError):
+            await asyncio.wait_for(task, 2)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_startup_retry_is_bounded_and_permanent_failures_pass_through(monkeypatch):
+    delay = AsyncMock()
+    monkeypatch.setattr("app.telegram.polling.asyncio.sleep", delay)
+    for error_type in (TelegramUnauthorizedError, TelegramBadRequest):
+        request = AsyncMock(side_effect=error_type(GetMe(), "private response"))
+        with pytest.raises(error_type):
+            await retry_startup("GetMe", request)
+        request.assert_awaited_once()
+    assert not delay.called
+
+    request = AsyncMock(side_effect=TelegramNetworkError(GetMe(), "private response"))
+    with pytest.raises(TelegramNetworkError):
+        await retry_startup("GetMe", request)
+    assert request.await_count == STARTUP_ATTEMPTS
+    assert [call.args[0] for call in delay.await_args_list] == [1, 2, 4, 8, STARTUP_MAX_DELAY,
+                                                              STARTUP_MAX_DELAY, STARTUP_MAX_DELAY]
+
+
+async def test_startup_retry_is_cancellable_between_attempts(monkeypatch):
+    sleeping = asyncio.Event()
+
+    async def sleep(_delay):
+        sleeping.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr("app.telegram.polling.asyncio.sleep", sleep)
+    request = AsyncMock(side_effect=TelegramNetworkError(GetMe(), "private response"))
+    task = asyncio.create_task(retry_startup("GetMe", request))
+    try:
+        await asyncio.wait_for(sleeping.wait(), 2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    request.assert_awaited_once()
 
 
 async def test_profile_alerts_survives_temporary_postgres_outage():

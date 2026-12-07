@@ -227,16 +227,20 @@ class HealthCollector:
                                     labels=["worker"])
         failures = CounterMetricFamily("alttab_worker_failures", "Unsuccessful worker iterations and terminal failures.",
                                        labels=["worker"])
+        streak = GaugeMetricFamily("alttab_worker_consecutive_failures", "Failures since the last successful iteration.",
+                                   labels=["worker"])
         for name, worker in self.health.workers.items():
             up.add_metric([name], int(state["workers"][name]))
             if worker.heartbeat is not None:
                 age.add_metric([name], now - worker.heartbeat)
             success.add_metric([name], worker.last_success)
             failures.add_metric([name], worker.failures)
+            streak.add_metric([name], worker.consecutive_failures)
         yield up
         yield age
         yield success
         yield failures
+        yield streak
 
 
 class RuntimeCollector:

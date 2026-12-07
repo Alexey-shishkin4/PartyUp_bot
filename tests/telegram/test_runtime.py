@@ -1,10 +1,12 @@
 import asyncio
+from collections import Counter
 from datetime import datetime, timezone
 
 import pytest
 from aiohttp import ClientSession
 from aiogram import Dispatcher
-from aiogram.methods import GetMe, GetUpdates, SetChatMenuButton, SetMyCommands
+from aiogram.exceptions import TelegramNetworkError
+from aiogram.methods import GetMe, GetUpdates, SendMessage, SetChatMenuButton, SetMyCommands
 from aiogram.types import Chat, Message, Update, User
 from sqlalchemy import select
 
@@ -48,6 +50,9 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
     initialize = Database.initialize
     migration_entered, release_migration = asyncio.Event(), asyncio.Event()
     long_poll, poll_cancelled = asyncio.Event(), asyncio.Event()
+    reply_started, release_reply = asyncio.Event(), asyncio.Event()
+    retries = {method: asyncio.Event() for method in (GetMe, SetMyCommands, SetChatMenuButton)} if not serve_miniapp else {}
+    attempts = Counter()
     metrics_port = unused_tcp_port_factory()
 
     async def delayed_initialize(db):
@@ -63,6 +68,15 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
             self.closed = True
 
         async def make_request(self, bot, method, timeout=None):
+            kind = type(method)
+            if kind in retries:
+                attempts[kind] += 1
+                if attempts[kind] == 1:
+                    retries[kind].set()
+                    raise TelegramNetworkError(method, "simulated network error")
+            if isinstance(method, SendMessage):
+                reply_started.set()
+                await release_reply.wait()
             if isinstance(method, GetMe):
                 self.calls.append(method)
                 return User(id=bot.id, is_bot=True, first_name="PartyUp", username="partyup_check_bot")
@@ -138,6 +152,12 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
             async with client.get(f"{base}/ready") as response:
                 assert response.status == 503 and (await response.json())["phase"] == "starting"
             release_migration.set()
+            for retry in retries.values():
+                await asyncio.wait_for(retry.wait(), 5)
+                async with client.get(f"{base}/live") as response:
+                    assert response.status == 200
+                async with client.get(f"{base}/ready") as response:
+                    assert response.status == 503 and (await response.json())["phase"] == "starting"
             await asyncio.wait_for(long_poll.wait(), 10)
             async with asyncio.timeout(5):
                 while True:
@@ -146,12 +166,21 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
                             assert (await response.json())["polling"]
                             break
                     await asyncio.sleep(.01)
-        finally:
+            await asyncio.wait_for(reply_started.wait(), 5)
             task.cancel()
+            await asyncio.wait_for(poll_cancelled.wait(), 5)
+            assert not session.closed and not task.done()
+            async with client.get(f"{base}/ready") as response:
+                assert response.status == 503 and (await response.json())["phase"] == "stopping"
+        finally:
+            if not task.cancelling():
+                task.cancel()
+            release_reply.set()
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(task, 10)
 
     assert session.closed and poll_cancelled.is_set()
+    assert all(attempts[method] == 2 for method in retries)
     button = next(call.menu_button for call in session.calls if isinstance(call, SetChatMenuButton))
     if miniapp_url:
         assert button.type == "web_app" and button.web_app.url == miniapp_url

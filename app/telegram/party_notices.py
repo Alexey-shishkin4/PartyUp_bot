@@ -6,7 +6,7 @@ from html import escape
 
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
 
 from app.health import temporary_database_error
 from app.overload import AdmissionRejected
@@ -100,11 +100,11 @@ async def party_notifications(bot, party, protection=None, *, worker):
                                          admit=admit)
             except AdmissionRejected:
                 worker.failed()  # The next normal wake-up can take the work.
-            except (OSError, SQLAlchemyError) as error:
-                if isinstance(error, OSError) and not temporary_database_error(error):
+            except (OSError, DBAPIError, PoolTimeout) as error:
+                if not temporary_database_error(error):
                     raise
                 worker.failed()
-                log.warning("Party notification worker failed (%s)", type(error).__name__)
+                log.warning("Party notifications temporarily unavailable (%s)", type(error).__name__)
             else:
                 worker.succeeded()
         worker.checkpoint(interval)
