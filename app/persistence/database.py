@@ -53,6 +53,15 @@ class Database:
             pool_timeout=settings.postgres_pool_timeout if settings else 10,
         )
         self.session = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.telemetry = None
+
+    def bind_telemetry(self, telemetry):
+        if self.telemetry is not None:
+            if self.telemetry is not telemetry:
+                raise RuntimeError("Database already has a telemetry registry")
+            return
+        telemetry.attach(self.engine.sync_engine)
+        self.telemetry = telemetry
 
     def health_engine(self):
         # A probe owns one transient connection and never borrows capacity from the application pool.

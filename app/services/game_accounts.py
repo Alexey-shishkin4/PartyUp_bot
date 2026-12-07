@@ -11,12 +11,17 @@ from app.domain.riot import RiotGame, RiotId
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID
 from app.domain.xbox import parse_gamertag
 from app.persistence.models import utcnow
-from app.overload import bound_provider
+from app.overload import ProviderTimeout, bound_provider
+from app.provider_telemetry import observe_import, observed_fetch
 
 from .game_labels import RIOT_GAME_NAMES
 
 REFRESH_INTERVAL = timedelta(minutes=15)
 PUBG_PLAYTIME_INTERVAL = timedelta(hours=6)
+
+
+def partial_xbox(snapshot):
+    return snapshot.incomplete_stats or any(title.minutes is None and title.minutes_retry_at for title in snapshot.titles)
 
 
 class GameAccounts:
@@ -28,6 +33,9 @@ class GameAccounts:
             name: bound_provider(fetch, protection.settings.provider_timeout) if protection and name != "psn" else fetch
             for name, fetch in fetchers.items() if fetch is not None
         }
+        for name, fetch in self.fetchers.items():
+            if name != "riot":
+                self.fetchers[name] = observed_fetch(name, fetch, partial_result=partial_xbox if name == "xbox" else None)
 
     @property
     def draft_providers(self):
@@ -217,21 +225,29 @@ class GameAccounts:
         return [RIOT_GAME_NAMES[game] for game in errors]
 
     async def fetch_riot(self, account, regions):
-        jobs = {game: self.fetchers["riot"](game, region, account) for game, region in regions.items()}
-        results = await asyncio.gather(*jobs.values(), return_exceptions=True)
-        snapshots, errors = {}, {}
-        for game, result in zip(jobs, results):
-            if isinstance(result, DomainError):
-                errors[game] = result
-            elif isinstance(result, BaseException):
-                raise result
-            elif result.riot_id.normalized != account.normalized:
-                errors[game] = DomainError("Источник вернул статистику для другого Riot ID.")
-            else:
-                snapshots[game] = result
-        if len(errors) == len(RiotGame):
-            raise DomainError("\n".join(f"{RIOT_GAME_NAMES[game]} · {error}" for game, error in errors.items()))
-        return snapshots, errors
+        if not regions:
+            return {}, {}
+        with observe_import("riot") as import_result:
+            jobs = {game: self.fetchers["riot"](game, region, account) for game, region in regions.items()}
+            results = await asyncio.gather(*jobs.values(), return_exceptions=True)
+            snapshots, errors = {}, {}
+            for game, result in zip(jobs, results):
+                if isinstance(result, DomainError):
+                    errors[game] = result
+                elif isinstance(result, BaseException):
+                    raise result
+                elif result.riot_id.normalized != account.normalized:
+                    errors[game] = DomainError("Источник вернул статистику для другого Riot ID.")
+                else:
+                    snapshots[game] = result
+            if import_result is not None:
+                if errors and not snapshots:
+                    import_result.outcome = "timeout" if all(isinstance(e, ProviderTimeout) for e in errors.values()) else "error"
+                elif errors or any(stats.rank is None or stats.matches is None for stats in snapshots.values()):
+                    import_result.outcome = "partial"
+            if len(errors) == len(RiotGame):
+                raise DomainError("\n".join(f"{RIOT_GAME_NAMES[game]} · {error}" for game, error in errors.items()))
+            return snapshots, errors
 
     async def pubg(self, user, platform, identity):
         row = await self.services.pubg.get(user.id)

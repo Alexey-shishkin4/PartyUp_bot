@@ -15,6 +15,7 @@ from app.domain.errors import DomainError
 from app.integrations.http import RejectedBody
 from app.integrations.psn import PsnAdapter, PsnClient, PsnImport
 from app.overload import ProviderTimeout
+from app.provider_telemetry import observe_request, observed_fetch
 from app.telemetry import correlation_id
 
 
@@ -68,8 +69,43 @@ async def test_psn_resolves_online_id_and_follows_next_offset(monkeypatch):
         psn.close()
 
 
+async def test_psn_metrics_cover_initial_sdk_authorization(provider_telemetry, monkeypatch, tmp_path):
+    monkeypatch.setattr("psnawp_api.core.request_builder.get_temp_db_path", lambda: tmp_path / "limiter.sqlite")
+    monkeypatch.setattr("psnawp_api.core.request_builder.Limiter.try_acquire", lambda *_: True)
+    methods = []
+
+    def send(_adapter, request, **_):
+        response = Response()
+        response.request = request
+        response.url = request.url
+        methods.append(request.method)
+        body = b'{"titles":[]}'
+        response.status_code = 200
+        if "/oauth/authorize?" in request.url:
+            response.status_code = 302
+            response.headers["Location"] = "com.example://redirect?code=private-authorization-code"
+        elif request.url.endswith("/oauth/token"):
+            body = b'{"access_token":"private-token","expires_in":3600,"refresh_token_expires_in":7200}'
+        response.raw = SimpleNamespace(read1=Mock(side_effect=[body, b""]), close=Mock(), release_conn=Mock())
+        return response
+
+    monkeypatch.setattr(HTTPAdapter, "send", send)
+    client = PsnClient("private-npsso")
+    try:
+        assert (await client.fetch("demo", account_id="123")).titles == []
+    finally:
+        client.close()
+    assert methods == ["GET", "POST", "GET"]
+    sample = provider_telemetry.registry.get_sample_value
+    for operation, status, outcome in (("authorization", "3xx", "redirect"), ("authorization", "2xx", "ok"),
+                                       ("title_history", "2xx", "ok")):
+        assert sample("alttab_provider_requests_total", {
+            "provider": "psn", "operation": operation, "status": status, "outcome": outcome,
+        }) == 1
+
+
 @pytest.mark.parametrize("cancel", [False, True])
-async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkeypatch, cancel):
+async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkeypatch, cancel, provider_telemetry):
     client = PsnClient("test", timeout=.05 if not cancel else 2)
     loop = asyncio.get_running_loop()
     entered, release = asyncio.Event(), Event()
@@ -78,8 +114,10 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
     def wait_in_sdk(online_id, account_id):
         calls.append(online_id)
         if online_id == "first":
-            loop.call_soon_threadsafe(entered.set)
-            assert release.wait(5)
+            with observe_request("psn", "profile") as result:
+                loop.call_soon_threadsafe(entered.set)
+                assert release.wait(5)
+                result.status = 200
         worker_ids.append(correlation_id.get())
         return online_id
 
@@ -87,7 +125,7 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
     assert client.metrics_snapshot()["psn_operation_timeout_total"] == 0
     token = correlation_id.set("first-request")
     try:
-        first = asyncio.create_task(client.fetch("first"))
+        first = asyncio.create_task(observed_fetch("psn", client.fetch)("first"))
     finally:
         correlation_id.reset(token)
     try:
@@ -107,8 +145,15 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
         assert during_stop["psn_worker_busy"] == 1
         assert during_stop["psn_operation_timeout_total"] == (0 if cancel else 1)
         assert during_stop["psn_worker_active_seconds"] >= active["psn_worker_active_seconds"]
+        sample = provider_telemetry.registry.get_sample_value
+        provider_request = {"provider": "psn", "operation": "profile", "status": "2xx", "outcome": "ok"}
+        assert sample("alttab_provider_requests_total", provider_request) is None
+        assert sample("alttab_provider_imports_total", {
+            "provider": "psn", "operation": "sync", "outcome": "cancelled" if cancel else "timeout",
+        }) == 1
         release.set()
         assert await asyncio.wait_for(asyncio.shield(future), 2) == "first"
+        assert sample("alttab_provider_requests_total", provider_request) == 1
         assert client.metrics_snapshot() == {
             "psn_worker_busy": 0,
             "psn_operation_timeout_total": 0 if cancel else 1,
@@ -136,7 +181,7 @@ def test_psn_adapter_limits_cumulative_body_and_preserves_connection_cleanup(mon
 
     monkeypatch.setattr(HTTPAdapter, "send", send)
     job = PsnImport(monotonic() + 5, budget=20)
-    adapter = PsnAdapter(SimpleNamespace(current_import=job))
+    adapter = PsnAdapter(SimpleNamespace(current_import=job, operation="profile"))
     request = Request("GET", "https://example.test/data").prepare()
     try:
         assert adapter.send(request).json() == {"ok": True}
@@ -173,7 +218,7 @@ def test_psn_adapter_closes_skipped_body_before_releasing_connection(monkeypatch
 
     response.raw.close.side_effect = close_unread
     monkeypatch.setattr(HTTPAdapter, "send", lambda *args, **kwargs: response)
-    adapter = PsnAdapter(SimpleNamespace(current_import=PsnImport(monotonic() + 5)))
+    adapter = PsnAdapter(SimpleNamespace(current_import=PsnImport(monotonic() + 5), operation="profile"))
     try:
         result = adapter.send(Request(method, "https://example.test/data").prepare())
         assert result.status_code == status and dict(result.headers) == headers and result.content == b""
@@ -222,7 +267,8 @@ def test_psn_adapter_http11_discards_unread_response_and_reuses_drained_connecti
         try:
             with Session() as session:
                 session.trust_env = False
-                session.mount("http://", PsnAdapter(SimpleNamespace(current_import=PsnImport(monotonic() + 5))))
+                session.mount("http://", PsnAdapter(SimpleNamespace(current_import=PsnImport(monotonic() + 5),
+                                                                    operation="profile")))
                 limited = session.get(f"{url}/rate")
                 assert limited.status_code == 429 and limited.headers["Retry-After"] == "12"
                 assert limited.content == b""

@@ -1,11 +1,13 @@
 import asyncio
 import os
 from getpass import getpass
+from json import JSONDecodeError
 from secrets import token_urlsafe
 from tempfile import NamedTemporaryFile
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from pydantic import ValidationError
 from xbox.webapi.authentication.manager import AuthenticationManager
 from xbox.webapi.authentication.models import OAuth2TokenResponse
 from xbox.webapi.common.exceptions import AuthenticationException
@@ -64,7 +66,10 @@ class XboxAuth:
             auth.xsts_token = await auth.request_xsts_token()
             return auth.xsts_token.authorization_header_value
         except (httpx.HTTPError, AuthenticationException, ValueError, OSError, KeyError, IndexError) as error:
-            api_issue("xbox", "authorization", type(error).__name__)
+            reason = "invalid_json" if isinstance(error, JSONDecodeError) else (
+                "unexpected_payload" if isinstance(error, (ValidationError, KeyError, IndexError)) else "sdk_error"
+            )
+            api_issue("xbox", "authorization", reason)
             raise DomainError("Серверная авторизация Xbox недоступна. Сообщи администратору бота.") from None
 
     def invalidate(self):

@@ -1,10 +1,12 @@
 from dataclasses import replace
 from datetime import datetime, timedelta
 import json
+from types import SimpleNamespace
 
 import httpx
 
 from app.integrations.xbox import XboxClient
+from app.services.game_accounts import GameAccounts
 
 
 class Auth:
@@ -12,7 +14,7 @@ class Auth:
         return "XBL3.0 x=fake;fake-token"
 
 
-async def test_initial_and_incremental_xbox_import():
+async def test_initial_and_incremental_xbox_import(provider_telemetry):
     played = "2026-11-24T15:00:00Z"
     calls = []
     titles = [
@@ -48,7 +50,8 @@ async def test_initial_and_incremental_xbox_import():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
         client = XboxClient(http, Auth())
-        first = await client.fetch("Player#1234")
+        fetch = GameAccounts(SimpleNamespace(protection=None), xbox=client.fetch).fetchers["xbox"]
+        first = await fetch("Player#1234")
         assert calls == ["profile", "history", list(range(1, 301)), [301], list(range(2, 27)), [27]]
         by_id = {title.title_id: title for title in first.titles}
         assert by_id[1].minutes == 0 and by_id[2].minutes is None
@@ -59,5 +62,9 @@ async def test_initial_and_incremental_xbox_import():
         titles[0]["titleHistory"]["lastTimePlayed"] = "2026-11-25T15:00:00Z"
         titles.append({"titleId": 302, "name": "New game"})
         by_id[2] = replace(by_id[2], minutes_retry_at=datetime.now() - timedelta(days=2))
-        await client.fetch(first.gamertag, xuid=first.xuid, previous=by_id.values())
+        await fetch(first.gamertag, xuid=first.xuid, previous=by_id.values())
         assert calls == ["history", [1, 2, 302], [2]]
+    sample = provider_telemetry.registry.get_sample_value
+    assert sample("alttab_provider_imports_total", {"provider": "xbox", "operation": "sync", "outcome": "partial"}) == 2
+    assert sample("alttab_provider_requests_total", {"provider": "xbox", "operation": "minutes", "status": "2xx",
+                                                    "outcome": "ok"}) == 6

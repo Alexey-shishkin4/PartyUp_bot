@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -21,12 +20,14 @@ from psnawp_api.core.psnawp_exceptions import (
     PSNAWPUnauthorizedError,
 )
 from requests.adapters import HTTPAdapter, TimeoutSauce
-from requests.exceptions import RequestException
+from requests.exceptions import JSONDecodeError as RequestsJSONDecodeError, RequestException, Timeout as RequestsTimeout
 from urllib3.exceptions import HTTPError as UrllibHTTPError
+from urllib3.exceptions import TimeoutError as UrllibTimeout
 
 from app.domain.errors import DomainError
 from app.domain.psn import PsnSnapshot, PsnTitleData
 from app.overload import ProviderTimeout
+from app.provider_telemetry import observe_request, retry_after_seconds
 
 from .http import BoundedBody, READ_CHUNK, RejectedBody, api_issue, api_skipped
 
@@ -43,9 +44,6 @@ PSN_TIMEOUT = 90
 PSN_RESPONSE_LIMIT = 6 * 1024 * 1024
 PSN_IMPORT_LIMIT = 32 * 1024 * 1024
 TIMEOUT_MESSAGE = "PSN не ответил вовремя. Попробуй обновить позже."
-
-log = logging.getLogger("app.api")
-
 
 def duration_seconds(value):
     match = DURATION.fullmatch(value) if isinstance(value, str) else None
@@ -107,7 +105,24 @@ class PsnAdapter(HTTPAdapter):
         request.headers["Accept-Encoding"] = "gzip, identity"
         kwargs.update(stream=True, timeout=TimeoutSauce(total=remaining, connect=min(20, remaining),
                                                         read=min(20, remaining)))
+        operation = "authorization" if urlsplit(request.url).hostname == "ca.account.sony.com" else self.client.operation
+        with observe_request("psn", operation) as attempt:
+            try:
+                return self.buffer_response(request, job, attempt, **kwargs)
+            except RejectedBody as error:
+                attempt.outcome = "too_large" if str(error) == "response_too_large" else "invalid_body"
+                raise
+            except (RequestsTimeout, UrllibTimeout):
+                attempt.outcome = "timeout"
+                raise
+            except (RequestException, UrllibHTTPError):
+                attempt.outcome = "transport_error"
+                raise
+
+    def buffer_response(self, request, job, attempt, **kwargs):
         with super().send(request, **kwargs) as response:
+            attempt.status = response.status_code
+            attempt.retry_after = retry_after_seconds(response.headers.get("Retry-After", ""))
             content = b""
             if request.method != "HEAD" and 200 <= response.status_code < 300 and response.status_code not in {204, 205}:
                 body = BoundedBody(response.headers, min(PSN_RESPONSE_LIMIT, job.budget))
@@ -142,19 +157,10 @@ class PsnClient:
         self.cooldown_until = 0.0
         self.operation = "profile"
 
-    def log_response(self, response, **_):
-        url = urlsplit(response.request.url)
-        operation = "authorization" if url.hostname == "ca.account.sony.com" else self.operation
-        retry_after = response.headers.get("Retry-After", "")
-        delay = int(retry_after) if re.fullmatch(r"[0-9]{1,9}", retry_after) else None
+    def update_cooldown(self, response, **_):
         if response.status_code == 429:
+            delay = retry_after_seconds(response.headers.get("Retry-After", ""))
             self.cooldown_until = monotonic() + max(delay or 60, 1)
-        log.log(
-            logging.WARNING if response.status_code >= 400 else logging.INFO,
-            "provider=psn operation=%s method=%s status=%d elapsed_ms=%.0f%s",
-            operation, response.request.method, response.status_code, response.elapsed.total_seconds() * 1000,
-            f" retry_after_s={delay}" if delay is not None else "",
-        )
 
     async def fetch(self, online_id, *, account_id=None):
         if self.closed or self.pending is not None and not self.pending.done():
@@ -222,7 +228,7 @@ class PsnClient:
                 adapter = PsnAdapter(self)
                 session.mount("https://", adapter)
                 session.mount("http://", adapter)
-                session.hooks["response"].append(self.log_response)
+                session.hooks["response"].append(self.update_cooldown)
             if account_id is None:
                 user = self.psn.user(online_id=online_id)
                 account_id = str(user.account_id)
@@ -238,8 +244,8 @@ class PsnClient:
             raise DomainError(message) from None
         except PSNAWPForbiddenError:
             raise DomainError("PSN закрыл доступ к профилю или истории игр. Проверь настройки приватности.") from None
-        except (PSNAWPAuthenticationError, PSNAWPInvalidTokenError, PSNAWPUnauthorizedError) as error:
-            api_issue("psn", "authorization", type(error).__name__)
+        except (PSNAWPAuthenticationError, PSNAWPInvalidTokenError, PSNAWPUnauthorizedError):
+            api_issue("psn", "authorization", "sdk_error")
             raise DomainError("Серверная авторизация PSN недоступна. Сообщи администратору бота.") from None
         except PSNAWPTooManyRequestsError:
             self.cooldown_until = max(self.cooldown_until, monotonic() + 1)
@@ -247,9 +253,14 @@ class PsnClient:
         except RejectedBody as error:
             api_issue("psn", self.operation, str(error))
             raise DomainError(UNAVAILABLE) from None
-        except (PSNAWPError, RequestException, UrllibHTTPError, SQLiteError,
-                ValueError, KeyError, TypeError, AttributeError) as error:
-            api_issue("psn", self.operation, type(error).__name__)
+        except RequestsJSONDecodeError:
+            api_issue("psn", self.operation, "invalid_json")
+            raise DomainError(UNAVAILABLE) from None
+        except (ValueError, KeyError, TypeError, AttributeError):
+            api_issue("psn", self.operation, "unexpected_payload")
+            raise DomainError(UNAVAILABLE) from None
+        except (PSNAWPError, RequestException, UrllibHTTPError, SQLiteError):
+            api_issue("psn", self.operation, "sdk_error")
             raise DomainError(UNAVAILABLE) from None
 
     def history(self, account_id):

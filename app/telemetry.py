@@ -19,6 +19,8 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 from pydantic import SecretStr
 
 from app.health import Health
+from app.persistence.telemetry import DatabaseTelemetry
+from app.provider_telemetry import OPERATIONS, PROVIDERS, REASONS, ProviderTelemetry, bounded_label
 
 log = logging.getLogger("app.telemetry")
 correlation_id = ContextVar("correlation_id", default=None)
@@ -32,7 +34,8 @@ CREDENTIAL = re.compile(
     r"[\"']?\s*[:=]\s*(?:\"[^\"]*\"|'[^']*'|(?:bearer|basic|tma)\s+[^\s,;]+|[^\s,;]+)", re.I,
 )
 LOG_FIELDS = ("event", "method", "route", "status", "update_type", "outcome", "duration_ms", "error_type",
-              "runtime", "pool")
+              "runtime", "pool", "retry_after_s")
+PROVIDER_LOG_FIELDS = {"provider": PROVIDERS, "operation": OPERATIONS, "reason": REASONS}
 # Emit fixed descriptions of known library events. Their arguments can include IDs, URLs or response bodies.
 LIBRARY_MESSAGES = {
     ("aiogram.dispatcher", "Start polling"): "Telegram polling started",
@@ -84,6 +87,8 @@ class JSONFormatter(logging.Formatter):
         }
         if own:
             event.update((name, getattr(record, name)) for name in LOG_FIELDS if hasattr(record, name))
+            event.update((name, bounded_label(getattr(record, name), allowed))
+                         for name, allowed in PROVIDER_LOG_FIELDS.items() if hasattr(record, name))
         exception, traceback = record.exc_info[1:] if record.exc_info else (None, None)
         if exception is None and library_message and isinstance(record.args, tuple):
             exception = next((arg for arg in record.args if isinstance(arg, BaseException)), None)
@@ -110,6 +115,8 @@ def configure_logging(settings):
 class Telemetry:
     def __init__(self):
         self.registry = registry = CollectorRegistry()
+        self.providers = ProviderTelemetry(registry, BUCKETS)
+        self.database = DatabaseTelemetry(registry, BUCKETS)
         self.http_requests = Counter("alttab_http_requests_total", "Completed HTTP requests.",
                                      ("method", "route", "status"), registry=registry)
         self.http_duration = Histogram("alttab_http_request_duration_seconds", "HTTP handler duration.",
@@ -132,6 +139,9 @@ class Telemetry:
         registry.register(HealthCollector(self.health))
 
     def bind_runtime(self, protection, db):
+        if db.telemetry is self.database:
+            return
+        db.bind_telemetry(self.database)
         self.registry.register(RuntimeCollector(protection, db))
         db.engine.pool.acquisition.observer = self.pool_acquisition.observe
 

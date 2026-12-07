@@ -24,6 +24,7 @@ from app.integrations.steam_public import PublicSteamParser
 from app.integrations.xbox import XboxClient
 from app.integrations.xbox_auth import XboxAuth
 from app.persistence.database import Database
+from app.provider_telemetry import provider_metrics
 from app.overload import OverloadProtection
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
@@ -51,12 +52,16 @@ async def run(settings: Settings, *, serve_miniapp=True, shutdown=None):
     telemetry = Telemetry()
     protection = OverloadProtection(settings, telemetry=telemetry)
     telemetry.bind_runtime(protection, db)
+    token = provider_metrics.set(telemetry.providers)
     try:
         async with telemetry.serve(settings.metrics_port):
             await run_services(settings, db, telemetry, protection, serve_miniapp=serve_miniapp, shutdown=shutdown)
     finally:
         shutdown.begin()
-        await db.engine.dispose()
+        try:
+            await db.engine.dispose()
+        finally:
+            provider_metrics.reset(token)
 
 
 async def run_services(settings, db, telemetry, protection, *, serve_miniapp, shutdown):

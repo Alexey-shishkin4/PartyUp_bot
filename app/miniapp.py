@@ -31,6 +31,7 @@ from .miniapp_avatar import pixel_avatar
 from .miniapp_discord import register_discord_routes
 from .miniapp_limits import WEBAPP_USER, http_admission, photo_lane, photo_upload_request, temporary_failure
 from .overload import bound_provider, optional_admission
+from .provider_telemetry import observed_fetch
 from .persistence.game_stats import account_version
 from .persistence.models import Event
 from .services.achievements import achievements_for
@@ -218,6 +219,8 @@ def create_web_app(
         return app
     if services.protection:
         fetch_steam_profile = bound_provider(fetch_steam_profile, services.protection.settings.provider_timeout)
+    if fetch_steam_profile is not None:
+        fetch_steam_profile = observed_fetch("steam", fetch_steam_profile)
 
     profiles, discovery = services.profiles, services.discovery
     contacts = services.contacts

@@ -109,7 +109,8 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
     bot_class = telegram_dispatcher.Bot
 
     def fake_bot(*args, **kwargs):
-        return bot_class(*args, **kwargs, session=session)
+        kwargs["session"] = session
+        return bot_class(*args, **kwargs)
 
     start_polling = Dispatcher.start_polling
 
