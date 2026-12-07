@@ -207,19 +207,21 @@ class OverloadProtection:
             metrics.update(self.psn_metrics())
         return metrics
 
-    async def monitor(self, db):
+    async def monitor(self, db, *, worker):
         last_log = monotonic()
         while True:
             deadline = monotonic() + .1
             await asyncio.sleep(.1)
             now = monotonic()
-            self.loop_lag.add(max(0, now - deadline))
-            if now - last_log >= 30:
-                self.quotas.expire(now)
-                self.uncached_peers.expire(now)
-                log.info("Runtime metrics", extra={"event": "runtime", "runtime": self.snapshot(),
-                                                   "pool": db.pool_snapshot()})
-                last_log = now
+            with worker.iteration():
+                self.loop_lag.add(max(0, now - deadline))
+                if now - last_log >= 30:
+                    self.quotas.expire(now)
+                    self.uncached_peers.expire(now)
+                    log.info("Runtime metrics", extra={"event": "runtime", "runtime": self.snapshot(),
+                                                       "pool": db.pool_snapshot()})
+                    last_log = now
+                worker.succeeded()
 
 
 def optional_admission(protection, source, lane):

@@ -18,6 +18,8 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, H
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 from pydantic import SecretStr
 
+from app.health import Health
+
 log = logging.getLogger("app.telemetry")
 correlation_id = ContextVar("correlation_id", default=None)
 REQUEST_ID = getattr(web, "RequestKey", str)("correlation_id")
@@ -124,6 +126,10 @@ class Telemetry:
                                           buckets=BUCKETS, registry=registry)
         self.loop_lag = Histogram("alttab_event_loop_lag_seconds", "Delay beyond the monitoring tick interval.",
                                   buckets=BUCKETS, registry=registry)
+        worker_duration = Histogram("alttab_worker_iteration_duration_seconds", "Duration of worker iterations.",
+                                    ("worker",), buckets=BUCKETS, registry=registry)
+        self.health = Health(worker_duration)
+        registry.register(HealthCollector(self.health))
 
     def bind_runtime(self, protection, db):
         self.registry.register(RuntimeCollector(protection, db))
@@ -176,8 +182,18 @@ class Telemetry:
                 "Content-Type": CONTENT_TYPE_LATEST, "Cache-Control": "no-store",
             })
 
+        async def live(_request):
+            return web.json_response({"live": True}, headers={"Cache-Control": "no-store"})
+
+        async def ready(_request):
+            state = self.health.snapshot()
+            return web.json_response(state, status=200 if state["ready"] else 503,
+                                     headers={"Cache-Control": "no-store"})
+
         app = web.Application()
         app.router.add_get("/metrics", scrape)
+        app.router.add_get("/health/live", live)
+        app.router.add_get("/health/ready", ready)
         return app
 
     @asynccontextmanager
@@ -192,6 +208,35 @@ class Telemetry:
             yield
         finally:
             await runner.cleanup()
+
+
+class HealthCollector:
+    def __init__(self, health):
+        self.health = health
+
+    def collect(self):
+        state = self.health.snapshot()
+        now = self.health.clock()
+        yield GaugeMetricFamily("alttab_ready", "Application is ready.", value=int(state["ready"]))
+        yield GaugeMetricFamily("alttab_db_up", "The database probe has a fresh successful result.",
+                                value=int(state["database"]))
+        up = GaugeMetricFamily("alttab_worker_up", "Worker is running and its heartbeat is fresh.", labels=["worker"])
+        age = GaugeMetricFamily("alttab_worker_heartbeat_age_seconds", "Time since the last worker checkpoint.",
+                                labels=["worker"])
+        success = GaugeMetricFamily("alttab_worker_last_success_timestamp_seconds", "Unix time of last successful iteration.",
+                                    labels=["worker"])
+        failures = CounterMetricFamily("alttab_worker_failures", "Unsuccessful worker iterations and terminal failures.",
+                                       labels=["worker"])
+        for name, worker in self.health.workers.items():
+            up.add_metric([name], int(state["workers"][name]))
+            if worker.heartbeat is not None:
+                age.add_metric([name], now - worker.heartbeat)
+            success.add_metric([name], worker.last_success)
+            failures.add_metric([name], worker.failures)
+        yield up
+        yield age
+        yield success
+        yield failures
 
 
 class RuntimeCollector:

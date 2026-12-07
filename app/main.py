@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import signal
 from contextlib import nullcontext
 from functools import partial
 
@@ -8,6 +9,7 @@ from aiogram.exceptions import ClientDecodeError, TelegramAPIError, TelegramUnau
 from aiogram.utils.token import TokenValidationError, validate_token
 
 from app.config import Settings
+from app.health import initialize_database
 from app.integrations.deadlock import DeadlockClient
 from app.integrations.discord import DiscordOAuth
 from app.integrations.faceit import FaceitClient
@@ -47,9 +49,17 @@ async def run(settings: Settings, *, serve_miniapp=True):
     telemetry = Telemetry()
     protection = OverloadProtection(settings, telemetry=telemetry)
     telemetry.bind_runtime(protection, db)
+    try:
+        async with telemetry.serve(settings.metrics_port):
+            await run_services(settings, db, telemetry, protection, serve_miniapp=serve_miniapp)
+    finally:
+        await db.engine.dispose()
+
+
+async def run_services(settings, db, telemetry, protection, *, serve_miniapp):
     psn = None
     try:
-        await db.initialize()
+        await initialize_database(db)
         discord_enabled = settings.discord_enabled and serve_miniapp
         services = Services(db, include_test_profiles=settings.enable_test_profiles, discord_enabled=discord_enabled,
                             protection=protection)
@@ -109,26 +119,53 @@ async def run(settings: Settings, *, serve_miniapp=True):
                     discord_oauth=discord_oauth, bot_username=me.username,
                     telemetry=telemetry,
                 ) if serve_miniapp else nullcontext()
-                async with telemetry.serve(settings.metrics_port), server:
+                async with server:
                     await run_polling(bot, dispatcher, settings, services.discovery, party=services.party,
-                                      protection=protection)
+                                      protection=protection, health=telemetry.health)
             except TelegramUnauthorizedError:
                 raise SystemExit("Telegram отклонил BOT_TOKEN. Проверьте токен в @BotFather.") from None
             except (TelegramAPIError, ClientDecodeError) as error:
                 raise SystemExit(f"Не удалось запустить Telegram polling ({type(error).__name__}).") from None
             finally:
+                telemetry.health.stop()
                 await bot.session.close()
     finally:
+        telemetry.health.stop()
         if psn is not None:
             psn.close()
-        await db.engine.dispose()
+
+
+async def run_process(settings, *, serve_miniapp):
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    stopping = False
+
+    def terminate():
+        nonlocal stopping
+        if not stopping:
+            stopping = True
+            task.cancel()
+
+    try:
+        loop.add_signal_handler(signal.SIGTERM, terminate)
+    except NotImplementedError:
+        await run(settings, serve_miniapp=serve_miniapp)
+        return
+    try:
+        await run(settings, serve_miniapp=serve_miniapp)
+    except asyncio.CancelledError:
+        if not stopping:
+            raise
+        log.info("PartyUp остановлен")
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
 
 
 def main(*, serve_miniapp=True):
     try:
         settings = Settings()
         configure_logging(settings)
-        asyncio.run(run(settings, serve_miniapp=serve_miniapp))
+        asyncio.run(run_process(settings, serve_miniapp=serve_miniapp))
     except KeyboardInterrupt:
         log.info("PartyUp остановлен")
 

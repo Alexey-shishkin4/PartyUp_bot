@@ -1,16 +1,104 @@
 import asyncio
 import logging
 from contextlib import nullcontext
+from functools import partial
+from math import ceil
 
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
+from aiogram.methods import GetUpdates
 from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
-from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
 
+from app.health import DB_TIMEOUT, probe_database, temporary_database_error
 from app.overload import AdmissionRejected
 
 from .party_notices import party_notifications
 
 log = logging.getLogger(__name__)
+POLLING_TIMEOUT = 10
+UPDATES_SHUTDOWN_TIMEOUT = 25
+
+
+class WorkerStopped(RuntimeError):
+    pass
+
+
+async def record_polling_request(make_request, bot, method, *, worker, settings):
+    if not isinstance(method, GetUpdates):
+        return await make_request(bot, method)
+    with worker.iteration():
+        # Aiogram adds the session timeout to its requested long-poll interval.
+        worker.checkpoint((method.timeout or 0) + (bot.session.timeout or 0))
+        try:
+            updates = await make_request(bot, method)
+        except Exception:
+            # Aiogram owns the retry policy. Keep failed attempts observable and let it retry.
+            worker.failed()
+            raise
+        worker.succeeded()
+    # A full batch can wait behind aiogram's update semaphore before the next GetUpdates.
+    batches = ceil(len(updates) / settings.telegram_update_concurrency)
+    update_budget = max(settings.telegram_update_api_budget, settings.psn_operation_timeout + settings.telegram_api_timeout)
+    worker.checkpoint(batches * (update_budget + 2 * settings.admission_wait_timeout + 3))
+    return updates
+
+
+async def run_worker(health, name, runner):
+    worker = health.workers[name]
+    worker.running = True
+    worker.checkpoint()
+    try:
+        await runner(worker=worker)
+    except Exception:
+        worker.failed()
+        log.exception("Mandatory worker failed: %s", name)
+        raise WorkerStopped(f"Mandatory worker failed: {name}") from None
+    else:
+        if health.phase != "stopping":
+            worker.failed()
+            log.error("Mandatory worker returned unexpectedly: %s", name)
+            raise WorkerStopped(f"Mandatory worker returned unexpectedly: {name}")
+    finally:
+        worker.running = False
+
+
+async def stop_telegram(dispatcher, task, started):
+    if task.done():
+        return
+    if not started.is_set():
+        task.cancel()
+        return
+    # Let aiogram stop GetUpdates, drain its handlers and close FSM storage itself.
+    stop = asyncio.create_task(dispatcher.stop_polling())
+    try:
+        await asyncio.wait((task, stop), return_when=asyncio.FIRST_COMPLETED)
+        if stop.done() and not task.done() and stop.exception() is not None:
+            task.cancel()
+    finally:
+        stop.cancel()
+        await asyncio.gather(stop, return_exceptions=True)
+
+
+async def supervise_workers(health, runners, *, shutdown_telegram):
+    tasks = {name: asyncio.create_task(run_worker(health, name, run), name=name) for name, run in runners.items()}
+    health.phase = "running"
+    try:
+        done, _ = await asyncio.wait(tasks.values(), return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            if task.cancelled():
+                name = task.get_name()
+                health.workers[name].failed()
+                raise WorkerStopped(f"Mandatory worker cancelled unexpectedly: {name}")
+            task.result()
+    finally:
+        health.stop()
+        for name, task in tasks.items():
+            if name != "telegram_polling":
+                task.cancel()
+        try:
+            await shutdown_telegram(tasks["telegram_polling"])
+        finally:
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
 
 
 async def deliver_profile_alert(bot, discovery, user_id, telegram_id):
@@ -46,21 +134,29 @@ async def deliver_profile_alerts(bot, discovery, *, batch_size=32, admit=nullcon
         after = pending[-1][0]
 
 
-async def profile_alerts(bot, discovery, protection=None):
-    admit = protection.background_slot if protection else nullcontext
+async def profile_alerts(bot, discovery, protection=None, *, worker):
+    admit = partial(worker.admission, protection.background_slot if protection else nullcontext)
     settings = protection.settings if protection else None
+    interval = settings.background_alert_interval if settings else 90
     while True:
-        await asyncio.sleep(settings.background_alert_interval if settings else 90)
-        try:
-            await deliver_profile_alerts(bot, discovery, batch_size=settings.background_batch_size if settings else 32,
-                                         admit=admit)
-        except AdmissionRejected:
-            continue
-        except PoolTimeout:
-            log.warning("Discovery alerts temporarily unavailable due to pool timeout")
+        worker.checkpoint(interval)
+        await asyncio.sleep(interval)
+        with worker.iteration():
+            try:
+                await deliver_profile_alerts(bot, discovery, batch_size=settings.background_batch_size if settings else 32,
+                                             admit=admit)
+            except AdmissionRejected:
+                worker.failed()
+            except (OSError, DBAPIError, PoolTimeout) as error:
+                if not temporary_database_error(error):
+                    raise
+                worker.failed()
+                log.warning("Discovery alerts temporarily unavailable (%s)", type(error).__name__)
+            else:
+                worker.succeeded()
 
 
-async def run_polling(bot, dispatcher, settings, discovery, *, party=None, protection=None):
+async def run_polling(bot, dispatcher, settings, discovery, *, health, party=None, protection=None):
     commands = [
         BotCommand(command="find", description="Найти своих"),
         BotCommand(command="play", description="Найти компанию для игры сейчас"),
@@ -98,17 +194,34 @@ async def run_polling(bot, dispatcher, settings, discovery, *, party=None, prote
             )
         except TelegramAPIError:
             log.warning("Could not set private developer command menu")
-    tasks = [asyncio.create_task(profile_alerts(bot, discovery, protection))]
+    started = asyncio.Event()
+
+    async def telegram_started():
+        started.set()
+
+    async def telegram_polling(worker):
+        middleware = bot.session.middleware.register(partial(record_polling_request, worker=worker, settings=settings))
+        try:
+            await dispatcher.start_polling(
+                bot, close_bot_session=False, handle_signals=False, polling_timeout=POLLING_TIMEOUT,
+                allowed_updates=dispatcher.resolve_used_update_types(),
+                tasks_concurrency_limit=settings.telegram_update_concurrency,
+                tasks_shutdown_timeout=UPDATES_SHUTDOWN_TIMEOUT,
+            )
+        finally:
+            bot.session.middleware.unregister(middleware)
+
+    dispatcher.startup.register(telegram_started)
+    runners = {
+        "telegram_polling": telegram_polling,
+        "database_probe": partial(probe_database, discovery.db),
+        "profile_alerts": partial(profile_alerts, bot, discovery, protection),
+    }
     if party is not None:
-        tasks.append(asyncio.create_task(party_notifications(bot, party, protection)))
+        runners["party_notifications"] = partial(party_notifications, bot, party, protection)
     if protection is not None:
-        tasks.append(asyncio.create_task(protection.monitor(discovery.db)))
-    try:
-        await dispatcher.start_polling(
-            bot, close_bot_session=False, allowed_updates=dispatcher.resolve_used_update_types(),
-            tasks_concurrency_limit=settings.telegram_update_concurrency,
-        )
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        runners["runtime_monitor"] = partial(protection.monitor, discovery.db)
+    deadlines = {"database_probe": DB_TIMEOUT + 3, "telegram_polling": 15, "runtime_monitor": 3}
+    for name in runners:
+        health.register(name, stall_after=deadlines.get(name, 45))
+    await supervise_workers(health, runners, shutdown_telegram=partial(stop_telegram, dispatcher, started=started))

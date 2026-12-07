@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.exc import TimeoutError as PoolTimeout
-from sqlalchemy.pool import AsyncAdaptedQueuePool
+from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool
 
 from app.config import RESOURCES, ROOT
 from app.overload import Timing
@@ -42,7 +42,7 @@ class Database:
         url = make_url(url)
         if url.get_backend_name() != "postgresql":
             raise ValueError("PartyUp использует PostgreSQL")
-        connect_args = {"timeout": settings.postgres_connect_timeout if settings else 10}
+        connect_args = self.connect_args = {"timeout": settings.postgres_connect_timeout if settings else 10}
         if search_path := url.query.get("search_path"):
             connect_args["server_settings"] = {"search_path": search_path}
         self.engine = create_async_engine(
@@ -53,6 +53,10 @@ class Database:
             pool_timeout=settings.postgres_pool_timeout if settings else 10,
         )
         self.session = async_sessionmaker(self.engine, expire_on_commit=False)
+
+    def health_engine(self):
+        # A probe owns one transient connection and never borrows capacity from the application pool.
+        return create_async_engine(self.engine.url, poolclass=NullPool, connect_args=self.connect_args)
 
     def pool_snapshot(self):
         pool = self.engine.pool

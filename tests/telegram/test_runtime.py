@@ -1,8 +1,10 @@
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
+from aiohttp import ClientSession
 from aiogram import Dispatcher
-from aiogram.methods import GetMe, SetChatMenuButton, SetMyCommands
+from aiogram.methods import GetMe, GetUpdates, SetChatMenuButton, SetMyCommands
 from aiogram.types import Chat, Message, Update, User
 from sqlalchemy import select
 
@@ -14,6 +16,7 @@ from app.persistence.models import User as Profile
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
 from app.telegram import dispatcher as telegram_dispatcher
+from app.telegram.polling import UPDATES_SHUTDOWN_TIMEOUT
 
 from .harness import FakeSession, Harness
 
@@ -40,10 +43,21 @@ async def test_invalid_configuration_stops_before_connecting(monkeypatch, token,
     ("", True), ("https://party.example/miniapp", True), ("https://party.example/miniapp", False),
 ])
 async def test_entrypoint_registers_commands_and_runs_telegram_polling(
-    postgres_url, monkeypatch, miniapp_url, serve_miniapp, unused_tcp_port,
+    postgres_url, monkeypatch, miniapp_url, serve_miniapp, unused_tcp_port, unused_tcp_port_factory,
 ):
+    initialize = Database.initialize
+    migration_entered, release_migration = asyncio.Event(), asyncio.Event()
+    long_poll, poll_cancelled = asyncio.Event(), asyncio.Event()
+    metrics_port = unused_tcp_port_factory()
+
+    async def delayed_initialize(db):
+        migration_entered.set()
+        await release_migration.wait()
+        await initialize(db)
+
     class Session(FakeSession):
         closed = False
+        polled = False
 
         async def close(self):
             self.closed = True
@@ -55,6 +69,24 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
             if isinstance(method, (SetMyCommands, SetChatMenuButton)):
                 self.calls.append(method)
                 return True
+            if isinstance(method, GetUpdates):
+                if self.polled:
+                    long_poll.set()
+                    try:
+                        await asyncio.Future()
+                    finally:
+                        poll_cancelled.set()
+                self.polled = True
+                return [Update(
+                    update_id=1,
+                    message=Message(
+                        message_id=1,
+                        date=datetime.now(timezone.utc),
+                        chat=Chat(id=1, type="private"),
+                        from_user=User(id=1, is_bot=False, first_name="Игрок"),
+                        text="/start",
+                    ),
+                )]
             return await super().make_request(bot, method, timeout)
 
     session = Session()
@@ -63,37 +95,29 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
     def fake_bot(*args, **kwargs):
         return bot_class(*args, **kwargs, session=session)
 
-    async def poll(dispatcher, bot, *, close_bot_session, allowed_updates, tasks_concurrency_limit):
-        assert not close_bot_session
-        assert tasks_concurrency_limit == 32
-        assert {"message", "callback_query"} <= set(allowed_updates)
+    start_polling = Dispatcher.start_polling
+
+    async def poll(dispatcher, bot, **options):
+        assert not options["close_bot_session"] and not options["handle_signals"]
+        assert options["tasks_concurrency_limit"] == 32
+        assert options["tasks_shutdown_timeout"] == UPDATES_SHUTDOWN_TIMEOUT
+        assert {"message", "callback_query"} <= set(options["allowed_updates"])
         private_router = next(router for router in dispatcher.sub_routers if router.name == "private")
         assert {"steam", "game_accounts"} <= {
             router.name for router in private_router.sub_routers
         }
-        await dispatcher.feed_update(
-            bot,
-            Update(
-                update_id=1,
-                message=Message(
-                    message_id=1,
-                    date=datetime.now(timezone.utc),
-                    chat=Chat(id=1, type="private"),
-                    from_user=User(id=1, is_bot=False, first_name="Игрок"),
-                    text="/start",
-                ),
-            ),
-        )
+        await start_polling(dispatcher, bot, **options)
 
     monkeypatch.setattr(telegram_dispatcher, "Bot", fake_bot)
     monkeypatch.setattr(Dispatcher, "start_polling", poll)
     monkeypatch.setattr(Settings, "db_url", property(lambda self: postgres_url))
+    monkeypatch.setattr(Database, "initialize", delayed_initialize)
     if not serve_miniapp:
         def unexpected_server(*args):
             pytest.fail("An external Mini App must not start another local listener")
 
         monkeypatch.setattr("app.main.miniapp_server", unexpected_server)
-    await run(
+    task = asyncio.create_task(run(
         Settings(
             _env_file=None,
             bot_token="123456789:local-test-token",
@@ -101,11 +125,33 @@ async def test_entrypoint_registers_commands_and_runs_telegram_polling(
             enable_test_profiles=False,
             miniapp_url=miniapp_url,
             miniapp_port=unused_tcp_port,
+            metrics_port=metrics_port,
         ),
         serve_miniapp=serve_miniapp,
-    )
+    ))
+    async with ClientSession() as client:
+        base = f"http://127.0.0.1:{metrics_port}/health"
+        try:
+            await asyncio.wait_for(migration_entered.wait(), 5)
+            async with client.get(f"{base}/live") as response:
+                assert response.status == 200 and await response.json() == {"live": True}
+            async with client.get(f"{base}/ready") as response:
+                assert response.status == 503 and (await response.json())["phase"] == "starting"
+            release_migration.set()
+            await asyncio.wait_for(long_poll.wait(), 10)
+            async with asyncio.timeout(5):
+                while True:
+                    async with client.get(f"{base}/ready") as response:
+                        if response.status == 200:
+                            assert (await response.json())["polling"]
+                            break
+                    await asyncio.sleep(.01)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 10)
 
-    assert session.closed
+    assert session.closed and poll_cancelled.is_set()
     button = next(call.menu_button for call in session.calls if isinstance(call, SetChatMenuButton))
     if miniapp_url:
         assert button.type == "web_app" and button.web_app.url == miniapp_url

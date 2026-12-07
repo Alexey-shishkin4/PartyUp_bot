@@ -29,6 +29,23 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os
+          from urllib.request import ProxyHandler, build_opener
+          port = int(os.environ.get('METRICS_PORT', '0'))
+          if port:
+              with build_opener(ProxyHandler({})).open(f'http://127.0.0.1:{port}/health/ready', timeout=2) as response:
+                  raise SystemExit(response.status != 200)
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 120s
     restart: unless-stopped
 volumes:
   postgres-data:
