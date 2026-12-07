@@ -5,10 +5,12 @@ import json
 import logging
 import re
 import sys
+from collections import deque
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from time import monotonic
+from traceback import walk_tb
 from uuid import uuid4
 
 from aiohttp import web
@@ -22,12 +24,35 @@ REQUEST_ID = getattr(web, "RequestKey", str)("correlation_id")
 HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 BUCKETS = (.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 20, 45, 90, 120)
 URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s<>\"']+", re.I)
+COOKIE_HEADER = re.compile(r"\b(?:set-cookie|cookie)[\"']?\s*:\s*[^\r\n]*", re.I)
 CREDENTIAL = re.compile(
     r"\b(?:authorization|cookie|set-cookie|init[_-]?data|(?:[\w-]+[_-])?(?:token|api[_-]?key|password|secret)|npsso)"
     r"[\"']?\s*[:=]\s*(?:\"[^\"]*\"|'[^']*'|(?:bearer|basic|tma)\s+[^\s,;]+|[^\s,;]+)", re.I,
 )
 LOG_FIELDS = ("event", "method", "route", "status", "update_type", "outcome", "duration_ms", "error_type",
               "runtime", "pool")
+# Emit fixed descriptions of known library events. Their arguments can include IDs, URLs or response bodies.
+LIBRARY_MESSAGES = {
+    ("aiogram.dispatcher", "Start polling"): "Telegram polling started",
+    ("aiogram.dispatcher", "Polling stopped"): "Telegram polling stopped",
+    ("aiogram.dispatcher", "Failed to fetch updates - %s: %s"): "Telegram update polling failed",
+    ("aiogram.dispatcher", "Sleep for %f seconds and try again... (tryings = %d, bot id = %d)"):
+        "Telegram polling retry scheduled",
+    ("aiogram.dispatcher", "Connection established (tryings = %d, bot id = %d)"): "Telegram polling recovered",
+    ("aiogram.event", "Failed to make answer: %s: %s"): "Telegram update reply failed",
+    ("aiohttp.server", "Error handling request from %s"): "HTTP server request handling failed",
+    ("aiohttp.server", "Unhandled exception"): "Unhandled HTTP server exception",
+    ("alembic.runtime.migration", "Context impl %s."): "Database migration context initialized",
+    ("alembic.runtime.migration", "Running %s"): "Database migration step started",
+}
+
+
+def traceback_frames(traceback):
+    # Read only code locations, without source lines, paths, local values or exception text.
+    return list(deque((
+        {"module": frame.f_globals.get("__name__"), "function": frame.f_code.co_name, "line": lineno}
+        for frame, lineno in walk_tb(traceback)
+    ), maxlen=32))
 
 
 class JSONFormatter(logging.Formatter):
@@ -37,20 +62,36 @@ class JSONFormatter(logging.Formatter):
 
     def format(self, record):
         own = record.name.startswith("app.")
-        message = record.getMessage() if own else "Library log"
-        for secret in self.secrets:
-            message = message.replace(secret, "[redacted]")
+        library_message = None
+        if own:
+            message = record.getMessage()
+            for secret in self.secrets:
+                message = message.replace(secret, "[redacted]")
+            message = CREDENTIAL.sub("[redacted]", URL.sub("[url]", COOKIE_HEADER.sub("[redacted]", message)))
+        else:
+            if isinstance(record.msg, str):
+                library_message = LIBRARY_MESSAGES.get((record.name, record.msg))
+            message = library_message or "Library log"
         event = {
             "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "logger": record.name,
-            "message": CREDENTIAL.sub("[redacted]", URL.sub("[url]", message)),
+            "message": message,
             "correlation_id": correlation_id.get(),
+            "location": {"module": record.module, "function": record.funcName, "line": record.lineno},
         }
         if own:
             event.update((name, getattr(record, name)) for name in LOG_FIELDS if hasattr(record, name))
-        if record.exc_info and record.exc_info[0]:
-            event["error_type"] = record.exc_info[0].__name__
+        exception, traceback = record.exc_info[1:] if record.exc_info else (None, None)
+        if exception is None and library_message and isinstance(record.args, tuple):
+            exception = next((arg for arg in record.args if isinstance(arg, BaseException)), None)
+            if exception is not None:
+                traceback = exception.__traceback__
+        if exception is not None:
+            event["error_type"] = type(exception).__name__
+        if traceback is not None:
+            event["traceback"] = frames = traceback_frames(traceback)
+            event["error_location"] = frames[-1]
         return json.dumps(event, ensure_ascii=False)
 
 
@@ -98,28 +139,27 @@ class Telemetry:
             resource = request.match_info.route.resource
             route = resource.canonical if resource is not None else "unmatched"
             method = request.method if request.method in HTTP_METHODS else "OTHER"
-            status, error_type = "500", None
+            status, error = "500", None
             try:
                 response = await handler(request)
                 status = str(response.status)
                 return response
-            except web.HTTPException as error:
-                status = str(error.status)
+            except web.HTTPException as response_error:
+                status = str(response_error.status)
                 raise
             except asyncio.CancelledError:
                 status = "cancelled"
                 raise
-            except Exception as error:
-                error_type = type(error).__name__
+            except Exception as exc:
+                error = exc
                 raise
             finally:
                 duration = monotonic() - started
                 try:
                     self.http_requests.labels(method, route, status).inc()
                     self.http_duration.labels(method, route).observe(duration)
-                    log.info("HTTP request", extra={"event": "http_request", "method": method, "route": route,
-                                                      "status": status, "duration_ms": round(duration * 1000, 3),
-                                                      "error_type": error_type})
+                    log.info("HTTP request", exc_info=error, extra={"event": "http_request", "method": method,
+                             "route": route, "status": status, "duration_ms": round(duration * 1000, 3)})
                 finally:
                     correlation_id.reset(token)
 

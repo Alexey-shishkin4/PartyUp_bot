@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from io import StringIO
 from uuid import UUID
 
 import pytest
@@ -21,7 +22,8 @@ def test_json_logging_redacts_credentials_and_library_payloads():
     try:
         record = logging.LogRecord("app.api", logging.WARNING, __file__, 1,
                                    "provider=test Authorization: Bearer synthetic-auth npsso='synthetic-psn' "
-                                   "url=https://example.test/?q=synthetic-query configured-demo-value", (), None)
+                                   "url=https://example.test/?q=synthetic-query configured-demo-value "
+                                   "Cookie: session=synthetic-cookie; refresh=synthetic-refresh", (), None)
         try:
             raise RuntimeError("synthetic-exception")
         except RuntimeError as error:
@@ -39,6 +41,41 @@ def test_json_logging_redacts_credentials_and_library_payloads():
         assert "synthetic-body" not in formatter.format(library_record)
     finally:
         correlation_id.reset(token)
+
+
+def test_library_diagnostics_keep_error_origin_without_private_traceback_content():
+    def failed_call(request_token):
+        local_account = "private-person@example.test"
+        raise RuntimeError(f"{local_account} using {request_token}")
+
+    try:
+        failed_call("source-literal-secret")
+    except RuntimeError as error:
+        record = logging.LogRecord(
+            "aiogram.dispatcher", logging.ERROR, "C:/Users/private-directory/dispatcher.py", 230,
+            "Failed to fetch updates - %s: %s", ("untrusted-error-name", error), None, "_listen_updates",
+        )
+        record.exc_text = "cached-secret-exception"
+        record.stack_info = "private-stack-info"
+        line = JSONFormatter().format(record)
+
+    payload = json.loads(line)
+    assert payload["message"] == "Telegram update polling failed"
+    assert payload["location"] == {"module": "dispatcher", "function": "_listen_updates", "line": 230}
+    assert payload["error_type"] == "RuntimeError"
+    assert payload["error_location"] == payload["traceback"][-1] == {
+        "module": __name__, "function": "failed_call", "line": failed_call.__code__.co_firstlineno + 2,
+    }
+    assert all(set(frame) == {"module", "function", "line"} for frame in payload["traceback"])
+    for private in ("private-person", "source-literal-secret", "private-directory", "local_account", "request_token",
+                    "untrusted-error-name", "cached-secret-exception", "private-stack-info"):
+        assert private not in line
+
+    record = logging.LogRecord("aiohttp.server", logging.ERROR, __file__, 1,
+                               "Error handling request from %s", ("192.0.2.6",), None)
+    line = JSONFormatter().format(record)
+    assert json.loads(line)["message"] == "HTTP server request handling failed"
+    assert "192.0.2.6" not in line
 
 
 async def test_http_metrics_use_route_templates_and_server_request_ids(caplog):
@@ -80,6 +117,59 @@ async def test_http_metrics_use_route_templates_and_server_request_ids(caplog):
     assert {record.route for record in caplog.records if record.name == "app.telemetry"} == {"/items/{id}", "unmatched"}
 
 
+async def test_parallel_http_requests_keep_their_own_log_correlation_id():
+    telemetry = Telemetry()
+    app = web.Application()
+    telemetry.install_http(app)
+    barrier = asyncio.Barrier(2)
+    logger = logging.getLogger("app.telemetry")
+    stream = StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JSONFormatter())
+
+    async def item(request):
+        log_fields = {"route": request.path, "event": "test_handler"}
+        logger.info("Entered handler", extra=log_fields)
+        await asyncio.wait_for(barrier.wait(), 2)
+        logger.info("Resumed handler", extra=log_fields)
+        if request.path == "/second":
+            raise RuntimeError("private-http-exception")
+        return web.Response()
+
+    for path in ("/first", "/second"):
+        app.router.add_get(path, item)
+
+    async def get_result(client, path):
+        async with client.get(path, headers={"X-Request-ID": "untrusted-client-id"}) as response:
+            await response.read()
+            return response.status, response.headers["X-Request-ID"]
+
+    old_level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    try:
+        async with TestClient(TestServer(app)) as client:
+            (status_a, id_a), (status_b, id_b) = await asyncio.gather(
+                get_result(client, "/first"), get_result(client, "/second"),
+            )
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+        handler.close()
+
+    assert (status_a, status_b) == (200, 500)
+    assert id_a != id_b and "untrusted-client-id" not in (id_a, id_b)
+    events = [json.loads(line) for line in stream.getvalue().splitlines()]
+    for route, request_id in (("/first", id_a), ("/second", id_b)):
+        matching = [event for event in events if event["route"] == route]
+        assert [event["message"] for event in matching] == ["Entered handler", "Resumed handler", "HTTP request"]
+        assert {event["correlation_id"] for event in matching} == {request_id}
+    failed = next(event for event in events if event.get("status") == "500")
+    assert failed["error_location"]["function"] == "item"
+    assert "private-http-exception" not in stream.getvalue()
+    assert correlation_id.get() is None
+
+
 async def test_http_cancellation_is_counted():
     telemetry = Telemetry()
     app = web.Application()
@@ -103,6 +193,24 @@ async def test_http_cancellation_is_counted():
         await asyncio.wait_for(cancelled.wait(), 2)
     assert telemetry.registry.get_sample_value("alttab_http_requests_total", {
         "method": "GET", "route": "/slow", "status": "cancelled",
+    }) == 1
+
+
+async def test_http_exception_without_response_middleware_keeps_its_status():
+    telemetry = Telemetry()
+    app = web.Application()
+    telemetry.install_http(app)
+
+    async def limited(_request):
+        raise web.HTTPTooManyRequests(headers={"Retry-After": "5"})
+
+    app.router.add_get("/limited", limited)
+    async with TestClient(TestServer(app)) as client:
+        async with client.get("/limited") as response:
+            assert response.status == 429
+            assert response.headers["Retry-After"] == "5"
+    assert telemetry.registry.get_sample_value("alttab_http_requests_total", {
+        "method": "GET", "route": "/limited", "status": "429",
     }) == 1
 
 

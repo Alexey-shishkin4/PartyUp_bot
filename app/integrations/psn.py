@@ -2,6 +2,7 @@ import asyncio
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from sqlite3 import Error as SQLiteError
@@ -161,7 +162,10 @@ class PsnClient:
             raise DomainError("Предыдущая проверка PSN ещё выполняется. Попробуй чуть позже.")
         job = PsnImport(monotonic() + self.timeout)
         self.current_import = job
-        self.pending = work = asyncio.get_running_loop().run_in_executor(self.executor, self.load, online_id, account_id)
+        context = copy_context()
+        self.pending = work = asyncio.get_running_loop().run_in_executor(
+            self.executor, context.run, self.load, online_id, account_id,
+        )
         # Keep the executor reservation until the synchronous job exits, even after the caller times out.
         work.add_done_callback(self.finish)
         try:

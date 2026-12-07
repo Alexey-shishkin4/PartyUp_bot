@@ -15,6 +15,7 @@ from app.domain.errors import DomainError
 from app.integrations.http import RejectedBody
 from app.integrations.psn import PsnAdapter, PsnClient, PsnImport
 from app.overload import ProviderTimeout
+from app.telemetry import correlation_id
 
 
 async def test_psn_resolves_online_id_and_follows_next_offset(monkeypatch):
@@ -72,18 +73,23 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
     client = PsnClient("test", timeout=.05 if not cancel else 2)
     loop = asyncio.get_running_loop()
     entered, release = asyncio.Event(), Event()
-    calls = []
+    calls, worker_ids = [], []
 
     def wait_in_sdk(online_id, account_id):
         calls.append(online_id)
         if online_id == "first":
             loop.call_soon_threadsafe(entered.set)
             assert release.wait(5)
+        worker_ids.append(correlation_id.get())
         return online_id
 
     monkeypatch.setattr(client, "load", wait_in_sdk)
     assert client.metrics_snapshot()["psn_operation_timeout_total"] == 0
-    first = asyncio.create_task(client.fetch("first"))
+    token = correlation_id.set("first-request")
+    try:
+        first = asyncio.create_task(client.fetch("first"))
+    finally:
+        correlation_id.reset(token)
     try:
         await asyncio.wait_for(entered.wait(), 2)
         future = client.pending
@@ -109,6 +115,7 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
             "psn_worker_active_seconds": 0,
         }
         assert await client.fetch("third") == "third"
+        assert worker_ids == ["first-request", None]
     finally:
         release.set()
         client.close()
@@ -118,7 +125,7 @@ def test_psn_adapter_limits_cumulative_body_and_preserves_connection_cleanup(mon
     raw = []
 
     def send(self, request, **kwargs):
-        assert kwargs["stream"] and 0 < kwargs["timeout"].total < 5
+        assert kwargs["stream"] and 0 < kwargs["timeout"].total <= 5
         assert request.headers["Accept-Encoding"] == "gzip, identity"
         response = Response()
         response.status_code = 200

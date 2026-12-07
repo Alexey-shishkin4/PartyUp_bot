@@ -42,7 +42,7 @@ def build_fallback_router():
     async def on_error(event):
         mark_update_outcome("error")
         # Do not log Update objects: they may include private message contents.
-        log.error("Bot handler failed: %s", type(event.exception).__name__)
+        log.error("Bot handler failed", exc_info=event.exception)
         if event.update.message:
             try:
                 await event.update.message.answer(

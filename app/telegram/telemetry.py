@@ -32,7 +32,7 @@ class ObservedDispatcher(Dispatcher):
         token = correlation_id.set(uuid4().hex)
         marker = update_outcome.set("handled")
         start = monotonic()
-        outcome, error_type = "handled", None
+        outcome, error = "handled", None
         try:
             result = await super().feed_update(bot, update, **kwargs)
             if result is UNHANDLED:
@@ -41,8 +41,8 @@ class ObservedDispatcher(Dispatcher):
         except asyncio.CancelledError:
             outcome = "cancelled"
             raise
-        except Exception as error:
-            outcome, error_type = "error", type(error).__name__
+        except Exception as exc:
+            outcome, error = "error", exc
             raise
         finally:
             duration = monotonic() - start
@@ -52,9 +52,8 @@ class ObservedDispatcher(Dispatcher):
             try:
                 self.telemetry.telegram_updates.labels(kind, outcome).inc()
                 self.telemetry.telegram_duration.labels(kind).observe(duration)
-                log.info("Telegram update", extra={"event": "telegram_update", "update_type": kind,
-                                                   "outcome": outcome, "duration_ms": round(duration * 1000, 3),
-                                                   "error_type": error_type})
+                log.info("Telegram update", exc_info=error, extra={"event": "telegram_update", "update_type": kind,
+                         "outcome": outcome, "duration_ms": round(duration * 1000, 3)})
             finally:
                 update_outcome.reset(marker)
                 correlation_id.reset(token)
