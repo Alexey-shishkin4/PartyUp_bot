@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import sys
 from contextlib import nullcontext
 from functools import partial
 
@@ -26,10 +25,11 @@ from app.persistence.database import Database
 from app.overload import OverloadProtection
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
+from app.telemetry import Telemetry, configure_logging
 from app.telegram.dispatcher import build_bot
 from app.telegram.polling import run_polling
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("app.main")
 
 
 async def run(settings: Settings, *, serve_miniapp=True):
@@ -44,7 +44,9 @@ async def run(settings: Settings, *, serve_miniapp=True):
     if not settings.postgres_password.get_secret_value():
         raise SystemExit("Укажите POSTGRES_PASSWORD в .env.")
     db = Database(settings.db_url, settings=settings)
-    protection = OverloadProtection(settings)
+    telemetry = Telemetry()
+    protection = OverloadProtection(settings, telemetry=telemetry)
+    telemetry.bind_runtime(protection, db)
     psn = None
     try:
         await db.initialize()
@@ -96,16 +98,18 @@ async def run(settings: Settings, *, serve_miniapp=True):
                 fetch_xbox_profile=xbox.fetch if xbox else None,
                 fetch_psn_profile=psn.fetch if psn else None,
                 discord_oauth=discord_oauth,
+                telemetry=telemetry,
             )
             try:
                 me = await bot.me()
-                log.info("PartyUp запущен как @%s", me.username)
+                log.info("PartyUp запущен")
                 server = miniapp_server(
                     settings, services, bot, fetch_steam_profile=fetch_steam_profile,
                     accounts=dispatcher["registration_accounts"],
                     discord_oauth=discord_oauth, bot_username=me.username,
+                    telemetry=telemetry,
                 ) if serve_miniapp else nullcontext()
-                async with server:
+                async with telemetry.serve(settings.metrics_port), server:
                     await run_polling(bot, dispatcher, settings, services.discovery, party=services.party,
                                       protection=protection)
             except TelegramUnauthorizedError:
@@ -121,12 +125,10 @@ async def run(settings: Settings, *, serve_miniapp=True):
 
 
 def main(*, serve_miniapp=True):
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s", stream=sys.stdout)
-    # HTTP request URLs can include the Steam API key.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
-        asyncio.run(run(Settings(), serve_miniapp=serve_miniapp))
+        settings = Settings()
+        configure_logging(settings)
+        asyncio.run(run(settings, serve_miniapp=serve_miniapp))
     except KeyboardInterrupt:
         log.info("PartyUp остановлен")
 

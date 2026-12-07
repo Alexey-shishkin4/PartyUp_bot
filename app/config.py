@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     bot_token: str = ""
     miniapp_url: str = ""
     miniapp_port: int = Field(default=8766, ge=1, le=65535)
+    metrics_port: int = Field(default=0, ge=0, le=65535)
     miniapp_debug: bool = False
     miniapp_debug_telegram_id: int | None = Field(default=None, gt=0, lt=2**52)
     miniapp_test_feed_telegram_id: int | None = Field(default=None, gt=0, lt=2**52)

@@ -1,7 +1,7 @@
 """Process-local admission, quotas and bounded runtime measurements."""
 import asyncio
 import logging
-from collections import Counter, OrderedDict, defaultdict, deque
+from collections import Counter, OrderedDict, deque
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from functools import wraps
@@ -15,13 +15,16 @@ log = logging.getLogger("app.runtime")
 
 
 class Timing:
-    def __init__(self):
+    def __init__(self, observer=None):
         self.count = 0
         self.recent_ms = deque(maxlen=512)
+        self.observer = observer
 
     def add(self, seconds):
         self.count += 1
         self.recent_ms.append(seconds * 1000)
+        if self.observer is not None:
+            self.observer(seconds)
 
     def snapshot(self):
         ordered = sorted(self.recent_ms)
@@ -119,7 +122,7 @@ class UserQuotas:
 
 
 class OverloadProtection:
-    def __init__(self, settings):
+    def __init__(self, settings, *, telemetry=None):
         self.settings = settings
         wait = settings.admission_wait_timeout
         self.lanes = {
@@ -142,9 +145,11 @@ class OverloadProtection:
         now = monotonic()
         self.authentication = {name: Bucket(policy.burst, now) for name, policy in self.ingress.items()}
         self.rejected = Counter()
-        self.wait_times = defaultdict(Timing)
-        self.run_times = defaultdict(Timing)
-        self.loop_lag = Timing()
+        self.wait_times = {}
+        self.run_times = {}
+        self.wait_histogram = telemetry.admission_wait if telemetry else None
+        self.run_histogram = telemetry.admission_execution if telemetry else None
+        self.loop_lag = Timing(telemetry.loop_lag.observe if telemetry else None)
         self.psn_metrics = None
 
     def reject(self, source, lane, reason):
@@ -156,6 +161,13 @@ class OverloadProtection:
     def background_slot(self):
         return self.admit("background", "background")
 
+    @staticmethod
+    def observe_time(timings, histogram, source, lane, seconds):
+        key = source, lane
+        if key not in timings:
+            timings[key] = Timing(histogram.labels(*key).observe if histogram is not None else None)
+        timings[key].add(seconds)
+
     @asynccontextmanager
     async def admit(self, source, lane):
         gate = self.lanes[lane]
@@ -164,14 +176,14 @@ class OverloadProtection:
             await gate.acquire()
         except AdmissionRejected as error:
             self.reject(source, lane, error.reason)
-            self.wait_times[source, lane].add(monotonic() - started)
+            self.observe_time(self.wait_times, self.wait_histogram, source, lane, monotonic() - started)
             raise
         except asyncio.CancelledError:
             self.reject(source, lane, "admission_cancelled")
-            self.wait_times[source, lane].add(monotonic() - started)
+            self.observe_time(self.wait_times, self.wait_histogram, source, lane, monotonic() - started)
             raise
         entered = monotonic()
-        self.wait_times[source, lane].add(entered - started)
+        self.observe_time(self.wait_times, self.wait_histogram, source, lane, entered - started)
         try:
             yield
         except asyncio.CancelledError:
@@ -179,7 +191,7 @@ class OverloadProtection:
             raise
         finally:
             gate.release()
-            self.run_times[source, lane].add(monotonic() - entered)
+            self.observe_time(self.run_times, self.run_histogram, source, lane, monotonic() - entered)
 
     def snapshot(self):
         metrics = {
@@ -205,7 +217,8 @@ class OverloadProtection:
             if now - last_log >= 30:
                 self.quotas.expire(now)
                 self.uncached_peers.expire(now)
-                log.info("runtime metrics=%s pool=%s", self.snapshot(), db.pool_snapshot())
+                log.info("Runtime metrics", extra={"event": "runtime", "runtime": self.snapshot(),
+                                                   "pool": db.pool_snapshot()})
                 last_log = now
 
 

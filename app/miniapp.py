@@ -135,7 +135,7 @@ async def headers(request, handler):
 
 def create_web_app(
     services=None, bot=None, *, debug=None, test_feed_telegram_id=None, fetch_steam_profile=None, accounts=None,
-    discord_oauth=None, bot_username=None,
+    discord_oauth=None, bot_username=None, telemetry=None,
 ):
     @web.middleware
     async def local_only(request, handler):
@@ -152,6 +152,8 @@ def create_web_app(
 
     middlewares = [headers, local_only] if debug else [headers]
     app = web.Application(middlewares=middlewares, client_max_size=16 * 1024)
+    if telemetry is not None:
+        telemetry.install_http(app)
     if services and services.protection:
         writes = set()
         app.middlewares.append(http_admission(services.protection, authenticate, bot, debug, writes=writes))
@@ -764,7 +766,7 @@ def create_web_app(
 
 @asynccontextmanager
 async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, accounts=None,
-                         discord_oauth=None, bot_username=None):
+                         discord_oauth=None, bot_username=None, telemetry=None):
     if not settings.miniapp_url and not settings.miniapp_debug:
         yield
         return
@@ -775,6 +777,7 @@ async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, a
             services, bot, debug=debug, test_feed_telegram_id=test_id if test_id in settings.developers else None,
             fetch_steam_profile=fetch_steam_profile, accounts=accounts,
             discord_oauth=discord_oauth, bot_username=bot_username,
+            telemetry=telemetry,
         ),
         access_log=None, handler_cancellation=True,
     )

@@ -22,6 +22,7 @@ from .routers.party_search import build_party_router
 from .routers.profiles import build_profile_router
 from .routers.steam import build_steam_router
 from .storage import DatabaseStorage
+from .telemetry import ObservedDispatcher
 from .ui import menu
 
 
@@ -34,10 +35,13 @@ def build_bot(
     fetch_xbox_profile=None,
     fetch_psn_profile=None,
     discord_oauth=None,
+    telemetry=None,
 ):
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     bot.session.middleware.register(partial(log_telegram_request, deadline=settings.telegram_api_timeout))
-    dispatcher = Dispatcher(storage=DatabaseStorage(services.db), events_isolation=SimpleEventIsolation())
+    dispatcher_options = {"storage": DatabaseStorage(services.db), "events_isolation": SimpleEventIsolation()}
+    dispatcher = (ObservedDispatcher(telemetry=telemetry, **dispatcher_options) if telemetry else
+                  Dispatcher(**dispatcher_options))
     if services.protection:
         dispatcher.update.outer_middleware.unregister(dispatcher.fsm)
         dispatcher.update.outer_middleware.register(TelegramAdmission(services.protection, dispatcher.fsm))
