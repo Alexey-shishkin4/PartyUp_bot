@@ -86,6 +86,8 @@ async def run(settings: Settings, *, serve_miniapp=True):
             xbox = XboxClient(client, XboxAuth(client, settings)) if xbox_ready else None
             npsso = settings.psn_npsso.get_secret_value().strip()
             psn = PsnClient(npsso, timeout=settings.psn_operation_timeout) if npsso else None
+            if psn is not None:
+                protection.psn_metrics = psn.metrics_snapshot
             bot, dispatcher = build_bot(
                 services, settings, fetch_steam_profile, fortnite.fetch, riot.fetch,
                 fetch_pubg_profile=pubg.fetch,

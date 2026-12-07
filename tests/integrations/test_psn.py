@@ -1,8 +1,11 @@
 import asyncio
+import gzip
 from datetime import datetime
-from threading import Event
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread
 from time import monotonic
 from types import SimpleNamespace
+from unittest.mock import Mock, call
 
 import pytest
 from requests import Request, Response, Session
@@ -79,10 +82,13 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
         return online_id
 
     monkeypatch.setattr(client, "load", wait_in_sdk)
+    assert client.metrics_snapshot()["psn_operation_timeout_total"] == 0
     first = asyncio.create_task(client.fetch("first"))
     try:
         await asyncio.wait_for(entered.wait(), 2)
         future = client.pending
+        active = client.metrics_snapshot()
+        assert active["psn_worker_busy"] == 1
         if cancel:
             first.cancel()
         with pytest.raises(asyncio.CancelledError if cancel else ProviderTimeout):
@@ -91,8 +97,17 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
         with pytest.raises(DomainError, match="ещё выполняется"):
             await client.fetch("second")
         assert calls == ["first"] and not future.done()
+        during_stop = client.metrics_snapshot()
+        assert during_stop["psn_worker_busy"] == 1
+        assert during_stop["psn_operation_timeout_total"] == (0 if cancel else 1)
+        assert during_stop["psn_worker_active_seconds"] >= active["psn_worker_active_seconds"]
         release.set()
         assert await asyncio.wait_for(asyncio.shield(future), 2) == "first"
+        assert client.metrics_snapshot() == {
+            "psn_worker_busy": 0,
+            "psn_operation_timeout_total": 0 if cancel else 1,
+            "psn_worker_active_seconds": 0,
+        }
         assert await client.fetch("third") == "third"
     finally:
         release.set()
@@ -100,20 +115,6 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
 
 
 def test_psn_adapter_limits_cumulative_body_and_preserves_connection_cleanup(monkeypatch):
-    class Raw:
-        def __init__(self):
-            self.chunks = iter((b'{"ok":', b'true}'))
-            self.released = False
-
-        def read1(self, size, *, decode_content):
-            assert not decode_content and size > 0
-            return next(self.chunks, b"")
-
-        def close(self):
-            self.released = True
-
-        release_conn = close
-
     raw = []
 
     def send(self, request, **kwargs):
@@ -121,7 +122,8 @@ def test_psn_adapter_limits_cumulative_body_and_preserves_connection_cleanup(mon
         assert request.headers["Accept-Encoding"] == "gzip, identity"
         response = Response()
         response.status_code = 200
-        response.raw = Raw()
+        response.raw = Mock(spec=("read1", "close", "release_conn"))
+        response.raw.read1.side_effect = [b'{"ok":', b'true}', b""]
         raw.append(response.raw)
         return response
 
@@ -134,6 +136,95 @@ def test_psn_adapter_limits_cumulative_body_and_preserves_connection_cleanup(mon
         assert job.budget == 9
         with pytest.raises(RejectedBody, match="response_too_large"):
             adapter.send(request)
-        assert all(stream.released for stream in raw)
+        raw[0].close.assert_not_called()
+        raw[0].release_conn.assert_called_once_with()
+        assert all(read.kwargs == {"decode_content": False} for read in raw[0].read1.call_args_list)
+        assert raw[1].mock_calls[-2:] == [call.close(), call.release_conn()]
     finally:
         adapter.close()
+
+
+@pytest.mark.parametrize(("method", "status", "headers"), [
+    ("GET", 302, {"Location": "/next"}),
+    ("GET", 401, {}),
+    ("GET", 403, {}),
+    ("GET", 404, {}),
+    ("GET", 429, {"Retry-After": "12"}),
+    ("GET", 500, {}),
+    ("HEAD", 200, {"Content-Length": "32"}),
+    ("GET", 204, {}),
+    ("GET", 205, {"Content-Length": "0"}),
+])
+def test_psn_adapter_closes_skipped_body_before_releasing_connection(monkeypatch, method, status, headers):
+    response = Response()
+    response.status_code = status
+    response.headers.update(headers)
+    response.raw = Mock(spec=("read1", "close", "release_conn"))
+
+    def close_unread():
+        assert not response._content_consumed
+
+    response.raw.close.side_effect = close_unread
+    monkeypatch.setattr(HTTPAdapter, "send", lambda *args, **kwargs: response)
+    adapter = PsnAdapter(SimpleNamespace(current_import=PsnImport(monotonic() + 5)))
+    try:
+        result = adapter.send(Request(method, "https://example.test/data").prepare())
+        assert result.status_code == status and dict(result.headers) == headers and result.content == b""
+        assert response.raw.mock_calls == [call.close(), call.release_conn()]
+    finally:
+        adapter.close()
+
+
+def test_psn_adapter_http11_discards_unread_response_and_reuses_drained_connection():
+    release_rate_body = Event()
+    clients = []
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            clients.append(self.client_address)
+            rate_limited = self.path == "/rate"
+            body = b'{"ok":true}'
+            self.send_response(429 if rate_limited else 200)
+            if rate_limited:
+                self.send_header("Retry-After", "12")
+            elif self.path == "/gzip":
+                body = gzip.compress(body)
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if rate_limited:
+                self.wfile.flush()
+                # The connection still has an unread body even if no bytes have arrived yet.
+                release_rate_body.wait(10)
+            try:
+                self.wfile.write(body)
+            except OSError:
+                if not rate_limited:
+                    raise
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        url = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with Session() as session:
+                session.trust_env = False
+                session.mount("http://", PsnAdapter(SimpleNamespace(current_import=PsnImport(monotonic() + 5))))
+                limited = session.get(f"{url}/rate")
+                assert limited.status_code == 429 and limited.headers["Retry-After"] == "12"
+                assert limited.content == b""
+                for path in ("/identity", "/gzip"):
+                    result = session.get(f"{url}{path}")
+                    assert result.status_code == 200 and result.json() == {"ok": True}
+            limited_client, identity_client, gzip_client = clients
+            assert limited_client != identity_client == gzip_client
+        finally:
+            release_rate_body.set()
+            server.shutdown()
+            thread.join(timeout=5)

@@ -86,6 +86,7 @@ class PsnImport:
     deadline: float
     budget: int = PSN_IMPORT_LIMIT
     stopped: Event = field(default_factory=Event)
+    started_at: float = field(default_factory=monotonic, init=False)
 
     def check_time(self):
         remaining = self.deadline - monotonic()
@@ -118,6 +119,9 @@ class PsnAdapter(HTTPAdapter):
                     body.append(chunk)
                 content = body.finish()
                 job.budget -= max(len(content), body.wire_bytes)
+            else:
+                # Discard unread bytes before Response.close() releases the pool reservation.
+                response.raw.close()
             # Requests has no public setter for a body buffered by a transport adapter.
             response._content = content
             response._content_consumed = True
@@ -132,6 +136,7 @@ class PsnClient:
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="alttab-psn")
         self.pending = None
         self.current_import = None
+        self.operation_timeout_total = 0
         self.closed = False
         self.cooldown_until = 0.0
         self.operation = "profile"
@@ -164,11 +169,20 @@ class PsnClient:
                 return await asyncio.shield(work)
         except TimeoutError:
             job.stopped.set()
+            self.operation_timeout_total += 1
             api_issue("psn", "sync", "operation_timeout")
             raise ProviderTimeout(TIMEOUT_MESSAGE) from None
         except asyncio.CancelledError:
             job.stopped.set()
             raise
+
+    def metrics_snapshot(self):
+        busy = self.pending is not None and not self.pending.done()
+        return {
+            "psn_worker_busy": int(busy),
+            "psn_operation_timeout_total": self.operation_timeout_total,
+            "psn_worker_active_seconds": round(monotonic() - self.current_import.started_at, 3) if busy else 0,
+        }
 
     def close(self):
         self.closed = True
