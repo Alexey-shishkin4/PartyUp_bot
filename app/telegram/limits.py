@@ -42,6 +42,8 @@ def update_class(update):
         return "heavy", "write"
     if data.startswith(("feed:", "focus:", "test:")):
         return "heavy", "heavy"
+    if data == "accounts:refresh:psn":
+        return "psn", "external"
     if data.startswith(("accounts:", "draftgame:", "registration:steam", "match:list", "match:enable", "photo:")):
         return "external", "external"
     if callback:
@@ -113,7 +115,12 @@ class TelegramAdmission:
                     async with self.protection.admit("telegram", "light"):
                         context = self.fsm.resolve_event_context(bot, data)
                         state = await context.get_state() if context else None
-                    if state in PROVIDER_FORMS:
+                        provider_field = {GameLink.identity.state: "account_name",
+                                          Form.registration_game_account.state: "draft_provider"}.get(state)
+                        provider = (await context.get_data()).get(provider_field) if provider_field else None
+                    if provider == "psn":
+                        operation = "psn", "external"
+                    elif state in PROVIDER_FORMS:
                         operation = "external", "external"
                     elif state in FORM_WRITES:
                         operation = "critical", "write"
@@ -128,7 +135,11 @@ class TelegramAdmission:
                     await self.report(bot, update, lane, f"Слишком много запросов. Попробуй через {retry} с.")
                     return
                 async with self.protection.admit("telegram", lane):
-                    deadline = monotonic() + self.protection.settings.telegram_update_api_budget
+                    settings = self.protection.settings
+                    budget = settings.telegram_update_api_budget
+                    if lane == "psn":
+                        budget = max(budget, settings.psn_operation_timeout + settings.telegram_api_timeout)
+                    deadline = monotonic() + budget
                     token = update_api_deadline.set(deadline)
                     try:
                         return await handler(update, data)

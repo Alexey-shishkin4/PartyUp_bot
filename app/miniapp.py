@@ -166,9 +166,12 @@ def create_web_app(
         html = await to_thread((STATIC / "index.html").read_text, encoding="utf-8")
         sdk = '' if demo or debug else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>'
         mode = "Демо · 18+" if demo else "Debug · 18+" if debug else "18+"
+        protection = services.protection if services else None
+        psn_timeout_ms = int((protection.settings.psn_operation_timeout + 10) * 1000) if protection else 30000
         return web.Response(text=html.replace("<!-- SDK -->", sdk)
                             .replace("{{entry}}", "app" if demo else "live")
                             .replace("{{local_debug}}", "true" if debug and not demo else "false")
+                            .replace("{{psn_timeout_ms}}", str(psn_timeout_ms))
                             .replace("{{mode}}", mode), content_type="text/html")
 
     async def demo_deck(request):

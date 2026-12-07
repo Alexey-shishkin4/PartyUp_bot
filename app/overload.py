@@ -127,6 +127,7 @@ class OverloadProtection:
             "light": Lane(settings.admission_light_slots, settings.admission_light_queue, wait),
             "critical": Lane(settings.admission_critical_slots, settings.admission_critical_queue, wait),
             "external": Lane(settings.admission_external_slots, settings.admission_external_queue, wait),
+            "psn": Lane(1, settings.admission_psn_queue, wait),
             # Only the fixed workers enqueue here. Let them take turns instead of timing each other out.
             "background": Lane(1, settings.admission_background_queue, None),
         }
@@ -137,13 +138,14 @@ class OverloadProtection:
         self.uncached_peers = UserQuotas(settings.ingress_peer_capacity, settings.user_quota_ttl,
                                         policies={"peer": settings.ingress_peer})
         self.ingress = {group: getattr(settings, f"ingress_{group}")
-                        for group in ("heavy", "light", "critical", "external", "callback", "unverified")}
+                        for group in ("heavy", "light", "critical", "external", "psn", "callback", "unverified")}
         now = monotonic()
         self.authentication = {name: Bucket(policy.burst, now) for name, policy in self.ingress.items()}
         self.rejected = Counter()
         self.wait_times = defaultdict(Timing)
         self.run_times = defaultdict(Timing)
         self.loop_lag = Timing()
+        self.psn_metrics = None
 
     def reject(self, source, lane, reason):
         self.rejected[source, lane, reason] += 1
@@ -180,7 +182,7 @@ class OverloadProtection:
             self.run_times[source, lane].add(monotonic() - entered)
 
     def snapshot(self):
-        return {
+        metrics = {
             "lanes": {name: dict(active=gate.active, waiting=gate.waiting, peak_waiting=gate.peak_waiting)
                       for name, gate in self.lanes.items()},
             "rejected": {"/".join(k): n for k, n in self.rejected.items()},
@@ -189,6 +191,9 @@ class OverloadProtection:
             "loop_lag": self.loop_lag.snapshot(),
             "quota_entries": len(self.quotas.buckets),
         }
+        if self.psn_metrics is not None:
+            metrics.update(self.psn_metrics())
+        return metrics
 
     async def monitor(self, db):
         last_log = monotonic()

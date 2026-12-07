@@ -12,14 +12,18 @@ from pydantic import ValidationError
 from sqlalchemy import text, update
 
 from app.config import Settings
+from app.domain.psn import PsnSnapshot
+from app.domain.steam import PublicProfile
 from app.miniapp import authenticate, create_web_app, headers
 from app.miniapp_limits import http_admission
 from app.overload import AdmissionRejected, OverloadProtection, UserQuotas
 from app.persistence.database import Database
 from app.persistence.models import PartyLobby, utcnow
 from app.services.application import Services
+from app.services.game_accounts import GameAccounts
 from app.telegram.api_logging import log_telegram_request, update_api_deadline
 from app.telegram.polling import deliver_profile_alerts
+from app.telegram.states import GameLink
 from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
 
@@ -553,6 +557,49 @@ async def test_protected_photo_upload_preserves_its_body_limit(service, users):
         response = await client.put(route, headers={**auth, "Content-Type": "image/png"}, data=photo())
         assert response.status == 200 and (await response.json())["saved"]
         assert await services.profiles.photo_file(actor.id) == "uploaded-test-photo"
+
+
+async def test_psn_import_shares_a_separate_budget_between_http_and_telegram(service, users):
+    player = await users(901)
+    protection = OverloadProtection(settings(admission_external_slots=1, admission_psn_queue=0))
+    services = Services(service.db, protection=protection)
+    started, release = asyncio.Event(), asyncio.Event()
+    psn_calls = []
+
+    async def psn(name, *, account_id=None):
+        psn_calls.append(name)
+        started.set()
+        await release.wait()
+        return PsnSnapshot("22", name, utcnow(), [])
+
+    async def steam(_identity):
+        return PublicProfile("76561198000000000", "https://steamcommunity.com/profiles/76561198000000000/", [])
+
+    harness = Harness(services, psn=psn)
+    context = harness.dp.fsm.get_context(bot=harness.bot, chat_id=player.telegram_id, user_id=player.telegram_id)
+    await context.set_state(GameLink.identity)
+    await context.set_data({"account_name": "psn"})
+    app = create_web_app(services, harness.bot, accounts=GameAccounts(services, psn=psn), fetch_steam_profile=steam)
+    async with TestClient(TestServer(app)) as client:
+        import_path = "/miniapp/api/registration/"
+        first = asyncio.create_task(client.post(import_path + "psn", headers=signed(harness.bot.token, 902),
+                                                json={"identity": "PlayerPS"}))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            assert protection.lanes["psn"].active == 1 and protection.lanes["external"].active == 0
+            await harness.update(player.telegram_id, "AnotherPS")
+            assert "Действие не началось" in harness.sent()[-1].text
+            assert psn_calls == ["PlayerPS"]
+            reply = await client.post(import_path + "steam", headers=signed(harness.bot.token, 903),
+                                      json={"identity": "https://steamcommunity.com/id/sample"})
+            assert reply.status == 200 and (await reply.json())["linked"] == ["steam"]
+        finally:
+            release.set()
+            assert (await first).status == 200
+        async with protection.admit("http", "external"):
+            await harness.update(player.telegram_id, "AnotherPS")
+        assert psn_calls == ["PlayerPS", "AnotherPS"]
+        assert (await services.profiles.user(player.id)).game_account("psn").external_account_id == "22"
 
 
 async def test_background_alerts_and_lobby_cleanup_take_turns(service, users, monkeypatch):

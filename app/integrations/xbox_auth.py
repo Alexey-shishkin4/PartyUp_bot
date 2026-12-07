@@ -13,7 +13,15 @@ from xbox.webapi.common.exceptions import AuthenticationException
 from app.config import Settings
 from app.domain.errors import DomainError
 
-from .http import api_issue
+from .http import api_issue, request_api
+
+
+class XboxAuthHTTP:
+    def __init__(self, client):
+        self.client = client
+
+    async def post(self, url, **kwargs):
+        return await request_api(self.client, "xbox", "oauth", "POST", url, **kwargs)
 
 
 class XboxAuth:
@@ -22,6 +30,8 @@ class XboxAuth:
         self.manager = AuthenticationManager(
             http, settings.xbox_client_id, settings.xbox_client_secret.get_secret_value(), settings.xbox_redirect_uri,
         )
+        # The SDK's token exchanges use session.post. Keep the existing shared client and bound those reads too.
+        self.manager.session = XboxAuthHTTP(http)
 
     def save_oauth(self):
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

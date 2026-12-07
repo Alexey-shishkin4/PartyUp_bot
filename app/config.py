@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     xbox_redirect_uri: str = "http://localhost/auth/callback"
     xbox_token_file: Path = ROOT / "xbox-auth" / "tokens.json"
     psn_npsso: SecretStr = SecretStr("")
+    psn_operation_timeout: float = Field(default=90, gt=0, le=300, allow_inf_nan=False)
     admin_ids: str = ""
     developer_ids: str = ""
     enable_test_profiles: bool = False
@@ -89,6 +90,7 @@ class Settings(BaseSettings):
     admission_critical_queue: int = Field(default=8, ge=0)
     admission_external_slots: int = Field(default=2, ge=1)
     admission_external_queue: int = Field(default=4, ge=0)
+    admission_psn_queue: int = Field(default=2, ge=0)
     admission_background_queue: int = Field(default=2, ge=2)
     admission_wait_timeout: float = Field(default=.25, gt=0, allow_inf_nan=False)
     admission_read_timeout: float = Field(default=12, gt=0, allow_inf_nan=False)
@@ -108,6 +110,7 @@ class Settings(BaseSettings):
     ingress_light: TokenBucketSettings = TokenBucketSettings(burst=128, refill=80)
     ingress_critical: TokenBucketSettings = TokenBucketSettings(burst=64, refill=40)
     ingress_external: TokenBucketSettings = TokenBucketSettings(burst=32, refill=24)
+    ingress_psn: TokenBucketSettings = TokenBucketSettings(burst=8, refill=4)
     ingress_callback: TokenBucketSettings = TokenBucketSettings(burst=16, refill=8)
     ingress_unverified: TokenBucketSettings = TokenBucketSettings(burst=256, refill=200)
     ingress_peer: TokenBucketSettings = TokenBucketSettings(burst=64, refill=40)
