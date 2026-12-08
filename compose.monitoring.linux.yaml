@@ -1,0 +1,50 @@
+# Use this overlay only on a native Linux Docker host.
+services:
+  prometheus:
+    environment:
+      ALTTAB_NODE_EXPORTER_HOST: 172.30.44.1
+    networks: [monitoring, monitoring-node]
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_started
+    network_mode: host
+    pid: host
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - /:/host:ro,rslave
+    command:
+      - --web.listen-address=172.30.44.1:9100
+      - --path.rootfs=/host
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.filesystem
+      - --collector.diskstats
+      - --collector.netdev
+      - --collector.loadavg
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://172.30.44.1:9100/]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  monitoring-node:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.44.0/29
+          gateway: 172.30.44.1

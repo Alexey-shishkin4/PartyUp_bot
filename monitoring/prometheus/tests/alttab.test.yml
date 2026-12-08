@@ -1,0 +1,37 @@
+rule_files:
+  - ../rules/alttab.yml
+evaluation_interval: 15s
+
+tests:
+  - name: A live idle backend and disabled providers
+    interval: 1m
+    input_series:
+      - series: 'up{job="alttab",instance="partyup:9464"}'
+        values: '1+0x6'
+    promql_expr_test:
+      - expr: alttab:http_rps:rate5m
+        eval_time: 6m
+        exp_samples: [{labels: '{__name__="alttab:http_rps:rate5m"}', value: 0}]
+      - expr: alttab:http_5xx_ratio:increase5m
+        eval_time: 6m
+        exp_samples: [{labels: '{__name__="alttab:http_5xx_ratio:increase5m"}', value: 0}]
+      - expr: alttab:provider_429_ratio:increase5m
+        eval_time: 6m
+        exp_samples: []
+      - expr: alttab:node_cpu_busy:ratio5m
+        eval_time: 6m
+        exp_samples: []
+  - name: Resets and minimum volume gates
+    interval: 1m
+    input_series:
+      - series: 'alttab_http_requests_total{job="alttab",instance="partyup:9464",route="/miniapp",method="GET",status="200"}'
+        values: '0 10 20 1 11 21 31'
+      - series: 'alttab_provider_requests_total{job="alttab",provider="psn",operation="profile",status="429",outcome="rate_limited"}'
+        values: '0 0 0 0 0 1 1'
+    promql_expr_test:
+      - expr: alttab:http_responses:increase5m > bool 30
+        eval_time: 6m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: (alttab:provider_429_ratio:increase5m > bool 0.2) * on(provider) (alttab:provider_attempts:increase5m >= bool 10)
+        eval_time: 6m
+        exp_samples: [{labels: '{provider="psn"}', value: 0}]

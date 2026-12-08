@@ -43,13 +43,15 @@ class Database:
         if url.get_backend_name() != "postgresql":
             raise ValueError("PartyUp использует PostgreSQL")
         connect_args = self.connect_args = {"timeout": settings.postgres_connect_timeout if settings else 10}
+        pool_size = settings.postgres_pool_size if settings else 8
+        max_overflow = settings.postgres_max_overflow if settings else 4
+        self.pool_capacity = pool_size + max_overflow
         if search_path := url.query.get("search_path"):
             connect_args["server_settings"] = {"search_path": search_path}
         self.engine = create_async_engine(
             url.set(drivername="postgresql+asyncpg").difference_update_query(["search_path"]),
             poolclass=MeasuredPool, pool_pre_ping=True, connect_args=connect_args,
-            pool_size=settings.postgres_pool_size if settings else 8,
-            max_overflow=settings.postgres_max_overflow if settings else 4,
+            pool_size=pool_size, max_overflow=max_overflow,
             pool_timeout=settings.postgres_pool_timeout if settings else 10,
         )
         self.session = async_sessionmaker(self.engine, expire_on_commit=False)

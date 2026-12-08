@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: AltTab
+    folder: AltTab
+    folderUid: alttab-monitoring
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/alttab/dashboards

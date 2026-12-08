@@ -1,0 +1,231 @@
+{
+  "uid": "alttab-postgres",
+  "title": "PostgreSQL",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "tags": [
+    "AltTab"
+  ],
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Application pool saturation",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "alttab:pool_saturation:ratio",
+          "legendFormat": "Application pool saturation",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Pool connections",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "alttab_db_pool_checked_out{job=\"alttab\"}",
+          "legendFormat": "checked_out",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "alttab_db_pool_checked_in{job=\"alttab\"}",
+          "legendFormat": "checked_in",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "alttab_db_pool_peak_checked_out{job=\"alttab\"}",
+          "legendFormat": "peak_checked_out",
+          "range": true
+        },
+        {
+          "refId": "D",
+          "expr": "alttab_db_pool_capacity{job=\"alttab\"}",
+          "legendFormat": "capacity",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Connection acquisition latency",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(alttab_db_pool_acquisition_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p50",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(alttab_db_pool_acquisition_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p95",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(alttab_db_pool_acquisition_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p99",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "SQL latency",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(alttab_db_query_duration_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p50",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(alttab_db_query_duration_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p95",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(alttab_db_query_duration_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p99",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "SQL executions",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,outcome) (rate(alttab_db_queries_total{job=\"alttab\"}[5m]))",
+          "legendFormat": "{{operation}} {{outcome}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Commit and rollback p95",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,operation,outcome) (rate(alttab_db_transaction_duration_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "{{operation}} {{outcome}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Transaction retries and pool timeouts",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (reason,outcome) (increase(alttab_db_transaction_retries_total{job=\"alttab\"}[5m]))",
+          "legendFormat": "{{reason}} {{outcome}}",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "increase(alttab_db_pool_timeouts_total{job=\"alttab\"}[5m])",
+          "legendFormat": "Pool timeouts",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Database exporter and connection status",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"postgres\"}",
+          "legendFormat": "Exporter",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "pg_up{job=\"postgres\"}",
+          "legendFormat": "PostgreSQL",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Server backends by database",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 32, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pg_stat_database_numbackends{job=\"postgres\",datname!=\"\"}",
+          "legendFormat": "{{datname}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Server deadlocks",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 32, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(pg_stat_database_deadlocks{job=\"postgres\",datname!=\"\"}[5m])",
+          "legendFormat": "{{datname}}",
+          "range": true
+        }
+      ]
+    }
+  ]
+}

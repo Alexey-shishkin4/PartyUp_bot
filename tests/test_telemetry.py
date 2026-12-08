@@ -5,6 +5,7 @@ from io import StringIO
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy import text
@@ -214,16 +215,24 @@ async def test_http_exception_without_response_middleware_keeps_its_status():
     }) == 1
 
 
-async def test_private_prometheus_listener(unused_tcp_port):
+@pytest.mark.parametrize("host", ["127.0.0.1", "0.0.0.0"])
+async def test_private_prometheus_listener(unused_tcp_port, host):
     telemetry = Telemetry()
     telemetry.http_requests.labels("GET", "unmatched", "404").inc()
     port = unused_tcp_port
-    async with telemetry.serve(port), ClientSession() as session:
+    settings = Settings(_env_file=None, metrics_host=host, metrics_port=port)
+    async with telemetry.serve(port, host=str(settings.metrics_host)), ClientSession() as session:
         async with session.get(f"http://127.0.0.1:{port}/metrics") as response:
             assert response.status == 200
             assert response.headers["Content-Type"].startswith("text/plain; version=")
             assert response.headers["Cache-Control"] == "no-store"
             assert 'alttab_http_requests_total{method="GET",route="unmatched",status="404"} 1.0' in await response.text()
+
+
+def test_metrics_defaults_to_loopback_and_rejects_miniapp_port_collision():
+    assert str(Settings(_env_file=None).metrics_host) == "127.0.0.1"
+    with pytest.raises(ValidationError, match="METRICS_PORT"):
+        Settings(_env_file=None, metrics_port=8766)
 
 
 async def test_telegram_update_metrics_include_admission_rejection(service, caplog):
@@ -262,6 +271,7 @@ async def test_existing_runtime_metrics_are_exported(service):
     assert sample("alttab_db_pool_checked_out") == 0
     assert sample("alttab_db_pool_acquisition_seconds_count") == 1
     assert sample("alttab_db_pool_timeouts_total") == 0
+    assert sample("alttab_db_pool_capacity") == 12
     assert sample("alttab_user_quota_entries") == 0
     for name in ("wait", "execution"):
         assert sample(f"alttab_admission_{name}_seconds_count", {"source": "http", "lane": "heavy"}) == 1
@@ -270,3 +280,4 @@ async def test_existing_runtime_metrics_are_exported(service):
     assert sample("alttab_psn_worker_busy") == 1
     assert sample("alttab_psn_operation_timeout_total") == 2
     assert sample("alttab_psn_worker_active_seconds") == 3
+    assert sample("alttab_psn_worker_timeout_seconds") == protection.settings.psn_operation_timeout

@@ -1,0 +1,169 @@
+{
+  "uid": "alttab-runtime",
+  "title": "Admission Control & Runtime",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "tags": [
+    "AltTab"
+  ],
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Active and waiting requests",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "alttab_admission_active{job=\"alttab\"}",
+          "legendFormat": "{{lane}} active",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "alttab_admission_waiting{job=\"alttab\"}",
+          "legendFormat": "{{lane}} waiting",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Peak queue depth since start",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "alttab_admission_peak_waiting{job=\"alttab\"}",
+          "legendFormat": "{{lane}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Admission rejections",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (source,lane,reason) (rate(alttab_admission_rejections_total{job=\"alttab\"}[5m]))",
+          "legendFormat": "{{source}} {{lane}} {{reason}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Admission wait p95",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,lane) (rate(alttab_admission_wait_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "{{lane}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Slot execution p95",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,lane) (rate(alttab_admission_execution_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "{{lane}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Event loop lag",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(alttab_event_loop_lag_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p50",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(alttab_event_loop_lag_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p95",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(alttab_event_loop_lag_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "p99",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "User quotas tracked",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "alttab_user_quota_entries{job=\"alttab\"}",
+          "legendFormat": "User quotas tracked",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "PSN active seconds and deadline",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "alttab_psn_worker_active_seconds{job=\"alttab\"}",
+          "legendFormat": "Active",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "alttab_psn_worker_timeout_seconds{job=\"alttab\"}",
+          "legendFormat": "Deadline",
+          "range": true
+        }
+      ]
+    }
+  ]
+}

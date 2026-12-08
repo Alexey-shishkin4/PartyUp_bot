@@ -14,7 +14,7 @@ from traceback import walk_tb
 from uuid import uuid4
 
 from aiohttp import web
-from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, ProcessCollector, generate_latest
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 from pydantic import SecretStr
 
@@ -115,6 +115,7 @@ def configure_logging(settings):
 class Telemetry:
     def __init__(self):
         self.registry = registry = CollectorRegistry()
+        ProcessCollector(registry=registry)
         self.providers = ProviderTelemetry(registry, BUCKETS)
         self.database = DatabaseTelemetry(registry, BUCKETS)
         self.http_requests = Counter("alttab_http_requests_total", "Completed HTTP requests.",
@@ -207,14 +208,14 @@ class Telemetry:
         return app
 
     @asynccontextmanager
-    async def serve(self, port):
+    async def serve(self, port, *, host="127.0.0.1"):
         if port == 0:
             yield
             return
         runner = web.AppRunner(self.metrics_app(), access_log=None)
         await runner.setup()
         try:
-            await web.TCPSite(runner, "127.0.0.1", port).start()
+            await web.TCPSite(runner, host, port).start()
             yield
         finally:
             await runner.cleanup()
@@ -277,6 +278,8 @@ class RuntimeCollector:
             yield GaugeMetricFamily(f"alttab_db_pool_{state}", f"Database pool {state} connections.", value=pool[state])
         yield CounterMetricFamily("alttab_db_pool_timeouts", "Database pool acquisition timeouts.",
                                   value=pool["timeouts"])
+        yield GaugeMetricFamily("alttab_db_pool_capacity", "Maximum simultaneous application pool connections.",
+                                value=self.db.pool_capacity)
         if "psn_worker_busy" in runtime:
             yield GaugeMetricFamily("alttab_psn_worker_busy", "Whether the PSN executor is reserved.",
                                     value=runtime["psn_worker_busy"])
@@ -284,3 +287,5 @@ class RuntimeCollector:
                                       value=runtime["psn_operation_timeout_total"])
             yield GaugeMetricFamily("alttab_psn_worker_active_seconds", "Age of the active PSN worker reservation.",
                                     value=runtime["psn_worker_active_seconds"])
+            yield GaugeMetricFamily("alttab_psn_worker_timeout_seconds", "Configured deadline for a PSN import.",
+                                    value=self.protection.settings.psn_operation_timeout)

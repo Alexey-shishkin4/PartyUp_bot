@@ -1,0 +1,27 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: AltTab muted
+    receivers:
+      - uid: alttab-muted
+        type: email
+        settings:
+          addresses: monitoring-disabled@example.invalid
+muteTimes:
+  - orgId: 1
+    name: alttab-notifications-disabled
+    time_intervals:
+      - times:
+          - start_time: "00:00"
+            end_time: "24:00"
+policies:
+  - orgId: 1
+    receiver: AltTab muted
+    group_by: [grafana_folder, severity]
+    group_wait: 45s
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+      - receiver: AltTab muted
+        object_matchers: [[project, "=", alttab]]
+        mute_time_intervals: [alttab-notifications-disabled]

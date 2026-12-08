@@ -245,7 +245,7 @@ docker compose run --rm --no-deps partyup /app/.venv/bin/alembic upgrade head
 docker compose exec -T partyup python -c 'from urllib.request import urlopen; print(urlopen("http://127.0.0.1:9464/metrics").read().decode())'
 ```
 
-Подключение Prometheus из отдельного контейнера запланировано на Stage 4.4.
+Подключение Prometheus из отдельного контейнера описано в разделе [Стек мониторинга](#стек-мониторинга).
 
 `alttab_http_requests_total` учитывает HTTP-статусы и отмены, `alttab_telegram_updates_total` — результаты обработки апдейтов. Гистограммы `alttab_http_request_duration_seconds` и `alttab_telegram_update_duration_seconds` измеряют время обработки от входа в middleware или диспетчер до завершения, включая ожидание допуска. Также экспортируются активные и ожидающие задачи, отказы, длительность допуска и выполнения, размер хранилища квот, состояние пула PostgreSQL, задержка event loop и показатели включённого PSN-воркера. Счётчики относятся к текущему процессу и обнуляются при перезапуске.
 
@@ -289,6 +289,77 @@ Compose проверяет `/health/ready` через стандартную б�
 Проба PostgreSQL использует отдельный engine и исключена из рабочих SQL-метрик. Метрики пула показывают время получения соединения отдельно от выполнения SQL. События `commit` и `rollback` SQLAlchemy срабатывают перед вызовом драйвера, поэтому телеметрия использует обёртки `do_commit` и `do_rollback` диалекта конкретного engine. При обновлении SQLAlchemy обязательно прогоняйте регрессии `test_sql_queries_and_real_commit_rollback_are_scoped_to_work_engine` и `test_sql_cancellation_finishes_timer_without_leaking_into_next_query` на PostgreSQL.
 
 Логи провайдеров содержат `correlation_id` и только фиксированные категории. SQL, параметры, URL, идентификаторы, тела ответов и секреты исключены из меток.
+
+### Стек мониторинга
+
+Обычный `docker compose up -d --build` запускает PostgreSQL и AltTab. Для мониторинга подключи `compose.monitoring.yaml` и профиль `monitoring`. Он добавляет Prometheus, Grafana и PostgreSQL Exporter. На Linux третий файл `compose.monitoring.linux.yaml` добавляет Node Exporter для хоста. Все сервисы ротируют Docker-логи по 10 МБ с хранением трёх файлов.
+
+#### Первый запуск
+
+В Bash из корня проекта создай локальные секреты и настрой роль на существующем томе PostgreSQL. Скрипту нужен `openssl`. Повторный запуск сохраняет созданные секреты. [Рекомендации PostgreSQL Exporter по правам](https://github.com/prometheus-community/postgres_exporter/blob/v0.21.1/docs/database-permissions.md)
+
+```bash
+# Только для Git Bash на Windows. Оставляет пути внутри контейнеров в формате Linux.
+export MSYS_NO_PATHCONV=1
+bash monitoring/prepare-secrets.sh
+docker compose up -d --wait db
+docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < monitoring/postgres/exporter-role.sql
+cat monitoring/secrets/postgres_exporter_password monitoring/secrets/postgres_exporter_password \
+  | docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password alttab_monitoring_exporter"'
+```
+
+Роль `alttab_monitoring_exporter` получает `pg_monitor` и `CONNECT`. Команды применяются к существующей БД, включая базы, которые были инициализированы до добавления мониторинга. Экспортер читает свой пароль из отдельного файла.
+
+```bash
+monitoring=(docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring)
+"${monitoring[@]}" config --quiet
+"${monitoring[@]}" up -d --build --wait
+```
+
+Для production на нативном Linux используй следующий вариант массива команд. Node Exporter связывается с Prometheus через адрес внутреннего Docker-моста `172.30.44.1`. Если подсеть `172.30.44.0/29` уже занята, согласованно поменяй адреса в Linux-оверлее. На Docker Desktop используй первый вариант, а панели хоста будут пустыми. [Руководство Node Exporter](https://github.com/prometheus/node_exporter/tree/v1.13.1#docker)
+
+```bash
+monitoring=(docker compose -f compose.yaml -f compose.monitoring.yaml -f compose.monitoring.linux.yaml --profile monitoring)
+"${monitoring[@]}" up -d --build --wait
+```
+
+`METRICS_HOST` принимает IPv4-адрес. По умолчанию это `127.0.0.1`. Оверлей включает `0.0.0.0` внутри контейнера AltTab и сохраняет метрики на внутреннем порту. С `METRICS_PORT=0` Prometheus завершит запуск с явной ошибкой. Порты AltTab для Mini App и для метрик должны различаться. Cloudflare Tunnel продолжает указывать на локальный порт Mini App, по умолчанию `http://127.0.0.1:8766`.
+
+Grafana открывается на `http://127.0.0.1:3000`. Пользователь `admin`, начальный пароль в `monitoring/secrets/grafana_admin_password`. На production используй Docker Engine 28 или новее и SSH-туннель. Для Prometheus, PostgreSQL, экспортёров и метрик приложения публикация портов отсутствует. [Ограничения loopback-публикации Docker](https://docs.docker.com/engine/network/port-publishing/)
+
+```bash
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 user@server
+```
+
+#### Панели и уведомления
+
+Grafana автоматически загружает datasource `AltTab Prometheus`, шесть панелей в папку **AltTab** и правила в **AltTab Alerts**. Изменения в JSON панелей и YAML provisioning вносятся в репозиторий и применяются при пересоздании Grafana. Для инфраструктурных графиков Linux нужны данные Node Exporter. Для CPU и памяти процессов AltTab и Prometheus доступны их собственные метрики. [Provisioning Grafana](https://grafana.com/docs/grafana/latest/administration/provisioning/)
+
+Чтобы включить уведомления, создай отдельного бота, добавь его в нужный чат и запиши токен и числовой chat ID в `monitoring/secrets/telegram_bot_token` и `monitoring/secrets/telegram_chat_id`. Пересоздай Grafana командой `"${monitoring[@]}" up -d --force-recreate grafana` и проверь контакт через **Alerting → Contact points → Test**. Оба пустых файла оставляют маршрут уведомлений заглушённым. Контакт и политика принадлежат provisioning этого экземпляра Grafana. [Настройка Telegram в Grafana](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/configure-telegram/)
+
+Правила ждут устойчивого нарушения, группируются по папке и серьёзности и сообщают о восстановлении. Повтор одного уведомления ограничен четырьмя часами. Для HTTP 5xx требуется минимум 30 ответов за пять минут, для алерта провайдера — минимум 10 запросов. Отсутствие данных об отключённом провайдере или Linux-хосте считается нормой. Ошибка источника данных сохраняет последнее состояние алерта. Отказ backend и БД проверяют отдельные правила доступности. Доставка зависит от доступности Grafana, Prometheus и самого хоста.
+
+#### Остановка и резервное копирование
+
+`"${monitoring[@]}" down` останавливает стек и сохраняет именованные тома. Чтобы остановить только мониторинг, выполни `"${monitoring[@]}" stop grafana prometheus postgres-exporter` и добавь `node-exporter`, если подключён Linux-оверлей.
+
+Останови Grafana и Prometheus перед копированием их томов. Конфигурация панелей и правил хранится в Git. Том Grafana нужен для пользователей и её базы, а `grafana_secret_key` — для расшифровки сохранённых секретов. Храни резервные копии томов и секретов в закрытом хранилище. Для PostgreSQL используй отдельный дамп рабочей БД.
+
+```bash
+"${monitoring[@]}" stop grafana prometheus
+"${monitoring[@]}" run --rm --no-deps --entrypoint tar grafana -czf - -C /var/lib/grafana . > monitoring/secrets/grafana-data.tar.gz
+"${monitoring[@]}" run --rm --no-deps --entrypoint tar prometheus -czf - -C /prometheus . > monitoring/secrets/prometheus-data.tar.gz
+"${monitoring[@]}" up -d prometheus grafana
+```
+
+Prometheus опрашивает цели каждые 15 секунд с таймаутом 5 секунд. Хранение ограничено 7 днями или 2 ГиБ блоков, в зависимости от того, какой предел наступит раньше. Для WAL и компакции оставь запас сверх этого лимита. Для небольшого односерверного стенда начальный ориентир — 0,5–1 ГиБ дополнительной RAM и от 3 ГиБ диска для мониторинга. Уточняй оценку по **Infrastructure** и `docker stats` на реальном трафике. [Модель хранения Prometheus](https://prometheus.io/docs/prometheus/latest/storage/)
+
+```bash
+"${monitoring[@]}" exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+"${monitoring[@]}" exec -T prometheus promtool check rules /etc/prometheus/rules/alttab.yml
+"${monitoring[@]}" exec -T prometheus promtool test rules /etc/prometheus/tests/alttab.test.yml
+```
 
 ## Проверки
 

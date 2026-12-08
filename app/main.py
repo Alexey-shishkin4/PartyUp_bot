@@ -54,7 +54,7 @@ async def run(settings: Settings, *, serve_miniapp=True, shutdown=None):
     telemetry.bind_runtime(protection, db)
     token = provider_metrics.set(telemetry.providers)
     try:
-        async with telemetry.serve(settings.metrics_port):
+        async with telemetry.serve(settings.metrics_port, host=str(settings.metrics_host)):
             await run_services(settings, db, telemetry, protection, serve_miniapp=serve_miniapp, shutdown=shutdown)
     finally:
         shutdown.begin()

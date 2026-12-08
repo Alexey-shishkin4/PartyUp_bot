@@ -1,0 +1,293 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: AltTab operational alerts
+    folder: AltTab Alerts
+    interval: 30s
+    rules:
+      - uid: alttab-backend-down
+        title: Backend scrape unavailable
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 1m
+        labels:
+          project: alttab
+          severity: critical
+        annotations:
+          summary: Prometheus cannot scrape the AltTab backend.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: &window {from: 300, to: 0}
+            model:
+              datasource: &prometheus {type: prometheus, uid: alttab-prometheus}
+              expr: >-
+                1 - (max(up{job="alttab"}) or vector(0))
+              instant: true
+              range: false
+              refId: A
+          - &threshold
+            refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              datasource: {type: __expr__, uid: __expr__}
+              expression: A
+              type: threshold
+              refId: B
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+      - uid: alttab-postgres-down
+        title: PostgreSQL unavailable
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 2m
+        labels:
+          project: alttab
+          severity: critical
+        annotations:
+          summary: The PostgreSQL exporter cannot confirm a database connection.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                1 - (max(pg_up{job="postgres"} and on(job, instance) (up{job="postgres"} == 1)) or vector(0))
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-backend-unready
+        title: Backend is not ready
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 3m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: The application reports that it is not ready.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                (alttab_ready{job="alttab"} == bool 0) and on(job, instance) (up{job="alttab"} == 1)
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-worker-stale
+        title: Required worker is stale
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 2m
+        labels:
+          project: alttab
+          severity: critical
+        annotations:
+          summary: A required worker has stopped or missed its configured heartbeat deadline.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                (alttab_worker_up{job="alttab"} == bool 0) and on(job, instance) (up{job="alttab"} == 1)
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-http-5xx
+        title: HTTP 5xx elevated
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 5m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: Over 5% of at least 30 HTTP responses in five minutes were 5xx.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                (alttab:http_5xx_ratio:increase5m > bool 0.05) * (alttab:http_responses:increase5m >= bool 30)
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-event-loop
+        title: Event loop lag elevated
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 3m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: The event loop p99 lag is above 250 ms.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                alttab:event_loop_p99_seconds:rate5m > bool 0.25
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-pool-saturation
+        title: Database pool saturation
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 5m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: More than 85% of database pool slots are checked out.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                alttab:pool_saturation:ratio > bool 0.85
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-psn-stuck
+        title: PSN worker over deadline
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 2m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: The PSN worker is still occupied 30 seconds beyond its configured deadline.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                ((alttab_psn_worker_active_seconds{job="alttab"} - alttab_psn_worker_timeout_seconds{job="alttab"}) > bool 30) * alttab_psn_worker_busy{job="alttab"}
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-provider-429
+        title: Provider rate limiting
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 5m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: More than 20% of at least 10 upstream attempts in five minutes received HTTP 429.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                (alttab:provider_429_ratio:increase5m > bool 0.2) * on(provider) (alttab:provider_attempts:increase5m >= bool 10)
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-node-cpu
+        title: Linux host CPU elevated
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 10m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: The Linux host CPU is above 85%.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                alttab:node_cpu_busy:ratio5m > bool 0.85
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-node-ram
+        title: Linux host memory elevated
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 10m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: The Linux host available memory is below 10%.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                alttab:node_memory_used:ratio > bool 0.9
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-node-disk
+        title: Linux host disk low
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 10m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: A writable Linux filesystem has less than 10% available capacity.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: >-
+                alttab:node_filesystem_used:ratio > bool 0.9
+              instant: true
+              range: false
+              refId: A
+          - *threshold
