@@ -338,7 +338,11 @@ Grafana автоматически загружает datasource `AltTab Prometh
 
 Чтобы включить уведомления, создай отдельного бота, добавь его в нужный чат и запиши токен и числовой chat ID в `monitoring/secrets/telegram_bot_token` и `monitoring/secrets/telegram_chat_id`. Пересоздай Grafana командой `"${monitoring[@]}" up -d --force-recreate grafana` и проверь контакт через **Alerting → Contact points → Test**. Оба пустых файла оставляют маршрут уведомлений заглушённым. Контакт и политика принадлежат provisioning этого экземпляра Grafana. [Настройка Telegram в Grafana](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/configure-telegram/)
 
-Правила ждут устойчивого нарушения, группируются по папке и серьёзности и сообщают о восстановлении. Повтор одного уведомления ограничен четырьмя часами. Для HTTP 5xx требуется минимум 30 ответов за пять минут, для алерта провайдера — минимум 10 запросов. Отсутствие данных об отключённом провайдере или Linux-хосте считается нормой. Ошибка источника данных сохраняет последнее состояние алерта. Отказ backend и БД проверяют отдельные правила доступности. Доставка зависит от доступности Grafana, Prometheus и самого хоста.
+Правила ждут устойчивого нарушения, группируются по папке и серьёзности и сообщают о восстановлении. Повтор одного уведомления ограничен четырьмя часами. Для HTTP 5xx требуется минимум 30 ответов за пять минут, для алерта провайдера — минимум 10 запросов. Отказ backend и БД проверяют отдельные правила доступности. Дашборд **PostgreSQL** показывает `pg_locks_count` по базам и режимам блокировок.
+
+Алерт **Prometheus datasource unavailable** срабатывает после минуты ошибок запроса к Prometheus. Остальные правила сохраняют последнее состояние при ошибке datasource. Алерт **Node Exporter scrape unavailable** проверяет настроенную цель `node`. Без Linux-оверлея такой цели нет, и на Docker Desktop это штатный режим. Отсутствие данных об отключённом провайдере также считается нормой. [Обработка ошибок datasource в Grafana](https://grafana.com/docs/grafana/latest/alerting/fundamentals/alert-rule-evaluation/nodata-and-error-states/)
+
+При остановке Prometheus работающая Grafana всё ещё может отправить алерт о datasource. При остановке Grafana или отказе всего хоста локальный стек теряет возможность отправить уведомление об этом отказе. Внешний uptime monitoring остаётся в техническом долге.
 
 #### Остановка и резервное копирование
 
@@ -360,6 +364,12 @@ Prometheus опрашивает цели каждые 15 секунд с тай�
 "${monitoring[@]}" exec -T prometheus promtool check rules /etc/prometheus/rules/alttab.yml
 "${monitoring[@]}" exec -T prometheus promtool test rules /etc/prometheus/tests/alttab.test.yml
 ```
+
+#### Smoke-тест мониторинга
+
+Workflow **Monitoring smoke** запускает обычную и Linux-конфигурации на отдельных CI-стендах. Локально из корня проекта в Bash запусти `python scripts/smoke_monitoring.py`. На нативном Linux добавь `--linux`, чтобы проверить также Node Exporter. Нужен Docker Compose с поддержкой `!override` (2.24.4 или новее).
+
+Тест создаёт отдельный Compose-проект с настоящей PostgreSQL, тестовыми секретами и заглушкой backend. Он проверяет `promtool`, scrape, provisioning Grafana, временные отказы и восстановление, изоляцию портов и сохранение данных после рестарта. Реальные Telegram-ключи и локальный `.env` не используются. По завершении тест удаляет свои контейнеры, сети и тома. [Compose `!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value)
 
 ## Проверки
 

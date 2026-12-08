@@ -226,6 +226,22 @@
           "range": true
         }
       ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "PostgreSQL locks by mode",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 40, "w": 24, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pg_locks_count{job=\"postgres\",datname!=\"\"}",
+          "legendFormat": "{{datname}} · {{mode}}",
+          "range": true
+        }
+      ]
     }
   ]
 }

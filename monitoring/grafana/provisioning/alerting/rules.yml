@@ -61,6 +61,50 @@ groups:
               range: false
               refId: A
           - *threshold
+      - uid: alttab-prometheus-down
+        title: Prometheus datasource unavailable
+        condition: B
+        noDataState: Alerting
+        execErrState: Alerting
+        for: 1m
+        labels:
+          project: alttab
+          severity: critical
+        annotations:
+          summary: Grafana cannot query its Prometheus datasource.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: vector(0)
+              instant: true
+              range: false
+              refId: A
+          - *threshold
+      - uid: alttab-node-exporter-down
+        title: Node Exporter scrape unavailable
+        condition: B
+        noDataState: OK
+        execErrState: KeepLast
+        for: 1m
+        labels:
+          project: alttab
+          severity: warning
+        annotations:
+          summary: Prometheus cannot scrape the Linux Node Exporter target.
+        data:
+          - refId: A
+            datasourceUid: alttab-prometheus
+            relativeTimeRange: *window
+            model:
+              datasource: *prometheus
+              expr: up{job="node"} == bool 0
+              instant: true
+              range: false
+              refId: A
+          - *threshold
       - uid: alttab-backend-unready
         title: Backend is not ready
         condition: B

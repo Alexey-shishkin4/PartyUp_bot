@@ -1,0 +1,23 @@
+name: Monitoring smoke
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  monitoring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - deployment: standard
+            arguments: ''
+          - deployment: linux-node-exporter
+            arguments: --linux
+    name: Monitoring (${{ matrix.deployment }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/smoke_monitoring.py ${{ matrix.arguments }}
