@@ -36,7 +36,7 @@ from .persistence.game_stats import account_version
 from .persistence.models import Event
 from .services.achievements import achievements_for
 from .services.fixture_catalog import fixture_definitions, fixture_photo
-from .services.game_accounts import GameAccounts, REFRESH_INTERVAL
+from .services.game_accounts import GameAccounts, REFRESH_INTERVAL, classify_steam
 from .telegram.contacts import ContactUnavailable, format_channels, like_contact_error, match_contacts
 from .telegram.ui import MAX_PHOTO_SIZE
 
@@ -220,7 +220,7 @@ def create_web_app(
     if services.protection:
         fetch_steam_profile = bound_provider(fetch_steam_profile, services.protection.settings.provider_timeout)
     if fetch_steam_profile is not None:
-        fetch_steam_profile = observed_fetch("steam", fetch_steam_profile)
+        fetch_steam_profile = observed_fetch("steam", fetch_steam_profile, classify=classify_steam)
 
     profiles, discovery = services.profiles, services.discovery
     contacts = services.contacts

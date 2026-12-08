@@ -5,7 +5,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import SimpleEventIsolation
 
-from app.services.game_accounts import GameAccounts
+from app.services.game_accounts import GameAccounts, classify_steam
 from app.overload import bound_provider
 from app.provider_telemetry import observed_fetch
 
@@ -50,7 +50,7 @@ def build_bot(
         dispatcher.update.outer_middleware.register(dispatcher.fsm)
         fetch_steam_profile = bound_provider(fetch_steam_profile, services.protection.settings.provider_timeout)
     if fetch_steam_profile is not None:
-        fetch_steam_profile = observed_fetch("steam", fetch_steam_profile)
+        fetch_steam_profile = observed_fetch("steam", fetch_steam_profile, classify=classify_steam)
     cards = ProfileCards(services.profiles)
     feed_view = FeedView(services.discovery, cards)
     game_flow = GameAccountFlow(

@@ -6,6 +6,7 @@ from app.persistence.game_stats import account_version
 from app.domain.faceit import FaceitLookup
 from app.domain.game_links_draft import CheckedSnapshot, RiotLinkDraft
 from app.domain.psn import parse_online_id
+from app.domain.pubg import MODES as PUBG_MODES
 from app.domain.pubg import parse_account
 from app.domain.riot import RiotGame, RiotId
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID
@@ -20,8 +21,56 @@ REFRESH_INTERVAL = timedelta(minutes=15)
 PUBG_PLAYTIME_INTERVAL = timedelta(hours=6)
 
 
-def partial_xbox(snapshot):
-    return snapshot.incomplete_stats or any(title.minutes is None and title.minutes_retry_at for title in snapshot.titles)
+def section_outcome(*, received, complete):
+    if complete:
+        return "ok"
+    return "partial" if received else "error"
+
+
+def classify_fortnite(snapshot, **_):
+    playtime = snapshot.playtime
+    total = playtime is not None and playtime.total_minutes is not None
+    activity = snapshot.activity is not None
+    ranks = snapshot.ranks is not None
+    return section_outcome(
+        received=total or (playtime is not None and bool(playtime.modes)) or activity or ranks,
+        complete=total and activity and ranks,
+    )
+
+
+def classify_pubg(snapshot, *, need_playtime=True, need_rank=True, **_):
+    seconds = snapshot.playtime.mode_seconds if need_playtime and snapshot.playtime is not None else {}
+    ranks = need_rank and snapshot.ranking is not None
+    return section_outcome(
+        received=any(mode in seconds for mode in PUBG_MODES) or ranks,
+        complete=(not need_playtime or all(mode in seconds for mode in PUBG_MODES)) and (not need_rank or ranks),
+    )
+
+
+def classify_xbox(snapshot, **_):
+    incomplete = snapshot.incomplete_stats or any(
+        title.minutes is None and title.minutes_retry_at is not None for title in snapshot.titles
+    )
+    return "partial" if incomplete else "ok"
+
+
+def classify_deadlock(snapshot, **_):
+    incomplete = snapshot.match_count is None or (snapshot.match_count > 0 and snapshot.match_seconds is None)
+    return "partial" if incomplete else "ok"
+
+
+def classify_faceit(snapshot, **_):
+    return "partial" if snapshot.match_count is None else "ok"
+
+
+def classify_steam(snapshot, **_):
+    return "ok" if snapshot.coverage == "library" else "partial"
+
+
+IMPORT_CLASSIFIERS = {
+    "fortnite": classify_fortnite, "pubg": classify_pubg, "xbox": classify_xbox,
+    "deadlock": classify_deadlock, "faceit": classify_faceit,
+}
 
 
 class GameAccounts:
@@ -35,7 +84,7 @@ class GameAccounts:
         }
         for name, fetch in self.fetchers.items():
             if name != "riot":
-                self.fetchers[name] = observed_fetch(name, fetch, partial_result=partial_xbox if name == "xbox" else None)
+                self.fetchers[name] = observed_fetch(name, fetch, classify=IMPORT_CLASSIFIERS.get(name))
 
     @property
     def draft_providers(self):
@@ -243,7 +292,11 @@ class GameAccounts:
             if import_result is not None:
                 if errors and not snapshots:
                     import_result.outcome = "timeout" if all(isinstance(e, ProviderTimeout) for e in errors.values()) else "error"
-                elif errors or any(stats.rank is None or stats.matches is None for stats in snapshots.values()):
+                elif errors or any(
+                    stats.matches is None and (game is RiotGame.VALORANT or stats.rank is not None)
+                    for game, stats in snapshots.items()
+                ):
+                    # League providers can confirm an unranked profile with no ranked match count.
                     import_result.outcome = "partial"
             if len(errors) == len(RiotGame):
                 raise DomainError("\n".join(f"{RIOT_GAME_NAMES[game]} · {error}" for game, error in errors.items()))

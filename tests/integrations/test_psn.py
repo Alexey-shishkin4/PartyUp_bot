@@ -75,6 +75,7 @@ async def test_psn_metrics_cover_initial_sdk_authorization(provider_telemetry, m
     methods = []
 
     def send(_adapter, request, **_):
+        assert isinstance(_adapter, PsnAdapter), "SDK sent HTTP before the instrumented adapter was installed"
         response = Response()
         response.request = request
         response.url = request.url
@@ -164,6 +165,57 @@ async def test_psn_deadline_or_cancellation_does_not_queue_another_worker(monkey
     finally:
         release.set()
         client.close()
+
+
+@pytest.mark.parametrize("outcome", ["cancelled", "timeout"])
+async def test_psn_adapter_records_why_a_stopped_worker_abandoned_the_response(
+    monkeypatch, provider_telemetry, outcome,
+):
+    client = PsnClient("test", timeout=.25 if outcome == "timeout" else 2)
+    loop = asyncio.get_running_loop()
+    reading, release = asyncio.Event(), Event()
+
+    def read(*_, **__):
+        loop.call_soon_threadsafe(reading.set)
+        assert release.wait(5)
+        return b"{}"
+
+    def send(_adapter, request, **_):
+        response = Response()
+        response.request = request
+        response.status_code = 200
+        response.raw = SimpleNamespace(read1=read, close=Mock(), release_conn=Mock())
+        return response
+
+    def load(*_):
+        return PsnAdapter(client).send(Request("GET", "https://example.test/psn").prepare())
+
+    monkeypatch.setattr(HTTPAdapter, "send", send)
+    monkeypatch.setattr(client, "load", load)
+    fetch = asyncio.create_task(client.fetch("test"))
+    try:
+        await asyncio.wait_for(reading.wait(), 2)
+        work = client.pending
+        if outcome == "cancelled":
+            fetch.cancel()
+        with pytest.raises(asyncio.CancelledError if outcome == "cancelled" else ProviderTimeout):
+            await fetch
+        assert not work.done() and client.metrics_snapshot()["psn_worker_busy"] == 1
+        sample = provider_telemetry.registry.get_sample_value
+        labels = {"provider": "psn", "operation": "profile", "status": "2xx", "outcome": outcome}
+        assert sample("alttab_provider_requests_total", labels) is None
+        release.set()
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(work), 2)
+        assert sample("alttab_provider_requests_total", labels) == 1
+        assert sample("alttab_provider_request_duration_seconds_count", labels) == 1
+        other = "timeout" if outcome == "cancelled" else "cancelled"
+        assert sample("alttab_provider_requests_total", {**labels, "outcome": other}) is None
+        assert client.metrics_snapshot()["psn_worker_busy"] == 0
+    finally:
+        release.set()
+        client.close()
+        await asyncio.gather(fetch, return_exceptions=True)
 
 
 def test_psn_adapter_limits_cumulative_body_and_preserves_connection_cleanup(monkeypatch):

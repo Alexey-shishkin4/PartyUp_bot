@@ -2,6 +2,7 @@ import asyncio
 import gzip
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -12,12 +13,20 @@ from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
 from app.domain.errors import DomainError
+from app.domain.deadlock import DeadlockStats
+from app.domain.faceit import FaceitStats
+from app.domain.fortnite import Activity, EpicAccount, FortniteSnapshot, Playtime, Rank
+from app.domain.psn import PsnSnapshot
+from app.domain.pubg import MODES, PubgAccount, PubgPlaytime, PubgRanking, PubgStats
 from app.domain.riot import RiotGame, RiotId, RiotStats
+from app.domain.steam import PublicProfile
+from app.domain.xbox import XboxSnapshot, XboxTitleData
 from app.integrations.http import InvalidAPIResponse, api_issue, read_api_body, read_json, request_api, stream_api
 from app.persistence.database import Database
+from app.persistence.models import utcnow
 from app.persistence.transactions import retry_transaction
 from app.provider_telemetry import observed_fetch, provider_metrics
-from app.services.game_accounts import GameAccounts
+from app.services.game_accounts import GameAccounts, classify_steam
 from app.telemetry import JSONFormatter, Telemetry
 from app.telegram.api_logging import log_telegram_request
 
@@ -174,6 +183,101 @@ async def test_riot_partial_and_cached_noop_are_logical_imports(provider_telemet
     labels = {"provider": "riot", "operation": "sync", "outcome": "partial"}
     assert provider_telemetry.registry.get_sample_value("alttab_provider_imports_total", labels) == 1
     assert provider_telemetry.registry.get_sample_value("alttab_provider_import_duration_seconds_count", labels) == 1
+
+
+def assert_import(telemetry, provider, outcome):
+    labels = {"provider": provider, "operation": "sync", "outcome": outcome}
+    assert telemetry.registry.get_sample_value("alttab_provider_imports_total", labels) == 1
+    assert telemetry.registry.get_sample_value("alttab_provider_import_duration_seconds_count", labels) == 1
+
+
+@pytest.mark.parametrize(("playtime", "activity", "ranks", "outcome"), [
+    (Playtime(0, {}, "osirion"), Activity({}, {}), {}, "ok"),
+    (Playtime(1, {}, "osirion"), Activity({}, {}), {"reload": Rank(None, None, "osirion")}, "ok"),
+    (Playtime(None, {"battle_royale": 0}, "osirion"), Activity({}, {}), {}, "partial"),
+    (Playtime(0, {}, "osirion"), None, None, "partial"),
+    (None, None, {}, "partial"),
+    (None, None, None, "error"),
+])
+async def test_fortnite_import_outcome_does_not_change_what_is_saved(
+    provider_telemetry, playtime, activity, ranks, outcome,
+):
+    snapshot = FortniteSnapshot(EpicAccount("demo", "Demo"), utcnow(), playtime, activity, ranks)
+    store = SimpleNamespace(get=AsyncMock(return_value=None), save=AsyncMock())
+    accounts = GameAccounts(SimpleNamespace(protection=None, fortnite=store), fortnite=AsyncMock(return_value=snapshot))
+    await accounts.fortnite(SimpleNamespace(id=1), "Demo")
+    store.save.assert_awaited_once()
+    assert store.save.await_args.args[1] is snapshot
+    assert_import(provider_telemetry, "fortnite", outcome)
+
+
+@pytest.mark.parametrize(("need_playtime", "need_rank", "seconds", "ranking", "outcome"), [
+    (True, True, dict.fromkeys(MODES, 0), PubgRanking({}, "public"), "ok"),
+    (True, False, dict.fromkeys(MODES, 0), None, "ok"),
+    (False, True, None, PubgRanking({}, "public"), "ok"),
+    (True, False, {"solo": 0}, None, "partial"),
+    (True, True, None, PubgRanking({}, "public"), "partial"),
+    (True, True, dict.fromkeys(MODES, 0), None, "partial"),
+    (True, False, None, PubgRanking({}, "public"), "error"),
+    (False, True, dict.fromkeys(MODES, 0), None, "error"),
+    (True, True, {}, None, "error"),
+])
+async def test_pubg_import_outcome_only_counts_requested_sections(
+    provider_telemetry, need_playtime, need_rank, seconds, ranking, outcome,
+):
+    snapshot = PubgStats(PubgAccount("demo", "Demo", "steam"),
+                         PubgPlaytime(seconds, "public") if seconds is not None else None, ranking)
+    fetch = AsyncMock(return_value=snapshot)
+    accounts = GameAccounts(SimpleNamespace(protection=None), pubg=fetch)
+    assert await accounts.fetchers["pubg"]("steam", "Demo", need_playtime=need_playtime, need_rank=need_rank) is snapshot
+    assert_import(provider_telemetry, "pubg", outcome)
+
+
+async def test_unranked_pubg_refresh_does_not_request_fresh_playtime(provider_telemetry):
+    checked = utcnow()
+    account = SimpleNamespace(details={"shard": "steam"}, display_name="Demo", external_account_id="demo")
+    row = SimpleNamespace(account=account, details={"playtime_at": checked.isoformat()}, checked_at=checked)
+    store = SimpleNamespace(get=AsyncMock(return_value=row), save=AsyncMock())
+    snapshot = PubgStats(PubgAccount("demo", "Demo", "steam"), None, PubgRanking({}, "public"))
+    fetch = AsyncMock(return_value=snapshot)
+    accounts = GameAccounts(SimpleNamespace(protection=None, pubg=store), pubg=fetch)
+    await accounts.pubg(SimpleNamespace(id=1), "steam", "Demo")
+    fetch.assert_awaited_once_with("steam", "Demo", account_id="demo", need_playtime=False, need_rank=True)
+    store.save.assert_awaited_once_with(1, snapshot, expected_checked_at=checked)
+    assert_import(provider_telemetry, "pubg", "ok")
+
+
+@pytest.mark.parametrize(("game", "rank", "matches", "outcome"), [
+    (RiotGame.LEAGUE, None, None, "ok"), (RiotGame.VALORANT, None, 0, "ok"),
+    (RiotGame.VALORANT, "Gold 1", None, "partial"),
+])
+async def test_riot_counts_confirmed_unranked_and_zero_matches_as_valid(provider_telemetry, game, rank, matches, outcome):
+    account = RiotId("Demo", "Test")
+    fetch = AsyncMock(return_value=RiotStats(account, rank, matches, "ranked", "riot", "eu"))
+    accounts = GameAccounts(SimpleNamespace(protection=None), riot=fetch)
+    await accounts.fetch_riot(account, {game: "eu"})
+    assert_import(provider_telemetry, "riot", outcome)
+
+
+@pytest.mark.parametrize(("provider", "snapshot", "outcome"), [
+    ("steam", PublicProfile("demo", "", coverage="library"), "ok"),
+    ("steam", PublicProfile("demo", "", coverage="profile_only"), "partial"),
+    ("deadlock", DeadlockStats(0, None, 0), "ok"),
+    ("deadlock", DeadlockStats(0, None), "partial"),
+    ("deadlock", DeadlockStats(1, None, 2), "partial"),
+    ("faceit", FaceitStats("demo", "Demo", None, 0, 0, 0, None), "ok"),
+    ("faceit", FaceitStats("demo", "Demo", 1, 0, None, None, None), "partial"),
+    ("psn", PsnSnapshot("demo", "Demo", utcnow(), []), "ok"),
+    ("xbox", XboxSnapshot("demo", "Demo", utcnow(), [XboxTitleData(1, "Demo", [], None, minutes=0)]), "ok"),
+])
+async def test_other_provider_imports_distinguish_empty_from_unavailable(provider_telemetry, provider, snapshot, outcome):
+    fetch = AsyncMock(return_value=snapshot)
+    if provider == "steam":
+        run = observed_fetch(provider, fetch, classify=classify_steam)
+    else:
+        run = GameAccounts(SimpleNamespace(protection=None), **{provider: fetch}).fetchers[provider]
+    assert await run("Demo") is snapshot
+    assert_import(provider_telemetry, provider, outcome)
 
 
 async def test_sql_queries_and_real_commit_rollback_are_scoped_to_work_engine(postgres_url):

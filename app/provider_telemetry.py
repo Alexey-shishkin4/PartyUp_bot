@@ -100,7 +100,8 @@ def observe_request(provider, operation, *, log_success=True):
         observation.outcome = "cancelled"
         raise
     except TimeoutError:
-        observation.outcome = "timeout"
+        if observation.outcome is None:
+            observation.outcome = "timeout"
         raise
     finally:
         provider, operation = provider_labels(provider, operation)
@@ -151,12 +152,12 @@ def observe_import(provider, operation="sync"):
                  "outcome": result.outcome, "duration_ms": round(duration * 1000, 3)})
 
 
-def observed_fetch(provider, fetch, *, partial_result=None):
+def observed_fetch(provider, fetch, *, classify=None):
     @wraps(fetch)
     async def run(*args, **kwargs):
         with observe_import(provider) as result:
             snapshot = await fetch(*args, **kwargs)
-            if result is not None and partial_result is not None and partial_result(snapshot):
-                result.outcome = "partial"
+            if result is not None and classify is not None:
+                result.outcome = classify(snapshot, **kwargs)
             return snapshot
     return run

@@ -45,6 +45,7 @@ PSN_RESPONSE_LIMIT = 6 * 1024 * 1024
 PSN_IMPORT_LIMIT = 32 * 1024 * 1024
 TIMEOUT_MESSAGE = "PSN не ответил вовремя. Попробуй обновить позже."
 
+
 def duration_seconds(value):
     match = DURATION.fullmatch(value) if isinstance(value, str) else None
     if match is None or not any(match.groups()):
@@ -80,17 +81,32 @@ def title_data(value):
     )
 
 
+class PsnImportStopped(TimeoutError):
+    def __init__(self, outcome):
+        super().__init__()
+        self.outcome = outcome
+
+
 @dataclass
 class PsnImport:
     deadline: float
     budget: int = PSN_IMPORT_LIMIT
     stopped: Event = field(default_factory=Event)
     started_at: float = field(default_factory=monotonic, init=False)
+    stop_outcome: str = field(default="timeout", init=False)
+
+    def stop(self, outcome):
+        # Only the owning event loop requests stop. Publish the cause before waking the worker.
+        if not self.stopped.is_set():
+            self.stop_outcome = outcome
+            self.stopped.set()
 
     def check_time(self):
         remaining = self.deadline - monotonic()
-        if self.stopped.is_set() or remaining <= 0:
-            raise TimeoutError
+        if self.stopped.is_set():
+            raise PsnImportStopped(self.stop_outcome)
+        if remaining <= 0:
+            raise PsnImportStopped("timeout")
         return remaining
 
 
@@ -111,6 +127,9 @@ class PsnAdapter(HTTPAdapter):
                 return self.buffer_response(request, job, attempt, **kwargs)
             except RejectedBody as error:
                 attempt.outcome = "too_large" if str(error) == "response_too_large" else "invalid_body"
+                raise
+            except PsnImportStopped as error:
+                attempt.outcome = error.outcome
                 raise
             except (RequestsTimeout, UrllibTimeout):
                 attempt.outcome = "timeout"
@@ -178,12 +197,12 @@ class PsnClient:
             async with asyncio.timeout(self.timeout):
                 return await asyncio.shield(work)
         except TimeoutError:
-            job.stopped.set()
+            job.stop("timeout")
             self.operation_timeout_total += 1
             api_issue("psn", "sync", "operation_timeout")
             raise ProviderTimeout(TIMEOUT_MESSAGE) from None
         except asyncio.CancelledError:
-            job.stopped.set()
+            job.stop("cancelled")
             raise
 
     def metrics_snapshot(self):
@@ -197,7 +216,7 @@ class PsnClient:
     def close(self):
         self.closed = True
         if self.current_import is not None:
-            self.current_import.stopped.set()
+            self.current_import.stop("cancelled")
         self.executor.shutdown(wait=False, cancel_futures=True)
         if self.pending is None:
             self.close_session()
@@ -223,6 +242,7 @@ class PsnClient:
         try:
             self.current_import.check_time()
             if self.psn is None:
+                # PSNAWP 3.1.0 creates its session here and authenticates lazily on the first API call.
                 self.psn = PSNAWP(self.npsso)
                 session = self.psn.authenticator.request_builder.session
                 adapter = PsnAdapter(self)
