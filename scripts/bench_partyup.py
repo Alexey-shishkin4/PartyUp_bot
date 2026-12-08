@@ -233,12 +233,18 @@ def percentile_95(values):
     return ordered[math.ceil(0.95 * len(ordered)) - 1]
 
 
+def write_samples(path, samples, sample_type, *, append=False):
+    header = not append or not path.exists()
+    with path.open("a" if append else "w", newline="", encoding="utf-8-sig") as file:
+        writer = csv.DictWriter(file, fieldnames=list(sample_type.__dataclass_fields__))
+        if header:
+            writer.writeheader()
+        writer.writerows(asdict(x) for x in samples)
+
+
 def report(samples, dest, started):
     dest.mkdir(parents=True, exist_ok=True)
-    with (dest / "samples.csv").open("w", newline="", encoding="utf-8-sig") as file:
-        writer = csv.DictWriter(file, fieldnames=list(Sample.__dataclass_fields__))
-        writer.writeheader()
-        writer.writerows(asdict(x) for x in samples)
+    write_samples(dest / "samples.csv", samples, Sample)
     groups = {}
     for sample in samples:
         groups.setdefault((sample.phase, sample.origin, sample.scenario), []).append(sample)

@@ -1,58 +1,41 @@
-"""Load an isolated AltTab dataset via real aiohttp routes and concurrent services."""
+"""Run closed- and open-loop load against a separate AltTab backend process."""
+
 import argparse
 import asyncio
-import csv
-import cProfile
 import hashlib
 import hmac
 import json
 import math
+import os
+import platform
 import random
+import subprocess
+import sys
 import time
 from collections import Counter
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
-from secrets import randbelow, token_urlsafe
+from secrets import token_hex, token_urlsafe
 from time import perf_counter
 from urllib.parse import urlencode
 
 import httpx
-from aiogram import Bot
-from aiohttp import web
-from sqlalchemy import event, func, insert, select
+from prometheus_client import ProcessCollector
+from sqlalchemy import event, func, insert, select, text
 
-from app.config import Settings
 from app.domain.errors import DomainError
-from app.miniapp import create_web_app
-from app.overload import OverloadProtection
-from app.persistence.models import Event, Match, PartyLobby, PartyMember, Reaction, User, UserGame, utcnow
+from app.persistence.models import Event, Match, PartyMember, Reaction, User, UserGame, utcnow
 from app.services.application import Services
-from app.telegram.party_notices import party_notifications
-from app.telegram.polling import profile_alerts
-from scripts.seed_load import BASE, DatasetError, manifest, schema_name, scoped_db, user_row
-from tests.telegram.harness import FakeSession, Harness
+from scripts.bench_partyup import write_samples
+from scripts.bench_workload import MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Workload, prepare, verify_writes
+from scripts.seed_load import DATASETS, DatasetError, as_of, cleanup_dataset, create_dataset, manifest, schema_name, scoped_db, user_row
 
-PREFIX = "/miniapp/api/"
-ROUTES = {
-    "bootstrap": ("GET", "bootstrap"), "feed": ("GET", "feed"), "me": ("GET", "me"),
-    "party": ("GET", "party"), "party-filter": ("GET", "party?game=730"),
-    "party-poll": ("GET", "party?catalog=0"),
-    "notices": ("GET", "party/notices"), "matches": ("GET", "matches"), "patch": ("PATCH", "me"),
-    "party-resize": ("POST", "party/resize/{id}"),
-}
 REQUEST_METRICS = ContextVar("bench_metrics", default=None)
-MIX = ["feed"]*4 + ["party", "party-filter", "bootstrap", "me", "matches", "patch"]
-OVERLOAD_MIX = ["party-poll"] * 5 + ["feed"] * 2 + ["notices"] * 3
-ADMISSION_MIX = ["feed"] * 5 + ["bootstrap", "party-poll", "notices", "me", "patch", "party-resize"]
-MIXES = {"mixed": MIX, "overload-mixed": OVERLOAD_MIX, "admission-mixed": ADMISSION_MIX}
-ROUTE_CLASSES = {
-    "heavy_read": {"feed", "bootstrap", "party", "party-filter", "party-poll"},
-    "light_read": {"notices", "me", "matches"},
-    "critical_write": {"patch", "party-resize"},
-}
-
+MAX_SAMPLES = 1_000_000
+REJECTIONS = {"429", "503"}
 
 @dataclass
 class RequestMetrics:
@@ -102,14 +85,6 @@ def instrument_database(engine):
             metrics.sql_ms += (perf_counter() - context.bench_start) * 1000
 
 
-async def sample_loop_lag(samples, interval=0.01):
-    loop = asyncio.get_running_loop()
-    while True:
-        deadline = loop.time() + interval
-        await asyncio.sleep(interval)
-        samples.append(max(0, loop.time() - deadline) * 1000)
-
-
 def signed(token, tg):
     fields = {"auth_date":str(int(time.time())),"user":json.dumps(
         {"id":tg,"first_name":"Bench","username":f"player{tg}"})}
@@ -119,198 +94,214 @@ def signed(token, tg):
     return {"Authorization":"tma "+urlencode(fields)}
 
 
-@dataclass
-class Sample:
-    scenario: str
-    concurrency: int
-    route: str
-    ms: float
-    status: str
-    ok: bool
-    sql: int | None = None
-    detail: str | None = None
-    sql_ms: float | None = None
-    acquire_ms: float | None = None
-    connection_ms: float | None = None
-    handler_ms: float | None = None
-    response_bytes: int | None = None
-    reason: str | None = None
-
-
 def percentile(values,p):
     return round(sorted(values)[max(0,math.ceil(p*len(values))-1)],3) if values else None
 
 
-async def hit(client,token,tg,route,index,scenario,concurrency,room=None):
-    method,path=ROUTES[route]
-    payload={"bio":f"Synthetic update {index}"} if method=="PATCH" else None
-    if room:
-        lobby, seats = room
-        path = path.format(id=lobby)
-        payload = {"seats": seats}
-    t=perf_counter()
-    metrics={}
-    detail=None
-    response_bytes = None
-    reason = None
+@dataclass
+class Sample:
+    scenario: str
+    concurrency: int
+    index: int
+    route: str
+    scheduled_s: float
+    status: str
+    ok: bool = False
+    ms: float | None = None
+    schedule_lag_ms: float = 0
+    scheduled_latency_ms: float | None = None
+    sent: bool = False
+    completed: bool = False
+    reason: str | None = None
+    response_bytes: int | None = None
+    sql: int | None = None
+    sql_ms: float | None = None
+    acquire_ms: float | None = None
+    connection_ms: float | None = None
+    handler_ms: float | None = None
+    user: int | None = None
+    target: int | None = None
+    result_id: int | None = None
+    retry_after_seconds: int | None = None
+
+
+def quantiles(values):
+    values = sorted(values)
+    return {name: round(values[max(0, math.ceil(value * len(values)) - 1)], 3) if values else None
+            for name, value in (("p50", .5), ("p95", .95), ("p99", .99))}
+
+
+def summarize(samples, offer_seconds, drain_seconds):
+    offered = len(samples)
+    sent = sum(sample.sent for sample in samples)
+    completed = sum(sample.completed for sample in samples)
+    successful = sum(sample.ok for sample in samples)
+    rejected = Counter(sample.status for sample in samples if sample.status in REJECTIONS)
+    drops = Counter(sample.reason for sample in samples if not sample.sent)
+    errors = Counter(sample.status for sample in samples if sample.sent and not sample.ok
+                     and sample.status not in REJECTIONS | {"timeout"})
+    latency = {}
+    for name, group in (("successful", [s for s in samples if s.ok]),
+                        ("rejected", [s for s in samples if s.status in REJECTIONS]),
+                        ("all_sent", [s for s in samples if s.sent])):
+        latency[name] = {"service_ms": quantiles([s.ms for s in group]),
+                         "from_schedule_ms": quantiles([s.scheduled_latency_ms for s in group])}
+    elapsed = max(offer_seconds, drain_seconds, .000001)
+    return {
+        "offered": offered, "sent": sent, "completed": completed, "successful": successful,
+        "offered_rps": round(offered / max(offer_seconds, .000001), 3),
+        "sent_rps": round(sent / elapsed, 3), "completed_rps": round(completed / elapsed, 3),
+        "successful_rps": round(successful / elapsed, 3),
+        "success_pct_of_offered": round(100 * successful / offered, 2) if offered else None,
+        "client_drops": dict(drops), "rejected": {code: rejected[code] for code in sorted(REJECTIONS)},
+        "unexpected_errors": dict(errors), "timeouts": sum(s.status == "timeout" for s in samples),
+        "reasons": dict(Counter(s.reason for s in samples if s.sent and s.reason)), "latency": latency,
+        "schedule_lag_ms": quantiles([s.schedule_lag_ms for s in samples]),
+        "max_schedule_lag_ms": round(max((s.schedule_lag_ms for s in samples), default=0), 3),
+        "offer_seconds": round(offer_seconds, 6), "elapsed_seconds": round(elapsed, 6),
+        "sql_per_success": quantiles([s.sql for s in samples if s.ok and s.sql is not None]),
+        "pool_acquire_ms": quantiles([s.acquire_ms for s in samples if s.ok and s.acquire_ms is not None]),
+        "response_bytes": quantiles([s.response_bytes for s in samples if s.response_bytes is not None]),
+    }
+
+
+def response_ok(route, status, data):
+    if route in {"party-create", "party-join"}:
+        return status == 201 and isinstance(data, dict) and type(data.get("id")) is int
+    if status != 200:
+        return False
+    if route in {"feed", "matches"}:
+        return isinstance(data, list)
+    if not isinstance(data, dict):
+        return False
+    if route in {"party-resize", "party-leave", "party-accept"}:
+        return data.get("ok") is True
+    if route in {"party", "party-filter", "party-poll"}:
+        return "lobbies" in data
+    if route == "bootstrap":
+        return data.get("profile", {}).get("registered") is True
+    if route == "patch":
+        return data.get("saved") is True
+    if route == "me":
+        return data.get("registered") is True
+    if route == "react":
+        return "matched" in data and "feed" in data
+    if route == "telegram":
+        return data.get("outcome") == "handled"
+    return bool(data)
+
+
+async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency):
+    method, path, payload = job.request()
+    sent_at = perf_counter()
+    sample = Sample(scenario, concurrency, job.index, job.route, scheduled - start, "transport_error",
+                    sent=True, schedule_lag_ms=(sent_at - scheduled) * 1000, user=job.user, target=job.target)
+    tag = etags.get(job.actor) if job.route == "party-poll" else None
+    headers = {**auth[job.actor], "If-None-Match": tag} if tag else auth[job.actor]
     try:
-        response=await client.request(method,PREFIX+path,headers=signed(token,tg),json=payload)
-        response_bytes = len(response.content)
-        status=str(response.status_code)
-        reason = response.headers.get("X-AltTab-Reason")
-        if "X-Bench-Metrics" in response.headers:
-            metrics = json.loads(response.headers["X-Bench-Metrics"])
-        ok=response.status_code==200
-        if ok:
-            data=response.json()
-            ok=(isinstance(data,list) if route in {"feed","matches"} else isinstance(data,dict))
-            if route=="patch":
-                ok=ok and data.get("saved") is True
-            elif route=="bootstrap":
-                ok=ok and data.get("profile",{}).get("registered") is True
-            elif route=="me":
-                ok=ok and data.get("registered") is True
-            elif route == "party-resize":
-                ok = ok and data.get("ok") is True
-            elif route.startswith("party"):
-                ok=ok and "lobbies" in data
-            if not ok:
-                status="bad_payload"
-        if not ok:
-            detail=response.text[:300]
-    except (httpx.HTTPError,ValueError) as e:
-        status=type(e).__name__
-        ok=False
-        detail=str(e)[:300]
-    return Sample(scenario,concurrency,route,1000*(perf_counter()-t),status,ok,
-                  detail=detail,response_bytes=response_bytes,reason=reason,**metrics)
+        response = await client.request(method, path, headers=headers, json=payload)
+        sample.completed = True
+        sample.status = str(response.status_code)
+        sample.response_bytes = len(response.content)
+        sample.reason = response.headers.get("X-AltTab-Reason")
+        retry_after = response.headers.get("Retry-After", "")
+        if retry_after.isascii() and retry_after.isdecimal() and len(retry_after) <= 10:
+            sample.retry_after_seconds = int(retry_after)
+        for key, value in json.loads(response.headers.get("X-Bench-Metrics", "{}")).items():
+            if key in RequestMetrics.__dataclass_fields__:
+                setattr(sample, key, value)
+        if response.status_code == 304 and tag:
+            sample.ok = True
+        elif response.is_success:
+            data = response.json()
+            sample.ok = response_ok(job.route, response.status_code, data)
+            if isinstance(data, dict) and type(data.get("id")) is int:
+                sample.result_id = data["id"]
+            if not sample.ok:
+                sample.status = "bad_payload"
+            elif job.route == "party-poll" and (tag := response.headers.get("ETag")):
+                etags[job.actor] = tag
+    except httpx.TimeoutException as error:
+        sample.status, sample.reason = "timeout", type(error).__name__
+    except httpx.HTTPError as error:
+        sample.status, sample.reason = "transport_error", type(error).__name__
+    except ValueError as error:
+        sample.status, sample.reason = "bad_payload", type(error).__name__
+    done = perf_counter()
+    sample.ms = (done - sent_at) * 1000
+    sample.scheduled_latency_ms = (done - scheduled) * 1000
+    return sample
 
 
-def latency_breakdown(samples):
-    good = [sample.ms for sample in samples if sample.ok]
-    rejected = [sample.ms for sample in samples if sample.status in {"429", "503"}]
-    return {"attempts": len(samples), "successes": len(good), "rejected": len(rejected),
-            "success_pct": round(100 * len(good) / len(samples), 2),
-            "errors": dict(Counter(sample.status for sample in samples if not sample.ok)),
-            "reasons": dict(Counter(sample.reason or sample.status for sample in samples if not sample.ok)),
-            **{f"{prefix}{label}_ms": percentile(latencies, quantile)
-               for prefix, latencies in (("", good), ("rejected_", rejected))
-               for label, quantile in (("p50", .5), ("p95", .95), ("p99", .99))}}
-
-
-async def resize_targets(db):
-    async with db.session() as session:
-        return (await session.execute(select(User.telegram_id, PartyLobby.id, PartyMember.seats)
-            .join(PartyLobby, PartyLobby.leader_id == User.id)
-            .join(PartyMember, PartyMember.user_id == User.id)
-            .where(PartyLobby.capacity >= 3, PartyLobby.expires_at > utcnow(),
-                   PartyLobby.id == PartyMember.lobby_id, PartyLobby.id.in_(
-                       select(PartyMember.lobby_id).group_by(PartyMember.lobby_id).having(func.count() == 1),
-                   )).order_by(PartyLobby.id))).all()
-
-
-async def run_load(client,token,actors,args,scenario,concurrency,protection=None,*,recovery=False,rooms=()):
-    rng=random.Random(args.seed)
-    routes = MIXES.get(scenario, [scenario])
+async def run_load(client, token, actors, fixtures, args, scenario, concurrency, *, recovery=False):
+    rng = random.Random(args.seed)
+    choices = MIXES.get(scenario, [scenario])
     rate = None if recovery else args.arrival_rate
-    targets = iter(rooms)
-    plan = []
-    for i in range(16 if recovery else args.requests):
-        route = rng.choice(routes)
-        tg = actors[0] if args.hot_user and not recovery else actors[i % len(actors)]
-        room = None
-        if route == "party-resize":
-            target = next(targets, None)
-            if target is None:
-                raise DatasetError("Not enough live solo lobbies for the resize requests")
-            tg, lobby, seats = target
-            room = (lobby, 2 if seats == 1 else 1)
-        plan.append((route, tg, room))
-    # warm up separately, not included in timing
-    warmup = await asyncio.gather(*(hit(client,token,tg,route,i,scenario,concurrency)
-                                    for i,(route,tg,room) in enumerate(plan[:0 if recovery else min(4,concurrency)])
-                                    if room is None))
-    if protection:
-        for gate in protection.lanes.values():
-            gate.peak_waiting = gate.waiting
-        rejected_before = protection.rejected.copy()
-    next_job=iter(enumerate(plan))
-    samples=[]
-    skipped = 0
-    async def worker():
-        for i,(route,tg,room) in next_job:
-            samples.append(await hit(client,token,tg,route,i,scenario,concurrency,room))
-    async def send(i, route, tg, room):
-        samples.append(await hit(client, token, tg, route, i, scenario, concurrency, room))
-    start=perf_counter()
-    cpu_start = time.process_time()
-    lag = []
-    lag_task = asyncio.create_task(sample_loop_lag(lag))
-    try:
-        if rate is None:
-            await asyncio.gather(*(worker() for _ in range(min(concurrency, len(plan)))))
-        else:
-            pending = set()
-            async with asyncio.TaskGroup() as arrivals:
-                for i, (route, tg, room) in next_job:
-                    await asyncio.sleep(max(0, start + i / rate - perf_counter()))
-                    if len(pending) >= concurrency:
-                        skipped += 1
-                        continue
-                    task = arrivals.create_task(send(i, route, tg, room))
+    duration = None if recovery else args.duration
+    requested = 8 if recovery else args.requests
+    workload = Workload(actors, fixtures, hot=not recovery and (args.hot_user or scenario == "hot-user"))
+    auth = {actor: signed(token, actor) for _, actor in actors}
+    etags = {}
+    samples = []
+    start = perf_counter()
+    deadline = start + duration if duration is not None else None
+
+    def choose(index, scheduled, drop=None):
+        route = rng.choice(choices)
+        job, reason = workload.pick(index, route, scheduled, reserve=not drop)
+        if drop or job is None:
+            samples.append(Sample(scenario, concurrency, index, route, scheduled - start, "client_drop",
+                                  schedule_lag_ms=(perf_counter()-scheduled)*1000, reason=drop or reason))
+            return None
+        return job
+
+    async def send(job, scheduled):
+        sample = await hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
+        workload.retry_after(job, sample.retry_after_seconds, perf_counter())
+        samples.append(sample)
+
+    if rate is None:
+        indexes = count()
+
+        async def worker():
+            for index in indexes:
+                scheduled = perf_counter()
+                if index >= (requested or MAX_SAMPLES) or deadline is not None and scheduled >= deadline:
+                    return
+                if job := choose(index, scheduled):
+                    await send(job, scheduled)
+                elif duration is not None:
+                    await asyncio.sleep(.01)
+
+        async with asyncio.TaskGroup() as running:
+            for _ in range(concurrency):
+                running.create_task(worker())
+    else:
+        arrivals = requested if duration is None else math.ceil(rate * duration)
+        pending = set()
+        async with asyncio.TaskGroup() as running:
+            for index in range(arrivals):
+                scheduled = start + index / rate
+                await asyncio.sleep(max(0, scheduled - perf_counter()))
+                if perf_counter() - scheduled > args.max_schedule_lag:
+                    drop = "scheduler_late"
+                else:
+                    drop = "inflight_limit" if len(pending) >= concurrency else None
+                if job := choose(index, scheduled, drop):
+                    task = running.create_task(send(job, scheduled))
                     pending.add(task)
                     task.add_done_callback(pending.discard)
-    finally:
-        lag_task.cancel()
-        await asyncio.gather(lag_task, return_exceptions=True)
-    elapsed=perf_counter()-start
-    cpu_percent = 100 * (time.process_time() - cpu_start) / elapsed
-    good=[s.ms for s in samples if s.ok]
-    sql=[s.sql for s in samples if s.ok and s.sql is not None]
-    breakdown={}
-    for route in sorted({s.route for s in samples}):
-        subset=[s for s in samples if s.route==route]
-        breakdown[route] = latency_breakdown(subset)
-    classes = {}
-    for category, routes in ROUTE_CLASSES.items():
-        subset = [sample for sample in samples if sample.route in routes]
-        if subset:
-            classes[category] = latency_breakdown(subset)
-    summary=dict(scenario=scenario,concurrency=concurrency,requests=len(samples),successes=len(good),
-                 errors=dict(Counter(s.status for s in samples if not s.ok)),
-                 elapsed_s=round(elapsed,3),rps=round(len(samples)/elapsed,2),
-                 successful_rps=round(len(good)/elapsed,2),
-                 p50_ms=percentile(good,.5),p95_ms=percentile(good,.95),p99_ms=percentile(good,.99),
-                 all_p95_ms=percentile([s.ms for s in samples],.95),
-                 mean_sql=round(sum(sql)/len(sql),2) if sql else None,route_breakdown=breakdown,
-                 class_breakdown=classes)
-    summary.update(
-        arrival_rate=rate, recovery=recovery, offered=len(plan), client_skipped=skipped,
-        offered_rps=round(len(plan) / (len(plan) / rate if rate else elapsed), 2),
-        cpu_percent_one_core=round(cpu_percent, 1),
-        cpu_ms_per_request=round(1000 * (time.process_time() - cpu_start) / len(samples), 3),
-        loop_lag_p95_ms=percentile(lag, .95),
-        loop_lag_max_ms=round(max(lag), 3) if lag else None,
-        warmup_errors=dict(Counter(s.status for s in warmup if not s.ok)),
-    )
-    for metric in ("sql_ms", "acquire_ms", "connection_ms", "handler_ms", "response_bytes"):
-        values = [getattr(s, metric) for s in samples if s.ok and getattr(s, metric) is not None]
-        summary[f"{metric}_p95"] = percentile(values, .95)
-    if protection:
-        summary["admission_peak_queue"] = {name: gate.peak_waiting for name, gate in protection.lanes.items()}
-        summary["rejection_reasons"] = {"/".join(key): count
-                                        for key, count in (protection.rejected - rejected_before).items()}
-    print(json.dumps(summary,ensure_ascii=False),flush=True)
-    return samples,summary
-
-
-async def telegram_load(harness, actors, runtime_counts):
-    for index in count():
-        command = "/plusone" if index % 2 else "/id"
-        await harness.update(actors[index % len(actors)], command)
-        runtime_counts[command] += 1
-        harness.session.calls.clear()
-        await asyncio.sleep(.05)
+    elapsed = perf_counter() - start
+    offer_seconds = duration or (requested / rate if rate is not None else elapsed)
+    result = summarize(samples, offer_seconds, elapsed)
+    by_route = {route: [sample for sample in samples if sample.route == route]
+                for route in {sample.route for sample in samples}}
+    result.update(scenario=scenario, concurrency=concurrency, arrival_rate=rate, recovery=recovery,
+                  sample_limit_reached=rate is None and duration is not None and len(samples) == MAX_SAMPLES,
+                  routes={route: summarize(rows, offer_seconds, elapsed) for route, rows in sorted(by_route.items())},
+                  classes={group: summarize([s for r in routes for s in by_route.get(r, [])], offer_seconds, elapsed)
+                           for group, routes in ROUTE_CLASSES.items() if routes & by_route.keys()})
+    return sorted(samples, key=lambda sample: sample.index), result
 
 
 async def race_users(db,base):
@@ -377,158 +368,294 @@ async def race(db,other,service,client,token,base,number):
     return results
 
 
-async def main(args):
-    if any((args.output / name).exists() for name in ("summary.json", "samples.csv", "cpu.prof")):
-        raise SystemExit("Output already contains benchmark results; choose a fresh directory")
-    db=scoped_db(args.schema)
-    other_db=scoped_db(args.schema)
-    runner=None
-    bot=None
-    samples=[]
-    summaries=[]
-    races=[]
-    data={}
-    started = False
-    runtime_tasks = []
-    runtime_counts = Counter()
-    benchmark_metrics = {}
-    protection = OverloadProtection(Settings(_env_file=None)) if args.protection else None
-    profiler = cProfile.Profile() if args.profile_cpu else None
+def process_resources():
+    values = {sample.name: sample.value for metric in ProcessCollector(registry=None).collect()
+              for sample in metric.samples if sample.name == "process_resident_memory_bytes"}
+    return {"cpu_seconds": time.process_time(), "rss_bytes": values.get("process_resident_memory_bytes")}
+
+
+@asynccontextmanager
+async def backend(args, schema, token, profile=None):
+    command = [sys.executable, "-m", "scripts.bench_runtime", "--schema", schema, "--port", str(args.port),
+               "--metrics-port", str(args.metrics_port), "--provider-delay", str(args.provider_delay)]
+    if args.no_admission:
+        command.append("--no-admission")
+    if profile:
+        command.extend(("--profile", str(profile)))
+    env = {**os.environ, "ALTTAB_BENCH_TOKEN": token, "PYTHONUNBUFFERED": "1"}
+    child = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE, env=env)
     try:
-        data=await manifest(db,args.schema)
-        await manifest(other_db,args.schema)
-        service=Services(db, protection=protection)
-        other=Services(other_db)
-        fake=FakeSession()
-        token="123456789:"+token_urlsafe(32)
-        bot=Bot(token,session=fake)
-        instrument_database(db.engine.sync_engine)
+        yield child
+    finally:
+        child.stdin.close()
+        try:
+            await asyncio.wait_for(child.wait(), timeout=110)
+        except TimeoutError:
+            child.kill()
+            await child.wait()
+            raise RuntimeError("Backend exceeded the graceful shutdown budget") from None
+        if child.returncode:
+            raise RuntimeError(f"Backend exited with code {child.returncode}")
 
-        @web.middleware
-        async def metrics_middleware(request,handler):
-            metrics = RequestMetrics()
-            ctx = REQUEST_METRICS.set(metrics)
-            start = perf_counter()
+
+async def ready(control, child):
+    async with asyncio.timeout(45):
+        while child.returncode is None:
             try:
+                response = await control.get("/__bench/status")
+                if response.status_code == 200:
+                    return response.json()
+            except httpx.TransportError:
+                pass
+            await asyncio.sleep(.1)
+    raise RuntimeError("Backend exited before reporting readiness")
+
+
+async def observe_resources(control, samples):
+    while True:
+        try:
+            state = (await control.get("/__bench/status")).json()
+            samples.append({"backend": state["process"], "generator": process_resources()})
+        except (httpx.TransportError, ValueError):
+            pass
+        await asyncio.sleep(1)
+
+
+def resources(before, after, intermediate, elapsed):
+    cpu_seconds = {who: max(0, after[who]["cpu_seconds"] - before[who]["cpu_seconds"]) for who in ("backend", "generator")}
+    return {who: {"cpu_seconds": cpu_seconds[who], "cpu_percent_one_core": 100 * cpu_seconds[who] / max(.000001, elapsed),
+                  "rss_peak_bytes": max((value for row in [before, *intermediate, after]
+                                         if (value := row[who]["rss_bytes"]) is not None), default=None)}
+            for who in ("backend", "generator")}
+
+
+async def check_prometheus(port):
+    async with httpx.AsyncClient(trust_env=False, timeout=3) as client, asyncio.timeout(12):
+        while True:
+            response = await client.get(f"http://127.0.0.1:{port}/api/v1/query", params={"query": 'up{job="alttab"}'})
+            response.raise_for_status()
+            if any(row["value"][1] == "1" for row in response.json()["data"]["result"]):
+                return True
+            await asyncio.sleep(.5)
+
+
+def commit_sha():
+    if sha := os.environ.get("ALTTAB_BENCH_COMMIT"):
+        return sha
+    return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, check=True, text=True).stdout.strip()
+
+
+def environment():
+    limits = {}
+    for name in ("cpu.max", "memory.max", "cpuset.cpus.effective"):
+        path = Path("/sys/fs/cgroup") / name
+        if path.is_file():
+            limits[name] = path.read_text().strip()
+    dirty = os.environ.get("ALTTAB_BENCH_DIRTY")
+    if dirty is None:
+        dirty = bool(subprocess.run(["git", "status", "--porcelain"], check=True, capture_output=True).stdout)
+    else:
+        dirty = dirty == "1"
+    processor = platform.processor()
+    cpuinfo = Path("/proc/cpuinfo")
+    if not processor and cpuinfo.is_file():
+        processor = next((line.partition(":")[2].strip() for line in cpuinfo.read_text().splitlines()
+                          if line.startswith("model name")), "")
+    return {"commit": commit_sha(), "worktree_dirty": dirty, "platform": platform.platform(), "machine": platform.machine(),
+            "processor": processor, "logical_cpus": os.cpu_count(), "python": platform.python_version(),
+            "container_limits": limits}
+
+
+async def seed_options(args):
+    source = {}
+    if args.schema:
+        db = scoped_db(args.schema)
+        try:
+            source = await manifest(db, args.schema)
+        finally:
+            await db.engine.dispose()
+    users = source["users"] if source else (120 if args.smoke else args.dataset)
+    actors = args.actors or source.get("actors", min(2048, max(48, users // 10)))
+    if not 6 <= actors <= users - 10:
+        raise ValueError("Use at least six load actors and leave at least ten background users")
+    return dict(users=users, actors=actors, games=source.get("games", 30),
+                lobbies=source.get("lobbies", min(users // 10, (users - actors) // 3)), seed=source.get("seed", args.seed),
+                blocks_per_user=source.get("blocks_per_user", 10), reactions=source.get("reactions", 10),
+                batch=source.get("batch", 500), as_of=args.as_of or utcnow().replace(microsecond=0))
+
+
+async def run_case(args, options, scenario, concurrency, number):
+    owner = token_hex(10)
+    schema = f"partyup_load_run_{owner}"
+    data = await create_dataset(argparse.Namespace(**options, schema=schema, owner=owner))
+    data.pop("owner")
+    db = scoped_db(schema)
+    token = "123456789:" + token_urlsafe(32)
+    profile = (args.output / f"backend-{number}.prof") if args.profile_cpu else None
+    try:
+        await manifest(db, schema)
+        async with db.session() as session:
+            postgres = await session.scalar(text("SHOW server_version"))
+        actors, fixtures, acceptances = await prepare(db, data["actors"], set(MIXES.get(scenario, [scenario])), options["as_of"])
+        origin = f"http://127.0.0.1:{args.port}"
+        async with backend(args, schema, token, profile) as child, httpx.AsyncClient(
+            base_url=origin, timeout=3, trust_env=False,
+        ) as control, httpx.AsyncClient(
+            base_url=origin, timeout=args.timeout, trust_env=False,
+            limits=httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency),
+        ) as client:
+            initial = await ready(control, child)
+            required = {"telegram_polling", "profile_alerts", "party_notifications", "database_probe"}
+            if not args.no_admission:
+                required.add("runtime_monitor")
+            if initial["pid"] == os.getpid() or not all(initial["health"]["workers"].get(name) for name in required):
+                raise RuntimeError("Benchmark backend process or worker readiness is invalid")
+            before = {"backend": initial["process"], "generator": process_resources()}
+            readings = []
+            monitor = asyncio.create_task(observe_resources(control, readings))
+            measurement_started = time.time()
+            try:
+                samples, stats = await run_load(client, token, actors, fixtures, args, scenario, concurrency)
+            finally:
+                monitor.cancel()
+                await asyncio.gather(monitor, return_exceptions=True)
+            final = (await control.get("/__bench/status")).json()
+            after = {"backend": final["process"], "generator": process_resources()}
+            measurement_finished = time.time()
+            stats.update(resources=resources(before, after, readings, measurement_finished - measurement_started),
+                         runtime=final["runtime"], pool=final["pool"], measurement_started_epoch=measurement_started,
+                         measurement_finished_epoch=measurement_finished)
+            if args.prometheus_port:
+                stats["prometheus_scraping"] = await check_prometheus(args.prometheus_port)
+            recovery = None
+            recovery_samples = []
+            if args.arrival_rate or scenario == "hot-user" or args.hot_user:
+                recovery_samples, recovery = await run_load(client, token, actors[1:] + actors[:1], fixtures,
+                                                           args, "me", 1, recovery=True)
+            checks = await verify_writes(db, samples, acceptances)
+            races = []
+            if args.race_rounds and number == 1:
+                other_db = scoped_db(schema)
                 try:
-                    response=await handler(request)
-                except web.HTTPException as exc:
-                    metrics.handler_ms = (perf_counter() - start) * 1000
-                    exc.headers["X-Bench-Metrics"] = json.dumps(asdict(metrics))
-                    raise
-                metrics.handler_ms = (perf_counter() - start) * 1000
-                response.headers["X-Bench-Metrics"] = json.dumps(asdict(metrics))
-                return response
-            finally:
-                REQUEST_METRICS.reset(ctx)
+                    service, other = Services(db), Services(other_db)
+                    for offset in range(0, args.race_rounds, args.race_parallel):
+                        races.extend(row for group in await asyncio.gather(*(race(
+                            db, other, service, client, token, 900_000_000_000 + 5 * i, i + 1,
+                        ) for i in range(offset, min(offset + args.race_parallel, args.race_rounds)))) for row in group)
+                finally:
+                    await other_db.engine.dispose()
+        metadata = {"dataset": data, "pool_admission_settings": initial["settings"], "postgresql": postgres,
+                    "backend_pid": initial["pid"], "generator_pid": os.getpid(), "schema": schema,
+                    "workers": initial["health"]["workers"], "workers_drained": True}
+        return samples + recovery_samples, stats, recovery, metadata, checks, races
+    finally:
+        await db.engine.dispose()
+        await cleanup_dataset(schema, owner)
 
-        app=create_web_app(service,bot)
-        app.middlewares.insert(0,metrics_middleware)
-        runner=web.AppRunner(app,access_log=None,handler_cancellation=True)
-        await runner.setup()
-        await web.TCPSite(runner,"127.0.0.1",args.port).start()
-        args.output.mkdir(parents=True, exist_ok=True)
-        started = True
-        actors=[BASE+i for i in range(data["actors"])]
-        if args.runtime_traffic:
-            harness = Harness(service)
-            runtime_tasks = [asyncio.create_task(telegram_load(harness, actors, runtime_counts)),
-                             asyncio.create_task(party_notifications(bot, service.party, protection)),
-                             asyncio.create_task(profile_alerts(bot, service.discovery, protection))]
-        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{args.port}",timeout=args.timeout,
-                limits=httpx.Limits(max_connections=max(args.concurrency),max_keepalive_connections=max(args.concurrency)),
-                trust_env=False) as client:
-            if profiler:
-                profiler.enable()
-            try:
-                for concurrency in args.concurrency:
-                    for scenario in args.scenarios:
-                        rooms = await resize_targets(db) if "party-resize" in MIXES.get(scenario, [scenario]) else ()
-                        rows,summary=await run_load(client,token,actors,args,scenario,concurrency,protection,rooms=rooms)
-                        samples.extend(rows)
-                        summaries.append(summary)
-                if args.arrival_rate:
-                    await asyncio.sleep(1)
-                    recovery = "admission-mixed" if "admission-mixed" in args.scenarios else "overload-mixed"
-                    rooms = await resize_targets(db) if recovery == "admission-mixed" else ()
-                    rows, summary = await run_load(client, token, actors, args, recovery, 1,
-                                                   protection, recovery=True, rooms=rooms)
-                    samples.extend(rows)
-                    summaries.append(summary)
-            finally:
-                if profiler:
-                    profiler.disable()
-                for task in runtime_tasks:
-                    task.cancel()
-                for result in await asyncio.gather(*runtime_tasks, return_exceptions=True):
-                    if isinstance(result, Exception):
-                        raise result
-                benchmark_metrics["pool"] = db.pool_snapshot()
-                if protection:
-                    benchmark_metrics["protection"] = protection.snapshot()
-                    benchmark_metrics["admission_config"] = {
-                        name: {"slots": lane.slots, "queue": lane.queue, "wait_s": lane.wait}
-                        for name, lane in protection.lanes.items()
-                    }
-            if args.race_rounds:
-                base=900_000_000_000+randbelow(1_000_000_000)*1000
-                # Run groups concurrently using bounded independent pools.
-                for offset in range(0,args.race_rounds,args.race_parallel):
-                    rows=await asyncio.gather(*(asyncio.wait_for(race(db,other,service,client,token,base+5*i,i+1),timeout=args.timeout*4)
-                        for i in range(offset,min(offset+args.race_parallel,args.race_rounds))),return_exceptions=True)
-                    for i,row in enumerate(rows):
-                        if isinstance(row,BaseException):
-                            races.append(dict(round=offset+i+1,scenario="setup_or_verification",ok=False,error=type(row).__name__,message=str(row)))
-                        else:
-                            races.extend(row)
-                print(f"Race checks: {sum(r['ok'] for r in races)}/{len(races)} passed",flush=True)
+
+async def main(args):
+    if args.output.exists() and (not args.output.is_dir() or any(args.output.iterdir())):
+        raise SystemExit("Output directory is not empty; choose a fresh path")
+    options = await seed_options(args)
+    manifest_data = {**environment(), "source_schema": args.schema, "workload": {
+        "scenarios": args.scenarios, "concurrency": args.concurrency, "arrival_rate": args.arrival_rate,
+        "requests": args.requests, "duration_seconds": args.duration, "seed": args.seed,
+        "hot_user": args.hot_user, "admission_enabled": not args.no_admission, "profile_cpu": args.profile_cpu,
+        "provider_delay_seconds": args.provider_delay, "request_timeout_seconds": args.timeout,
+        "max_schedule_lag_seconds": args.max_schedule_lag, "workload_warmup_requests": 0,
+    }, "cases": []}
+    args.output.mkdir(parents=True, exist_ok=True)
+    summaries = []
+    csv_path = args.output / "samples.csv"
+    number = 0
+    try:
+        for scenario in args.scenarios:
+            for concurrency in args.concurrency:
+                number += 1
+                rows, metrics, recovery, meta, checks, races = await run_case(args, options, scenario, concurrency, number)
+                manifest_data["cases"].append({**meta, "scenario": scenario, "concurrency": concurrency})
+                if not args.profile_cpu:
+                    write_samples(csv_path, rows, Sample, append=True)
+                    summaries.append({**metrics, "recovery": recovery, "invariants": checks, "race_checks": races})
+                print(f"{scenario} c={concurrency}: {metrics['successful']}/{metrics['offered']} successful", flush=True)
+                if (metrics["unexpected_errors"] or not all(checks.values()) or not all(row["ok"] for row in races)
+                        or args.smoke and not args.arrival_rate and metrics["successful"] != metrics["offered"]
+                        or args.smoke and args.arrival_rate and not (metrics["successful"] and sum(metrics["rejected"].values()))
+                        or recovery is not None and recovery["successful"] != recovery["offered"]):
+                    raise RuntimeError(f"Benchmark checks failed for {scenario}; see summary.json")
+    finally:
+        (args.output / "manifest.json").write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
+        if not args.profile_cpu:
+            (args.output / "summary.json").write_text(json.dumps({"summary": summaries}, indent=2), encoding="utf-8")
+            if not csv_path.exists():
+                write_samples(csv_path, [], Sample)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    dataset = parser.add_mutually_exclusive_group()
+    dataset.add_argument("--schema", type=schema_name, help="Use the parameters of an existing seed manifest")
+    dataset.add_argument("--dataset", type=int, choices=DATASETS, default=1000)
+    request_limit = parser.add_mutually_exclusive_group()
+    request_limit.add_argument("--requests", type=int)
+    request_limit.add_argument("--duration", type=float, help="Duration of the offer window in seconds")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 8, 16, 32])
+    parser.add_argument("--scenarios", nargs="+", choices=[*ROUTES, *MIXES], default=["bootstrap", "feed", "party", "mixed"])
+    parser.add_argument("--hot-user", action="store_true")
+    parser.add_argument("--race-rounds", type=int, default=0)
+    parser.add_argument("--race-parallel", type=int, default=2)
+    parser.add_argument("--port", type=int, default=8875)
+    parser.add_argument("--metrics-port", type=int, default=9464)
+    parser.add_argument("--prometheus-port", type=int)
+    parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--actors", type=int)
+    parser.add_argument("--as-of", type=as_of)
+    parser.add_argument("--profile-cpu", action="store_true", help="Only publish an independent backend profile")
+    parser.add_argument("--no-admission", action="store_true", help="Diagnostic comparison without admission or quotas")
+    parser.add_argument("--protection", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--runtime-traffic", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--arrival-rate", type=float, help="Fixed offered requests per second")
+    parser.add_argument("--max-schedule-lag", type=float, default=.1)
+    parser.add_argument("--provider-delay", type=float, default=.5)
+    parser.add_argument("--smoke", action="store_true", help="120 profiles and short closed/open-loop verification")
+    args = parser.parse_args(argv)
+    if args.requests is None and args.duration is None:
+        args.requests = 128
+    ports = [args.port, args.metrics_port] + ([args.prometheus_port] if args.prometheus_port is not None else [])
+    if (not all(1 <= value <= 512 for value in args.concurrency)
+            or not all(1 <= port <= 65535 for port in ports) or len(set(ports)) != len(ports)
+            or not all(math.isfinite(value) and value > 0 for value in (args.timeout, args.max_schedule_lag))
+            or not math.isfinite(args.provider_delay) or args.provider_delay < 0
+            or not 0 <= args.race_rounds <= 1000 or not 1 <= args.race_parallel <= 16
+            or args.protection and args.no_admission
+            or args.actors is not None and args.actors < 6
+            or args.requests is not None and not 1 <= args.requests <= MAX_SAMPLES
+            or args.duration is not None and not (0 < args.duration <= 3600)
+            or args.arrival_rate is not None and not (0 < args.arrival_rate <= 100000)
+            or args.duration and args.arrival_rate and args.duration * args.arrival_rate > MAX_SAMPLES):
+        parser.error("Invalid benchmark settings")
+    return args
+
+
+async def run(args):
+    if not args.smoke:
+        await main(args)
+        return
+    original = args.output
+    args.concurrency, args.requests, args.duration = [2], 2, None
+    args.scenarios = ["bootstrap", "feed", "party", "party-poll", "patch", "react", "party-create", "party-join",
+                      "party-accept", "party-leave", "party-resize", "telegram", "slow-provider", "mixed"]
+    args.output = original / "closed"
+    await main(args)
+    args.output, args.arrival_rate, args.concurrency = original / "open", 70, [8]
+    args.requests, args.duration, args.scenarios = None, 2.0, ["hot-user"]
+    await main(args)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run(parse_args()))
     except DatasetError as error:
         raise SystemExit(str(error)) from None
-    finally:
-        if runner:
-            await runner.cleanup()
-        if bot:
-            await bot.session.close()
-        await other_db.engine.dispose()
-        await db.engine.dispose()
-        if started:
-            if profiler:
-                profiler.dump_stats(str(args.output / "cpu.prof"))
-            (args.output/"summary.json").write_text(json.dumps({"dataset":data,"schema":args.schema,
-                "hot_user":args.hot_user,"route_seed":args.seed,"profile_cpu":args.profile_cpu,
-                "summary":summaries,"race_checks":races,"runtime_metrics":benchmark_metrics,
-                "telegram_updates":dict(runtime_counts)},ensure_ascii=False,indent=2),encoding="utf-8")
-            with (args.output/"samples.csv").open("w",newline="",encoding="utf-8-sig") as f:
-                writer=csv.DictWriter(f,fieldnames=list(Sample.__dataclass_fields__))
-                writer.writeheader()
-                writer.writerows(asdict(s) for s in samples)
-    allowed = {"429", "503"} if args.protection else set()
-    if (any(not s.ok and s.status not in allowed for s in samples) or any(not r["ok"] for r in races)
-            or any(set(row["warmup_errors"]) - allowed or row["client_skipped"]
-                   or row["recovery"] and row["errors"] for row in summaries)):
-        raise SystemExit(1)
-
-
-if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--schema",type=schema_name,required=True)
-    p.add_argument("--output",type=Path,required=True)
-    p.add_argument("--concurrency",type=int,nargs="+",default=[1,8,16,32])
-    p.add_argument("--requests",type=int,default=128,help="Requests per scenario per concurrency level")
-    p.add_argument("--scenarios",nargs="*",choices=[*ROUTES,*MIXES],default=["bootstrap","feed","party","party-filter","patch","mixed"])
-    p.add_argument("--hot-user",action="store_true",help="All HTTP requests use one user")
-    p.add_argument("--race-rounds",type=int,default=8)
-    p.add_argument("--race-parallel",type=int,default=2)
-    p.add_argument("--port",type=int,default=8875)
-    p.add_argument("--timeout",type=float,default=60)
-    p.add_argument("--seed",type=int,default=42)
-    p.add_argument("--profile-cpu",action="store_true",help="Save cpu.prof; run separately from latency measurements")
-    p.add_argument("--protection", action="store_true", help="Enable real HTTP and Telegram admission and quotas")
-    p.add_argument("--arrival-rate", type=float, help="Fixed HTTP requests per second, independent of responses")
-    p.add_argument("--runtime-traffic", action="store_true", help="Also run Telegram updates and the +1 worker")
-    a=p.parse_args()
-    if not (a.concurrency and all(1<=n<=512 for n in a.concurrency) and 1<=a.requests<=100000
-            and 0<=a.race_rounds<=1000 and 1<=a.race_parallel<=16 and 1<=a.port<=65535 and a.timeout>0
-            and (a.arrival_rate is None or math.isfinite(a.arrival_rate) and a.arrival_rate > 0)):
-        p.error("Invalid load settings")
-    asyncio.run(main(a))
