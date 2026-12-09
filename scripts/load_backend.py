@@ -32,7 +32,7 @@ from app.persistence.models import Event, Match, PartyMember, Reaction, User, Us
 from app.services.application import Services
 from scripts.bench_partyup import write_samples
 from scripts.bench_prometheus import export_phase, wait_for_scrape
-from scripts.bench_workload import MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Job, Workload, prepare, verify_writes
+from scripts.bench_workload import BASELINE_SUITE, MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Job, Workload, prepare, verify_writes
 from scripts.seed_load import (
     BASE, DATASETS, DatasetError, as_of, cleanup_dataset, create_dataset, manifest, schema_name, scoped_db, user_row,
 )
@@ -54,7 +54,7 @@ class RequestMetrics:
     handler_ms: float = 0
 
 
-def instrument_database(engine):
+def instrument_database(engine, explain=None):
     pool = engine.pool
     connect = pool.connect
 
@@ -90,7 +90,10 @@ def instrument_database(engine):
     @event.listens_for(engine, "after_cursor_execute")
     def end_sql(conn, cursor, statement, parameters, context, executemany):
         if (metrics := REQUEST_METRICS.get()) is not None:
-            metrics.sql_ms += (perf_counter() - context.bench_start) * 1000
+            elapsed = perf_counter() - context.bench_start
+            metrics.sql_ms += elapsed * 1000
+            if explain is not None and not executemany:
+                explain(metrics, statement, parameters, elapsed)
 
 
 def signed(token, tg):
@@ -135,6 +138,8 @@ class Sample:
     uncertain_write: bool = False
     recovery: bool = False
     fixture_exhausted: bool = False
+    phase: str | None = None
+    repetition: int = 1
 
     @property
     def failure(self):
@@ -301,20 +306,22 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
     return sample
 
 
-async def run_load(client, token, actors, fixtures, args, scenario, concurrency):
+async def run_load(client, token, actors, fixtures, args, scenario, concurrency, *, workload=None,
+                   index_offset=0, choices=None, etags=None, minimum_window=0):
     rng = random.Random(args.seed)
-    choices = MIXES.get(scenario, [scenario])
+    choices = choices or MIXES.get(scenario, [scenario])
     rate, duration, requested = args.arrival_rate, args.duration, args.requests
-    workload = Workload(actors, fixtures, hot=args.hot_user or scenario == "hot-user")
+    workload = workload or Workload(actors, fixtures, hot=args.hot_user or scenario == "hot-user")
     auth = {actor: signed(token, actor) for _, actor in actors}
-    etags = {}
+    etags = {} if etags is None else etags
     samples = []
     start = perf_counter()
     start_epoch = time.time()
     deadline = start + duration if duration is not None else None
 
     def choose(index, scheduled, drop=None):
-        route = rng.choice(choices)
+        route = choices[index % len(choices)] if scenario == "baseline-suite" else rng.choice(choices)
+        index += index_offset
         job, reason = workload.pick(index, route, scheduled, reserve=not drop)
         if drop or job is None:
             samples.append(Sample(scenario, concurrency, index, route, scheduled - start, "client_drop",
@@ -336,6 +343,8 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency)
                 # Keep smoke requests one-shot while allowing at least one 1 s Prometheus scrape.
                 if getattr(args, "smoke", False) and getattr(args, "prometheus_port", None) and index == 1:
                     await asyncio.sleep(max(0, start + 1.25 - perf_counter()))
+                if minimum_window and index == requested - 1:
+                    await asyncio.sleep(max(0, start + minimum_window - perf_counter()))
                 scheduled = perf_counter()
                 if index >= (requested or MAX_SAMPLES) or deadline is not None and scheduled >= deadline:
                     return
@@ -452,13 +461,15 @@ def process_resources():
 
 
 @asynccontextmanager
-async def backend(args, schema, token, profile=None):
+async def backend(args, schema, token, profile=None, explain=None):
     command = [sys.executable, "-m", "scripts.bench_runtime", "--schema", schema, "--port", str(args.port),
                "--metrics-port", str(args.metrics_port), "--provider-delay", str(args.provider_delay)]
     if args.no_admission:
         command.append("--no-admission")
     if profile:
         command.extend(("--profile", str(profile)))
+    if explain:
+        command.extend(("--explain", str(explain)))
     env = {**os.environ, "ALTTAB_BENCH_TOKEN": token, "PYTHONUNBUFFERED": "1"}
     child = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE, env=env)
     try:
@@ -495,6 +506,19 @@ async def observe_resources(control, samples):
         await asyncio.sleep(1)
 
 
+async def observe_postgres_waits(db, snapshots):
+    while True:
+        async with db.session() as session:
+            rows = (await session.execute(text("""
+                SELECT wait_event_type, wait_event, count(*) FROM pg_stat_activity
+                WHERE datname = current_database() AND pid <> pg_backend_pid()
+                  AND state = 'active' AND wait_event_type IS NOT NULL
+                GROUP BY wait_event_type, wait_event
+            """))).all()
+        snapshots.append({"epoch": time.time(), "active_waits": [list(row) for row in rows]})
+        await asyncio.sleep(.2)
+
+
 def resources(before, after, intermediate, elapsed):
     result = {}
     for who in ("backend", "generator"):
@@ -518,7 +542,8 @@ async def backend_status(control):
     return None
 
 
-async def recovery_checks(client, control, health, db, token, actor, required, started, *, timeout=RECOVERY_TIMEOUT):
+async def recovery_checks(client, control, health, db, token, actor, required, started, *, timeout=RECOVERY_TIMEOUT,
+                          write_index=-1):
     user, telegram = actor
     auth = {telegram: signed(token, telegram)}
     checks = dict.fromkeys(("readiness", "workers", "queues_idle", "pool_idle", "light_read", "heavy_read",
@@ -545,7 +570,7 @@ async def recovery_checks(client, control, health, db, token, actor, required, s
             await asyncio.sleep(.1)
 
     async def probe(route):
-        job = Job(-1, route, telegram, user)
+        job = Job(write_index, route, telegram, user)
         scheduled = perf_counter()
         try:
             sample = await hit(client, auth, {}, job, scheduled, started, "recovery", 1)
@@ -578,7 +603,8 @@ async def recovery_checks(client, control, health, db, token, actor, required, s
                 checks["write_ack"] = (await probe("patch")).ok
                 # Check the resulting state even if the client cannot determine the write outcome.
                 async with db.session() as session:
-                    checks["write_in_database"] = await session.scalar(select(User.bio).where(User.id == user)) == "Synthetic update -1"
+                    bio = await session.scalar(select(User.bio).where(User.id == user))
+                    checks["write_in_database"] = bio == f"Synthetic update {write_index}"
                 await wait_idle()
                 checks["idle_after_probes"] = True
     except TimeoutError:
@@ -636,6 +662,9 @@ async def seed_options(args):
 
 
 async def run_case(args, options, scenario, concurrency, number):
+    if scenario == "baseline-suite" and args.as_of is None:
+        # Keep the generated TTLs relative to the start of each independent seed on long matrices.
+        options = {**options, "as_of": utcnow().replace(microsecond=0)}
     owner = token_hex(10)
     schema = f"partyup_load_run_{owner}"
     data = await create_dataset(argparse.Namespace(**options, schema=schema, owner=owner))
@@ -643,6 +672,7 @@ async def run_case(args, options, scenario, concurrency, number):
     db = scoped_db(schema)
     token = "123456789:" + token_urlsafe(32)
     profile = (args.output / f"backend-{number}.prof") if args.profile_cpu else None
+    explain = (args.output / f"explain-{number}.json") if args.explain_sql else None
     try:
         await manifest(db, schema)
         async with db.session() as session:
@@ -650,13 +680,17 @@ async def run_case(args, options, scenario, concurrency, number):
             recovery_actor = (await session.execute(select(User.id, User.telegram_id).where(
                 User.telegram_id >= BASE + data["actors"], User.active.is_(True),
             ).order_by(User.telegram_id).limit(1))).one()
-        actors, fixtures, acceptances = await prepare(db, data["actors"], set(MIXES.get(scenario, [scenario])), options["as_of"])
+        routes = set(MIXES.get(scenario, [scenario]))
+        if args.explain_sql and scenario in {"party", "party-filter", "party-poll"}:
+            # Use the same roster of prepared lobbies as the baseline suite.
+            routes.add("party-create")
+        actors, fixtures, acceptances = await prepare(db, data["actors"], routes, options["as_of"])
         origin = f"http://127.0.0.1:{args.port}"
         instance = f"127.0.0.1:{args.metrics_port}"
         telemetry_file = Path("prometheus") / f"case-{number:03d}.json"
         prom_context = (httpx.AsyncClient(base_url=f"http://127.0.0.1:{args.prometheus_port}", timeout=3, trust_env=False)
                         if args.prometheus_port else nullcontext())
-        async with backend(args, schema, token, profile) as child, httpx.AsyncClient(
+        async with backend(args, schema, token, profile, explain) as child, httpx.AsyncClient(
             base_url=origin, timeout=3, trust_env=False,
         ) as control, httpx.AsyncClient(
             base_url=origin, timeout=args.timeout, trust_env=False,
@@ -668,44 +702,81 @@ async def run_case(args, options, scenario, concurrency, number):
                 required.add("runtime_monitor")
             if initial["pid"] == os.getpid() or not all(initial["health"]["workers"].get(name) for name in required):
                 raise RuntimeError("Benchmark backend process or worker readiness is invalid")
-            baseline = None
-            if prom is not None:
+            phases = []
+            index_offset = 0
+            baseline_suite = scenario == "baseline-suite"
+            workload = Workload(actors, fixtures) if baseline_suite else None
+            etags = {} if baseline_suite else None
+            warmup = None
+
+            async def measure(name, route, requests=None, choices=None, minimum_window=0):
+                nonlocal index_offset
+                phase_args = args if requests is None else argparse.Namespace(**{**vars(args), "requests": requests})
+                path = (telemetry_file.with_stem(f"{telemetry_file.stem}-{name}") if name else telemetry_file)
+                baseline = None
+                if prom is not None:
+                    try:
+                        baseline = await wait_for_scrape(prom, instance, schema)
+                    except RuntimeError as error:
+                        artifact = args.output / path
+                        artifact.parent.mkdir(parents=True, exist_ok=True)
+                        artifact.write_text(json.dumps({"phase": schema, "valid": False, "ready_scrape_epoch": None,
+                                                        "error": str(error)}), encoding="utf-8")
+                        raise
+                snapshot = await backend_status(control)
+                before = {"epoch": time.time(), "backend": (snapshot or initial)["process"], "generator": process_resources()}
+                readings = []
+                pg_waits = []
+                monitor = asyncio.create_task(observe_resources(control, readings))
+                wait_monitor = asyncio.create_task(observe_postgres_waits(db, pg_waits)) if explain else None
                 try:
-                    baseline = await wait_for_scrape(prom, instance, schema)
-                except RuntimeError as error:
-                    path = args.output / telemetry_file
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text(json.dumps({"phase": schema, "valid": False, "ready_scrape_epoch": None,
-                                                "error": str(error)}), encoding="utf-8")
-                    raise
-            snapshot = await backend_status(control)
-            before = {"epoch": time.time(), "backend": (snapshot or initial)["process"], "generator": process_resources()}
-            readings = []
-            monitor = asyncio.create_task(observe_resources(control, readings))
-            try:
-                samples, stats = await run_load(client, token, actors, fixtures, args, scenario, concurrency)
-            finally:
-                monitor.cancel()
-                await asyncio.gather(monitor, return_exceptions=True)
-            generator_after = process_resources()
-            final = await backend_status(control)
-            after = {"epoch": time.time(), "backend": final["process"] if final else None, "generator": generator_after}
-            start, end = stats["measurement_started_epoch"], stats["measurement_finished_epoch"]
-            stats.update(resources=resources(before, after, readings, end - start), process_samples=[before, *readings, after],
-                         runtime=final["runtime"] if final else None, pool=final["pool"] if final else None)
-            # Export can wait for scrape ingestion while recovery runs, without including recovery samples.
-            finished_at = stats.pop("_finished_at")
-            exporter = (asyncio.create_task(export_phase(prom, instance, schema, start, end, baseline, args.output / telemetry_file))
-                        if prom is not None else None)
-            try:
-                recovery_samples, recovery = await recovery_checks(client, control, health, db, token, recovery_actor,
-                                                                   required, finished_at)
-            finally:
-                if exporter is not None:
-                    stats["prometheus"] = await exporter
-                    stats["prometheus"]["artifact"] = telemetry_file.as_posix()
-                    stats["prometheus_scraping"] = stats["prometheus"]["valid"]
-            checks = await verify_writes(db, samples, acceptances)
+                    samples, stats = await run_load(client, token, actors, fixtures, phase_args, route, concurrency,
+                                                    workload=workload, index_offset=index_offset, choices=choices,
+                                                    etags=etags, minimum_window=minimum_window)
+                finally:
+                    monitor.cancel()
+                    await asyncio.gather(monitor, return_exceptions=True)
+                    if wait_monitor is not None:
+                        wait_monitor.cancel()
+                        await asyncio.gather(wait_monitor, return_exceptions=True)
+                index_offset += stats["offered"]
+                generator_after = process_resources()
+                final = await backend_status(control)
+                after = {"epoch": time.time(), "backend": final["process"] if final else None, "generator": generator_after}
+                start, end = stats["measurement_started_epoch"], stats["measurement_finished_epoch"]
+                stats.update(resources=resources(before, after, readings, end - start), process_samples=[before, *readings, after],
+                             runtime=final["runtime"] if final else None, pool=final["pool"] if final else None, phase=name)
+                if explain:
+                    stats["postgres_wait_samples"] = [sample for sample in pg_waits if start <= sample["epoch"] <= end]
+                # Export can wait for scrape ingestion while recovery runs, without including recovery samples.
+                finished_at = stats.pop("_finished_at")
+                exporter = (asyncio.create_task(export_phase(prom, instance, schema, start, end, baseline, args.output / path))
+                            if prom is not None else None)
+                try:
+                    recovery_samples, recovery = await recovery_checks(client, control, health, db, token, recovery_actor,
+                                                                       required, finished_at, write_index=-len(phases)-1)
+                finally:
+                    if exporter is not None:
+                        stats["prometheus"] = await exporter
+                        stats["prometheus"]["artifact"] = path.as_posix()
+                        stats["prometheus_scraping"] = stats["prometheus"]["valid"]
+                checks = await verify_writes(db, samples, acceptances)
+                phases.append((samples + recovery_samples, stats, recovery, checks))
+
+            if baseline_suite:
+                await measure("cold", scenario, len(BASELINE_SUITE), minimum_window=1.25 if prom else 0)
+                warmup_args = argparse.Namespace(**{**vars(args), "requests": 2 * len(BASELINE_SUITE)})
+                warmup_rows, warmup = await run_load(client, token, actors, fixtures, warmup_args, scenario, concurrency,
+                                                      workload=workload, index_offset=index_offset, etags=etags)
+                index_offset += warmup["offered"]
+                warmup.pop("_finished_at")
+                warmup["invariants"] = await verify_writes(db, warmup_rows, acceptances)
+                await measure("warm", scenario)
+                if args.baseline_mixed_requests:
+                    await measure("mixed", "mixed", args.baseline_mixed_requests,
+                                  choices=[route for route in MIXES["mixed"] if route != "slow-provider"])
+            else:
+                await measure(None, scenario)
             races = []
             if args.race_rounds and number == 1:
                 other_db = scoped_db(schema)
@@ -720,7 +791,9 @@ async def run_case(args, options, scenario, concurrency, number):
         metadata = {"dataset": data, "pool_admission_settings": initial["settings"], "postgresql": postgres,
                     "backend_pid": initial["pid"], "generator_pid": os.getpid(), "schema": schema,
                     "workers": initial["health"]["workers"], "workers_drained": True}
-        return samples + recovery_samples, stats, recovery, metadata, checks, races
+        if warmup:
+            metadata["warmup"] = warmup
+        return phases, metadata, races
     finally:
         await db.engine.dispose()
         await cleanup_dataset(schema, owner)
@@ -734,49 +807,85 @@ async def main(args):
         "scenarios": args.scenarios, "concurrency": args.concurrency, "arrival_rate": args.arrival_rate,
         "requests": args.requests, "duration_seconds": args.duration, "seed": args.seed,
         "hot_user": args.hot_user, "admission_enabled": not args.no_admission, "profile_cpu": args.profile_cpu,
+        "explain_sql": args.explain_sql, "repetitions": args.repetitions,
+        "baseline_snapshot": args.baseline_snapshot,
+        "baseline_mixed_requests": args.baseline_mixed_requests if "baseline-suite" in args.scenarios else 0,
         "provider_delay_seconds": args.provider_delay, "request_timeout_seconds": args.timeout,
-        "max_schedule_lag_seconds": args.max_schedule_lag, "workload_warmup_requests": 0,
+        "max_schedule_lag_seconds": args.max_schedule_lag,
+        "workload_warmup_requests": 2 * len(BASELINE_SUITE) if "baseline-suite" in args.scenarios else 0,
     }, "cases": []}
     args.output.mkdir(parents=True, exist_ok=True)
     summaries = []
     csv_path = args.output / "samples.csv"
     number = 0
+    snapshot = None
+
+    def checkpoint():
+        reports = {"manifest.json": manifest_data}
+        if not args.profile_cpu:
+            reports["summary.json"] = {"summary": summaries}
+        for name, value in reports.items():
+            temporary = args.output / f"{name}.tmp"
+            temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+            temporary.replace(args.output / name)
+
     try:
+        if args.baseline_snapshot:
+            owner = token_hex(10)
+            schema = f"partyup_load_seed_{owner}"
+            await create_dataset(argparse.Namespace(**options, schema=schema, owner=owner))
+            snapshot = (schema, owner)
+            options = {**options, "snapshot": snapshot}
         for scenario in args.scenarios:
-            for concurrency in args.concurrency:
+            for concurrency, repetition in ((c, r) for c in args.concurrency for r in range(1, args.repetitions + 1)):
                 number += 1
-                rows, metrics, recovery, meta, checks, races = await run_case(args, options, scenario, concurrency, number)
-                capacity = capacity_assessment(metrics)
-                failures = []
-                if metrics["unexpected_errors"] or metrics["timeouts"] or metrics["uncertain_writes"]:
-                    failures.append("request_failures")
-                if not all(checks.values()) or not all(row["ok"] for row in races):
-                    failures.append("write_invariants")
-                if not recovery["ok"]:
-                    failures.append("recovery_failed")
-                if metrics.get("prometheus_scraping") is False:
-                    failures.append("prometheus_coverage")
-                if args.smoke and (not capacity["valid"]
-                        or not args.arrival_rate and metrics["successful"] != metrics["offered"]
-                        or args.arrival_rate and not (metrics["successful"] and sum(metrics["rejected"].values()))):
-                    failures.append("smoke_expectations")
-                capacity["reasons"] = list(dict.fromkeys([*capacity["reasons"], *failures]))
-                capacity["valid"] = not capacity["reasons"]
-                manifest_data["cases"].append({**meta, "scenario": scenario, "concurrency": concurrency})
-                if not args.profile_cpu:
-                    write_samples(csv_path, rows, Sample, append=True)
-                    summaries.append({**metrics, "recovery": recovery, "invariants": checks, "race_checks": races,
-                                      "capacity": capacity, "check_failures": failures})
-                print(f"{scenario} c={concurrency}: {metrics['successful']}/{metrics['offered']} successful"
-                      f"{'; capacity invalid: ' + ', '.join(capacity['reasons']) if not capacity['valid'] else ''}", flush=True)
-                if failures:
+                phases, meta, races = await run_case(args, options, scenario, concurrency, number)
+                manifest_data["cases"].append({**meta, "scenario": scenario, "concurrency": concurrency, "repetition": repetition})
+                case_failures = []
+                warmup = meta.get("warmup")
+                for rows, metrics, recovery, checks in phases:
+                    capacity = capacity_assessment(metrics)
+                    failures = []
+                    if metrics["unexpected_errors"] or metrics["timeouts"] or metrics["uncertain_writes"]:
+                        failures.append("request_failures")
+                    if not all(checks.values()) or not all(row["ok"] for row in races):
+                        failures.append("write_invariants")
+                    if not recovery["ok"]:
+                        failures.append("recovery_failed")
+                    if metrics.get("prometheus_scraping") is False:
+                        failures.append("prometheus_coverage")
+                    if warmup and metrics["phase"] != "cold" and (
+                        warmup["unexpected_errors"] or warmup["timeouts"] or warmup["uncertain_writes"]
+                        or not all(warmup["invariants"].values()) or not capacity_assessment(warmup)["valid"]
+                    ):
+                        failures.append("warmup_failed")
+                    if args.smoke and (not capacity["valid"]
+                            or not args.arrival_rate and metrics["successful"] != metrics["offered"]
+                            or args.arrival_rate and not (metrics["successful"] and sum(metrics["rejected"].values()))):
+                        failures.append("smoke_expectations")
+                    capacity["reasons"] = list(dict.fromkeys([*capacity["reasons"], *failures]))
+                    capacity["valid"] = not capacity["reasons"]
+                    if not args.profile_cpu:
+                        for sample in rows:
+                            sample.phase, sample.repetition = metrics["phase"], repetition
+                        write_samples(csv_path, rows, Sample, append=True)
+                        summaries.append({**metrics, "repetition": repetition, "recovery": recovery, "invariants": checks,
+                                          "race_checks": races, "capacity": capacity, "check_failures": failures})
+                    print(f"{metrics['scenario']} {metrics['phase'] or ''} c={concurrency} r={repetition}: "
+                          f"{metrics['successful']}/{metrics['offered']} successful"
+                          f"{'; capacity invalid: ' + ', '.join(capacity['reasons']) if not capacity['valid'] else ''}", flush=True)
+                    case_failures.extend(failures)
+                checkpoint()
+                if case_failures and scenario != "baseline-suite":
                     raise RuntimeError(f"Benchmark checks failed for {scenario}; see summary.json")
     finally:
-        (args.output / "manifest.json").write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")
-        if not args.profile_cpu:
-            (args.output / "summary.json").write_text(json.dumps({"summary": summaries}, indent=2), encoding="utf-8")
-            if not csv_path.exists():
+        try:
+            checkpoint()
+            if not args.profile_cpu and not csv_path.exists():
                 write_samples(csv_path, [], Sample)
+        finally:
+            if snapshot:
+                await cleanup_dataset(*snapshot)
 
 
 def parse_args(argv=None):
@@ -790,6 +899,9 @@ def parse_args(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 8, 16, 32])
     parser.add_argument("--scenarios", nargs="+", choices=[*ROUTES, *MIXES], default=["bootstrap", "feed", "party", "mixed"])
+    parser.add_argument("--repetitions", type=int, default=1)
+    parser.add_argument("--baseline-mixed-requests", type=int, default=192)
+    parser.add_argument("--baseline-snapshot", action="store_true", help="Clone independent schemas from a disposable seed")
     parser.add_argument("--hot-user", action="store_true")
     parser.add_argument("--race-rounds", type=int, default=0)
     parser.add_argument("--race-parallel", type=int, default=2)
@@ -801,6 +913,7 @@ def parse_args(argv=None):
     parser.add_argument("--actors", type=int)
     parser.add_argument("--as-of", type=as_of)
     parser.add_argument("--profile-cpu", action="store_true", help="Only publish an independent backend profile")
+    parser.add_argument("--explain-sql", action="store_true", help="Capture real SELECT plans in a separate diagnostic run")
     parser.add_argument("--no-admission", action="store_true", help="Diagnostic comparison without admission or quotas")
     parser.add_argument("--protection", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-traffic", action="store_true", help=argparse.SUPPRESS)
@@ -819,6 +932,11 @@ def parse_args(argv=None):
             or not 0 <= args.race_rounds <= 1000 or not 1 <= args.race_parallel <= 16
             or args.protection and args.no_admission
             or args.actors is not None and args.actors < 6
+            or not 1 <= args.repetitions <= 10 or not 0 <= args.baseline_mixed_requests <= MAX_SAMPLES
+            or args.explain_sql and (args.profile_cpu or "baseline-suite" in args.scenarios or args.smoke)
+            or args.baseline_snapshot and args.scenarios != ["baseline-suite"]
+            or "baseline-suite" in args.scenarios and (args.arrival_rate or args.duration or args.hot_user or args.profile_cpu
+                or args.requests % len(BASELINE_SUITE) or args.no_admission)
             or args.requests is not None and not 1 <= args.requests <= MAX_SAMPLES
             or args.duration is not None and not (0 < args.duration <= 3600)
             or args.arrival_rate is not None and not (0 < args.arrival_rate <= 100000)

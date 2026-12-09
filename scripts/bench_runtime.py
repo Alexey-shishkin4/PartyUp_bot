@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from dataclasses import asdict
+from pathlib import Path
 from threading import Thread
 from time import perf_counter
 
@@ -32,6 +33,7 @@ from app.telegram.telemetry import update_outcome
 from app.telemetry import Telemetry
 from scripts.load_backend import REQUEST_METRICS, RequestMetrics, instrument_database, process_resources
 from scripts.bench_prometheus import MARKER
+from scripts.bench_explain import ExplainCapture
 from scripts.seed_load import manifest, schema_name, scoped_db
 
 class BenchSettings(Settings):
@@ -124,7 +126,8 @@ async def run_backend(args, settings, db):
     telemetry.bind_runtime(protection, db)
     active = None if args.no_admission else protection
     services = Services(db, protection=active)
-    instrument_database(db.engine.sync_engine)
+    explain = ExplainCapture() if args.explain else None
+    instrument_database(db.engine.sync_engine, explain)
     marker = provider_metrics.set(telemetry.providers)
     stopped = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -172,8 +175,9 @@ async def run_backend(args, settings, db):
             "health": health, "pool": db.pool_snapshot(), "runtime": protection.snapshot() if active else None,
             "process": process_resources(), "pid": os.getpid(),
             "settings": {name: value for name, value in settings.model_dump(mode="json").items()
-                         if name.startswith(("postgres_pool_", "postgres_connect_", "admission_", "quota_", "background_"))
-                         or name in {"postgres_max_overflow", "user_quotas", "telegram_update_concurrency"}},
+                         if name.startswith(("postgres_pool_", "postgres_connect_", "admission_", "user_quota_",
+                                             "ingress_", "background_"))
+                         or name in {"postgres_max_overflow", "telegram_update_concurrency", "telegram_feedback"}},
         }, status=200 if health["ready"] else 503)
 
     async def telegram(request):
@@ -218,6 +222,8 @@ async def run_backend(args, settings, db):
             profiler.dump_stats(args.profile)
     if shutdown.unfinished_workers:
         raise RuntimeError(f"Unfinished benchmark workers: {shutdown.unfinished_workers}")
+    if explain:
+        await explain.save(db, args.explain)
     print("Benchmark workers drained", flush=True)
 
 
@@ -229,4 +235,5 @@ if __name__ == "__main__":
     parser.add_argument("--provider-delay", required=True, type=float)
     parser.add_argument("--no-admission", action="store_true")
     parser.add_argument("--profile")
+    parser.add_argument("--explain", type=Path)
     asyncio.run(serve(parser.parse_args()))

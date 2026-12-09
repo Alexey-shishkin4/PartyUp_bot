@@ -7,7 +7,7 @@ import random
 import re
 from datetime import datetime, timedelta
 
-from sqlalchemy import insert, select, text
+from sqlalchemy import DateTime, insert, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 
@@ -20,6 +20,7 @@ from app.persistence.models import (
 BASE = 810_000_000_000
 MARKER = "alttab_load_manifest"
 DATASETS = (1000, 10000, 50000, 100000)
+SEEDED_TABLES = (User, UserGame, GameAccount, GameStats, Block, Reaction, Match, Event, PartyLobby, PartyMember)
 
 
 class DatasetError(RuntimeError):
@@ -247,6 +248,37 @@ async def seed(db, args):
     return data
 
 
+async def clone_seed(db, args):
+    source, source_owner = args.snapshot
+    source = schema_name(source)
+    origin = scoped_db(source)
+    try:
+        data = await manifest(origin, source)
+    finally:
+        await origin.engine.dispose()
+    if data.get("owner") != source_owner or not source_owner or source == args.schema:
+        raise DatasetError("Benchmark snapshot has no matching ownership token")
+    now = args.as_of or utcnow().replace(microsecond=0)
+    delta = now - datetime.fromisoformat(data["as_of"])
+    copied = {**data, "owner": args.owner, "as_of": now.isoformat()}
+    async with db.engine.begin() as conn:
+        for model in SEEDED_TABLES:
+            table = model.__table__
+            names = [f'"{column.name}"' for column in table.columns]
+            selected = [f"{name} + CAST(:delta AS interval)" if isinstance(column.type, DateTime) else name
+                        for column, name in zip(table.columns, names)]
+            target = f'"{args.schema}"."{table.name}"'
+            await conn.execute(text(f"INSERT INTO {target} ({', '.join(names)}) SELECT {', '.join(selected)} "
+                                    f'FROM "{source}"."{table.name}"'), {"delta": delta})
+            if "id" in table.c and table.c.id.autoincrement is not False and table.c.id.primary_key:
+                await conn.execute(text(f"SELECT setval(pg_get_serial_sequence(:target, 'id'), COALESCE(max(id), 1), "
+                                        f"max(id) IS NOT NULL) FROM {target}"), {"target": target})
+            await conn.execute(text(f"ANALYZE {target}"))
+        await conn.execute(text(f"CREATE TABLE {MARKER} (data jsonb NOT NULL)"))
+        await conn.execute(text(f"INSERT INTO {MARKER} VALUES (CAST(:data AS jsonb))"), {"data": json.dumps(copied)})
+    return copied
+
+
 async def create_dataset(args):
     root = Database(database_url())
     db = scoped_db(args.schema)
@@ -256,7 +288,7 @@ async def create_dataset(args):
             await c.execute(CreateSchema(args.schema))
         created = True
         await db.initialize()
-        data = await seed(db,args)
+        data = await clone_seed(db, args) if getattr(args, "snapshot", None) else await seed(db, args)
         return data
     except BaseException:
         if created:

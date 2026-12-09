@@ -22,7 +22,9 @@ ROUTES = {
     "party-resize": ("POST", "party/resize/{id}"), "slow-provider": ("PUT", "accounts/fortnite"),
     "telegram": ("POST", "/__bench/telegram"),
 }
+BASELINE_SUITE = tuple(name for name in ROUTES if name != "slow-provider")
 MIXES = {
+    "baseline-suite": BASELINE_SUITE,
     "mixed": ["party-poll"] * 5 + ["feed"] * 4 + ["telegram"] * 3 + [
         "party", "party-filter", "bootstrap", "me", "matches", "patch", "notices", "react", "party-create",
         "party-join", "party-accept", "party-leave", "party-resize", "slow-provider",
