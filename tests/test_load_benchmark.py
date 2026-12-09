@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from scripts import bench_prometheus, load_backend, seed_load
+from scripts.bench_stress_workload import STRESS_ROUTES, WRITES, StressActors, stress_plan
 from scripts.bench_workload import Job, Workload
 
 
@@ -76,6 +77,49 @@ def test_capacity_excludes_fixture_exhaustion_sample_cap_and_generator_loss_but_
     assert load_backend.capacity_assessment(result)["reasons"] == [
         "fixture_exhausted", "sample_limit_reached", "generator_overload",
     ]
+
+
+def test_stress_capacity_requires_every_planned_arrival_to_be_sent():
+    good = sample("200", ok=True)
+    paced = sample("client_drop", sent=False, completed=False, reason="user_interval")
+    result = load_backend.summarize([good] * 1200 + [paced], 60, 60)
+    result.update(sample_limit_reached=False, strict_arrivals=True)
+    assert load_backend.capacity_assessment(result)["reasons"] == ["arrival_distribution"]
+
+
+def test_stress_plan_fits_independent_lobby_fixtures_for_full_duration():
+    actors = [(i, i + 100) for i in range(840)]
+    fixtures = {route: [(*actor, index) for index, actor in enumerate(actors[:140])]
+                for route in WRITES if route != "patch"}
+    plan = stress_plan("stress-mixed", 160, 120, 42)
+    assert len(plan) == 19_200 and plan == stress_plan("stress-mixed", 160, 120, 42)
+    assert set(route for route, _ in plan) == STRESS_ROUTES["stress-mixed"]
+    assert sum(route == "party-create" for route, _ in plan) == 96
+    StressActors(actors, fixtures, plan)
+    with pytest.raises(ValueError, match="independent fixtures"):
+        StressActors(actors, {"party-create": fixtures["party-create"][:95]}, plan)
+
+
+def test_isolation_keeps_two_writes_per_second_and_hot_actor_is_separate():
+    for rate in (5, 40, 160):
+        plan = stress_plan("stress-isolation", rate, 60, 42)
+        assert all(sum(route in WRITES for route, _ in plan[start:start+rate]) == 2
+                   for start in range(0, len(plan), rate))
+    actors = [(i, i + 100) for i in range(840)]
+    plan = stress_plan("stress-hot", 20, 4, 42)
+    workload = StressActors(actors, {route: [(*actors[1], 1)] for route in WRITES if route != "patch"}, plan)
+    assert sum(audience == "hot" for _, audience in plan) == 20
+    for index, (route, audience) in enumerate(plan):
+        job, reason = workload.pick(index, route, index / 20)
+        assert reason is None and job.audience == audience
+        assert (job.actor == actors[0][1]) == (audience == "hot")
+
+
+def test_stress_cases_can_share_a_snapshot_without_repeating_other_levels(tmp_path):
+    args = load_backend.parse_args(["--output", str(tmp_path), "--duration", "60", "--baseline-snapshot",
+                                    "--stress-case", "stress-mixed:7.5:3", "--stress-case", "stress-isolation:160"])
+    assert args.scenarios == ["stress-mixed", "stress-isolation"]
+    assert args.stress_case == [("stress-mixed", 7.5, 3), ("stress-isolation", 160., 1)]
 
 
 def test_resize_does_not_reuse_consumed_fixture():

@@ -32,6 +32,7 @@ from app.persistence.models import Event, Match, PartyMember, Reaction, User, Us
 from app.services.application import Services
 from scripts.bench_partyup import write_samples
 from scripts.bench_prometheus import export_phase, wait_for_scrape
+from scripts.bench_stress_workload import STRESS_ROUTES, StressActors, stress_plan
 from scripts.bench_workload import BASELINE_SUITE, MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Job, Workload, prepare, verify_writes
 from scripts.seed_load import (
     BASE, DATASETS, DatasetError, as_of, cleanup_dataset, create_dataset, manifest, schema_name, scoped_db, user_row,
@@ -140,6 +141,7 @@ class Sample:
     fixture_exhausted: bool = False
     phase: str | None = None
     repetition: int = 1
+    audience: str = "ordinary"
 
     @property
     def failure(self):
@@ -223,6 +225,8 @@ def capacity_assessment(stats):
     p95_lag = stats["schedule_lag_ms"]["p95"] or 0
     if drop_fraction >= GENERATOR_DROP_LIMIT or p95_lag > stats.get("schedule_lag_budget_ms", math.inf):
         reasons.append("generator_overload")
+    if stats.get("strict_arrivals") and (drops or stats["client_pacing"]):
+        reasons.append("arrival_distribution")
     if stats["unexpected_errors"] or stats["timeouts"] or stats["uncertain_writes"]:
         reasons.append("request_failures")
     if stats.get("prometheus_scraping") is False:
@@ -307,7 +311,7 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
 
 
 async def run_load(client, token, actors, fixtures, args, scenario, concurrency, *, workload=None,
-                   index_offset=0, choices=None, etags=None, minimum_window=0):
+                   index_offset=0, choices=None, etags=None, minimum_window=0, plan=None):
     rng = random.Random(args.seed)
     choices = choices or MIXES.get(scenario, [scenario])
     rate, duration, requested = args.arrival_rate, args.duration, args.requests
@@ -320,18 +324,21 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
     deadline = start + duration if duration is not None else None
 
     def choose(index, scheduled, drop=None):
-        route = choices[index % len(choices)] if scenario == "baseline-suite" else rng.choice(choices)
+        route, audience = plan[index] if plan else (
+            choices[index % len(choices)] if scenario == "baseline-suite" else rng.choice(choices), "ordinary",
+        )
         index += index_offset
         job, reason = workload.pick(index, route, scheduled, reserve=not drop)
         if drop or job is None:
             samples.append(Sample(scenario, concurrency, index, route, scheduled - start, "client_drop",
                                   schedule_lag_ms=(perf_counter()-scheduled)*1000, reason=drop or reason,
-                                  fixture_exhausted=reason == "fixture_exhausted"))
+                                  fixture_exhausted=reason == "fixture_exhausted", audience=audience))
             return None
         return job
 
     async def send(job, scheduled):
         sample = await hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
+        sample.audience = job.audience
         workload.retry_after(job, sample.retry_after_seconds, perf_counter())
         samples.append(sample)
 
@@ -371,6 +378,8 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
                     task = running.create_task(send(job, scheduled))
                     pending.add(task)
                     task.add_done_callback(pending.discard)
+        if plan:
+            await asyncio.sleep(max(0, deadline - perf_counter()))
     elapsed = perf_counter() - start
     finished_at = start + elapsed
     finish_epoch = time.time()
@@ -387,6 +396,12 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
                            for group, routes in ROUTE_CLASSES.items() if routes & by_route.keys()})
     if rate is not None:
         result["schedule_lag_budget_ms"] = args.max_schedule_lag * 1000
+    if plan:
+        result["strict_arrivals"] = True
+        result["audiences"] = {
+            audience: summarize([s for s in samples if s.audience == audience], offer_seconds, elapsed)
+            for audience in {s.audience for s in samples}
+        }
     return sorted(samples, key=lambda sample: sample.index), result
 
 
@@ -470,6 +485,8 @@ async def backend(args, schema, token, profile=None, explain=None):
         command.extend(("--profile", str(profile)))
     if explain:
         command.extend(("--explain", str(explain)))
+    if getattr(args, "provider_fault", "none") != "none":
+        command.extend(("--provider-fault", args.provider_fault))
     env = {**os.environ, "ALTTAB_BENCH_TOKEN": token, "PYTHONUNBUFFERED": "1"}
     child = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE, env=env)
     try:
@@ -662,7 +679,8 @@ async def seed_options(args):
 
 
 async def run_case(args, options, scenario, concurrency, number):
-    if scenario == "baseline-suite" and args.as_of is None:
+    stress = scenario in STRESS_ROUTES
+    if (scenario == "baseline-suite" or stress) and args.as_of is None:
         # Keep the generated TTLs relative to the start of each independent seed on long matrices.
         options = {**options, "as_of": utcnow().replace(microsecond=0)}
     owner = token_hex(10)
@@ -680,11 +698,14 @@ async def run_case(args, options, scenario, concurrency, number):
             recovery_actor = (await session.execute(select(User.id, User.telegram_id).where(
                 User.telegram_id >= BASE + data["actors"], User.active.is_(True),
             ).order_by(User.telegram_id).limit(1))).one()
-        routes = set(MIXES.get(scenario, [scenario]))
+        routes = set(STRESS_ROUTES.get(scenario, MIXES.get(scenario, [scenario])))
         if args.explain_sql and scenario in {"party", "party-filter", "party-poll"}:
             # Use the same roster of prepared lobbies as the baseline suite.
             routes.add("party-create")
-        actors, fixtures, acceptances = await prepare(db, data["actors"], routes, options["as_of"])
+        actors, fixtures, acceptances = await prepare(db, data["actors"], routes, options["as_of"],
+                                                      reserve_first=scenario == "stress-hot")
+        plan = stress_plan(scenario, args.arrival_rate, args.duration, args.seed) if stress else None
+        stress_actors = StressActors(actors, fixtures, plan) if stress else None
         origin = f"http://127.0.0.1:{args.port}"
         instance = f"127.0.0.1:{args.metrics_port}"
         telemetry_file = Path("prometheus") / f"case-{number:03d}.json"
@@ -731,8 +752,8 @@ async def run_case(args, options, scenario, concurrency, number):
                 wait_monitor = asyncio.create_task(observe_postgres_waits(db, pg_waits)) if explain else None
                 try:
                     samples, stats = await run_load(client, token, actors, fixtures, phase_args, route, concurrency,
-                                                    workload=workload, index_offset=index_offset, choices=choices,
-                                                    etags=etags, minimum_window=minimum_window)
+                                                    workload=stress_actors or workload, index_offset=index_offset,
+                                                    choices=choices, etags=etags, minimum_window=minimum_window, plan=plan)
                 finally:
                     monitor.cancel()
                     await asyncio.gather(monitor, return_exceptions=True)
@@ -746,6 +767,8 @@ async def run_case(args, options, scenario, concurrency, number):
                 start, end = stats["measurement_started_epoch"], stats["measurement_finished_epoch"]
                 stats.update(resources=resources(before, after, readings, end - start), process_samples=[before, *readings, after],
                              runtime=final["runtime"] if final else None, pool=final["pool"] if final else None, phase=name)
+                if stress:
+                    stats["provider_fault"] = args.provider_fault
                 if explain:
                     stats["postgres_wait_samples"] = [sample for sample in pg_waits if start <= sample["epoch"] <= end]
                 # Export can wait for scrape ingestion while recovery runs, without including recovery samples.
@@ -775,6 +798,18 @@ async def run_case(args, options, scenario, concurrency, number):
                 if args.baseline_mixed_requests:
                     await measure("mixed", "mixed", args.baseline_mixed_requests,
                                   choices=[route for route in MIXES["mixed"] if route != "slow-provider"])
+            elif stress:
+                # One warm pass with separate identities and no write fixtures or provider calls.
+                warmup_routes = ["feed", "me", "party", "party-filter", "party-poll", "bootstrap"] * 2
+                warm_options = argparse.Namespace(**{**vars(args), "arrival_rate": None, "duration": None,
+                                                     "requests": len(warmup_routes)})
+                warmup_rows, warmup = await run_load(client, token, actors[-32:], {}, warm_options, "baseline-suite", 1,
+                                                      choices=warmup_routes)
+                warmup.pop("_finished_at")
+                warmup["invariants"] = {}
+                if not all(s.ok for s in warmup_rows):
+                    raise RuntimeError("Stress warmup failed")
+                await measure(None, scenario)
             else:
                 await measure(None, scenario)
             races = []
@@ -811,14 +846,17 @@ async def main(args):
         "baseline_snapshot": args.baseline_snapshot,
         "baseline_mixed_requests": args.baseline_mixed_requests if "baseline-suite" in args.scenarios else 0,
         "provider_delay_seconds": args.provider_delay, "request_timeout_seconds": args.timeout,
+        "provider_fault": args.provider_fault, "stress_rates": args.stress_rates, "stress_cases": args.stress_case,
         "max_schedule_lag_seconds": args.max_schedule_lag,
-        "workload_warmup_requests": 2 * len(BASELINE_SUITE) if "baseline-suite" in args.scenarios else 0,
+        "workload_warmup_requests": (2 * len(BASELINE_SUITE) if "baseline-suite" in args.scenarios else
+                                     12 if set(args.scenarios) <= STRESS_ROUTES.keys() else 0),
     }, "cases": []}
     args.output.mkdir(parents=True, exist_ok=True)
     summaries = []
     csv_path = args.output / "samples.csv"
     number = 0
     snapshot = None
+    invalid_stress = []
 
     def checkpoint():
         reports = {"manifest.json": manifest_data}
@@ -829,6 +867,48 @@ async def main(args):
             temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
             temporary.replace(args.output / name)
 
+    def checkpoint_case(phases, meta, races, scenario, concurrency, repetition):
+        manifest_data["cases"].append({**meta, "scenario": scenario, "concurrency": concurrency, "repetition": repetition, "arrival_rate": args.arrival_rate})
+        case_failures = []
+        warmup = meta.get("warmup")
+        for rows, metrics, recovery, checks in phases:
+            capacity = capacity_assessment(metrics)
+            failures = []
+            if metrics["unexpected_errors"] or metrics["timeouts"] or metrics["uncertain_writes"]:
+                failures.append("request_failures")
+            if not all(checks.values()) or not all(row["ok"] for row in races):
+                failures.append("write_invariants")
+            if not recovery["ok"]:
+                failures.append("recovery_failed")
+            if metrics.get("prometheus_scraping") is False:
+                failures.append("prometheus_coverage")
+            if warmup and metrics["phase"] != "cold" and (
+                warmup["unexpected_errors"] or warmup["timeouts"] or warmup["uncertain_writes"]
+                or not all(warmup["invariants"].values()) or not capacity_assessment(warmup)["valid"]
+            ):
+                failures.append("warmup_failed")
+            if args.smoke and (not capacity["valid"]
+                    or not args.arrival_rate and metrics["successful"] != metrics["offered"]
+                    or args.arrival_rate and not (metrics["successful"] and sum(metrics["rejected"].values()))):
+                failures.append("smoke_expectations")
+            capacity["reasons"] = list(dict.fromkeys([*capacity["reasons"], *failures]))
+            capacity["valid"] = not capacity["reasons"]
+            if scenario in STRESS_ROUTES and not capacity["valid"]:
+                invalid_stress.append(f"{scenario} {metrics['arrival_rate']:g} RPS r={repetition}")
+            if not args.profile_cpu:
+                for sample in rows:
+                    sample.phase, sample.repetition = metrics["phase"], repetition
+                write_samples(csv_path, rows, Sample, append=True)
+                summaries.append({**metrics, "repetition": repetition, "recovery": recovery, "invariants": checks,
+                                  "race_checks": races, "capacity": capacity, "check_failures": failures})
+            level = f"{metrics['arrival_rate']:g} RPS " if scenario in STRESS_ROUTES else ""
+            print(f"{metrics['scenario']} {level}{metrics['phase'] or ''} c={concurrency} r={repetition}: "
+                  f"{metrics['successful']}/{metrics['offered']} successful"
+                  f"{'; capacity invalid: ' + ', '.join(capacity['reasons']) if not capacity['valid'] else ''}", flush=True)
+            case_failures.extend(failures)
+        checkpoint()
+        return case_failures
+
     try:
         if args.baseline_snapshot:
             owner = token_hex(10)
@@ -836,47 +916,15 @@ async def main(args):
             await create_dataset(argparse.Namespace(**options, schema=schema, owner=owner))
             snapshot = (schema, owner)
             options = {**options, "snapshot": snapshot}
-        for scenario in args.scenarios:
-            for concurrency, repetition in ((c, r) for c in args.concurrency for r in range(1, args.repetitions + 1)):
+        stages = args.stress_case or [(scenario, rate, args.repetitions) for scenario in args.scenarios
+                                     for rate in args.stress_rates or [args.arrival_rate]]
+        for scenario, rate, repetitions in stages:
+            args.arrival_rate = rate
+            for concurrency, repetition in ((c, r) for c in args.concurrency for r in range(1, repetitions + 1)):
                 number += 1
                 phases, meta, races = await run_case(args, options, scenario, concurrency, number)
-                manifest_data["cases"].append({**meta, "scenario": scenario, "concurrency": concurrency, "repetition": repetition})
-                case_failures = []
-                warmup = meta.get("warmup")
-                for rows, metrics, recovery, checks in phases:
-                    capacity = capacity_assessment(metrics)
-                    failures = []
-                    if metrics["unexpected_errors"] or metrics["timeouts"] or metrics["uncertain_writes"]:
-                        failures.append("request_failures")
-                    if not all(checks.values()) or not all(row["ok"] for row in races):
-                        failures.append("write_invariants")
-                    if not recovery["ok"]:
-                        failures.append("recovery_failed")
-                    if metrics.get("prometheus_scraping") is False:
-                        failures.append("prometheus_coverage")
-                    if warmup and metrics["phase"] != "cold" and (
-                        warmup["unexpected_errors"] or warmup["timeouts"] or warmup["uncertain_writes"]
-                        or not all(warmup["invariants"].values()) or not capacity_assessment(warmup)["valid"]
-                    ):
-                        failures.append("warmup_failed")
-                    if args.smoke and (not capacity["valid"]
-                            or not args.arrival_rate and metrics["successful"] != metrics["offered"]
-                            or args.arrival_rate and not (metrics["successful"] and sum(metrics["rejected"].values()))):
-                        failures.append("smoke_expectations")
-                    capacity["reasons"] = list(dict.fromkeys([*capacity["reasons"], *failures]))
-                    capacity["valid"] = not capacity["reasons"]
-                    if not args.profile_cpu:
-                        for sample in rows:
-                            sample.phase, sample.repetition = metrics["phase"], repetition
-                        write_samples(csv_path, rows, Sample, append=True)
-                        summaries.append({**metrics, "repetition": repetition, "recovery": recovery, "invariants": checks,
-                                          "race_checks": races, "capacity": capacity, "check_failures": failures})
-                    print(f"{metrics['scenario']} {metrics['phase'] or ''} c={concurrency} r={repetition}: "
-                          f"{metrics['successful']}/{metrics['offered']} successful"
-                          f"{'; capacity invalid: ' + ', '.join(capacity['reasons']) if not capacity['valid'] else ''}", flush=True)
-                    case_failures.extend(failures)
-                checkpoint()
-                if case_failures and scenario != "baseline-suite":
+                case_failures = checkpoint_case(phases, meta, races, scenario, concurrency, repetition)
+                if case_failures and scenario not in STRESS_ROUTES and scenario != "baseline-suite":
                     raise RuntimeError(f"Benchmark checks failed for {scenario}; see summary.json")
     finally:
         try:
@@ -886,6 +934,20 @@ async def main(args):
         finally:
             if snapshot:
                 await cleanup_dataset(*snapshot)
+    if invalid_stress:
+        raise SystemExit(f"Invalid stress cases saved in summary.json: {', '.join(invalid_stress)}")
+
+
+def stress_case(value):
+    scenario, separator, remainder = value.partition(":")
+    rate, _, repetitions = remainder.partition(":")
+    try:
+        rate, repetitions = float(rate), int(repetitions or "1")
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("Use scenario:RPS[:repetitions]") from error
+    if not separator or scenario not in STRESS_ROUTES or not 0 < rate <= 100000 or not 1 <= repetitions <= 10:
+        raise argparse.ArgumentTypeError("Invalid stress case")
+    return scenario, rate, repetitions
 
 
 def parse_args(argv=None):
@@ -898,7 +960,8 @@ def parse_args(argv=None):
     request_limit.add_argument("--duration", type=float, help="Duration of the offer window in seconds")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 8, 16, 32])
-    parser.add_argument("--scenarios", nargs="+", choices=[*ROUTES, *MIXES], default=["bootstrap", "feed", "party", "mixed"])
+    parser.add_argument("--scenarios", nargs="+", choices=[*ROUTES, *MIXES, *STRESS_ROUTES],
+                        default=["bootstrap", "feed", "party", "mixed"])
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--baseline-mixed-requests", type=int, default=192)
     parser.add_argument("--baseline-snapshot", action="store_true", help="Clone independent schemas from a disposable seed")
@@ -918,13 +981,21 @@ def parse_args(argv=None):
     parser.add_argument("--protection", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-traffic", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--arrival-rate", type=float, help="Fixed offered requests per second")
+    parser.add_argument("--stress-rates", type=float, nargs="+", help="Open-loop levels in one disposable stack")
+    parser.add_argument("--stress-case", type=stress_case, action="append", help="Stage as scenario:RPS[:repetitions]")
     parser.add_argument("--max-schedule-lag", type=float, default=.1)
     parser.add_argument("--provider-delay", type=float, default=.5)
+    parser.add_argument("--provider-fault", choices=("none", "timeout", "429"), default="none")
     parser.add_argument("--smoke", action="store_true", help="120 profiles and short closed/open-loop verification")
     args = parser.parse_args(argv)
     if args.requests is None and args.duration is None:
         args.requests = 128
+    if args.stress_case:
+        args.scenarios = list(dict.fromkeys(case[0] for case in args.stress_case))
     ports = [args.port, args.metrics_port] + ([args.prometheus_port] if args.prometheus_port is not None else [])
+    stress = set(args.scenarios) <= STRESS_ROUTES.keys()
+    rates = ([case[1] for case in args.stress_case] if args.stress_case else args.stress_rates
+             or ([args.arrival_rate] if args.arrival_rate is not None else []))
     if (not all(1 <= value <= 512 for value in args.concurrency)
             or not all(1 <= port <= 65535 for port in ports) or len(set(ports)) != len(ports)
             or not all(math.isfinite(value) and value > 0 for value in (args.timeout, args.max_schedule_lag))
@@ -934,13 +1005,20 @@ def parse_args(argv=None):
             or args.actors is not None and args.actors < 6
             or not 1 <= args.repetitions <= 10 or not 0 <= args.baseline_mixed_requests <= MAX_SAMPLES
             or args.explain_sql and (args.profile_cpu or "baseline-suite" in args.scenarios or args.smoke)
-            or args.baseline_snapshot and args.scenarios != ["baseline-suite"]
+            or args.baseline_snapshot and not (stress or args.scenarios == ["baseline-suite"])
+            or bool(set(args.scenarios) & STRESS_ROUTES.keys()) and not stress
+            or args.stress_rates and (not stress or args.arrival_rate is not None)
+            or args.stress_case and (args.stress_rates or args.arrival_rate is not None
+                                    or len({case[:2] for case in args.stress_case}) != len(args.stress_case))
+            or args.provider_fault != "none" and args.scenarios != ["stress-providers"]
+            or stress and (not rates or not args.duration or args.no_admission or args.hot_user or args.smoke
+                           or args.profile_cpu or args.explain_sql or args.race_rounds)
             or "baseline-suite" in args.scenarios and (args.arrival_rate or args.duration or args.hot_user or args.profile_cpu
                 or args.requests % len(BASELINE_SUITE) or args.no_admission)
             or args.requests is not None and not 1 <= args.requests <= MAX_SAMPLES
             or args.duration is not None and not (0 < args.duration <= 3600)
-            or args.arrival_rate is not None and not (0 < args.arrival_rate <= 100000)
-            or args.duration and args.arrival_rate and args.duration * args.arrival_rate > MAX_SAMPLES):
+            or any(not 0 < rate <= 100000 for rate in rates)
+            or args.duration and any(args.duration * rate > MAX_SAMPLES for rate in rates)):
         parser.error("Invalid benchmark settings")
     return args
 

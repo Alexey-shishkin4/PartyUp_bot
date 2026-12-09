@@ -50,6 +50,7 @@ class Job:
     actor: int
     user: int
     target: int | None = None
+    audience: str = "ordinary"
 
     def request(self):
         method, endpoint = ROUTES[self.route]
@@ -117,7 +118,7 @@ class Workload:
             self.next_allowed[key] = max(self.next_allowed.get(key, 0), now + seconds)
 
 
-async def prepare(db, count, routes, now):
+async def prepare(db, count, routes, now, *, reserve_first=False):
     fixtures = {}
     acceptances = {}
     async with db.session.begin() as session:
@@ -126,11 +127,12 @@ async def prepare(db, count, routes, now):
         ).order_by(User.telegram_id))).all()
         if len(actors) != count:
             raise RuntimeError("Benchmark actors do not match the seed manifest")
+        fixture_actors = actors[1:] if reserve_first else actors
         if routes & LOBBY_ROUTES:
-            size = len(actors) // 6
+            size = len(fixture_actors) // 6
             if not size:
                 raise ValueError("Lobby workloads require at least six actors")
-            makers, applicants, leaders, leavers, acceptors, joiners = (actors[i*size:(i+1)*size] for i in range(6))
+            makers, applicants, leaders, leavers, acceptors, joiners = (fixture_actors[i*size:(i+1)*size] for i in range(6))
             lobbies = list(await session.scalars(insert(PartyLobby).returning(
                 PartyLobby.id, sort_by_parameter_order=True), [
                 dict(leader_id=user, game_id=730, capacity=5, description="Synthetic write fixture",
@@ -155,12 +157,12 @@ async def prepare(db, count, routes, now):
                 "party-resize": [(uid, actor, lobby) for (uid, actor), lobby in zip(leaders, lobbies[:size])],
             }
         if "react" in routes:
-            for offset in range(0, len(actors), 300):
+            for offset in range(0, len(fixture_actors), 300):
                 await session.execute(insert(Event), [
-                    dict(actor_id=actor[0], target_id=actors[(i + shift) % len(actors)][0],
+                    dict(actor_id=actor[0], target_id=fixture_actors[(i + shift) % len(fixture_actors)][0],
                          kind="impression", created_at=now)
-                    for i, actor in enumerate(actors[offset:offset+300], offset)
-                    for shift in range(1, min(17, len(actors)))
+                    for i, actor in enumerate(fixture_actors[offset:offset+300], offset)
+                    for shift in range(1, min(17, len(fixture_actors)))
                 ])
     return actors, fixtures, acceptances
 

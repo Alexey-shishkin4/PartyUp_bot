@@ -20,9 +20,10 @@ from aiohttp import web
 from prometheus_client import Gauge
 
 from app.config import Settings
+from app.domain.errors import DomainError
 from app.domain.fortnite import EpicAccount, FortniteSnapshot, Playtime
 from app.miniapp import create_web_app
-from app.overload import OverloadProtection
+from app.overload import OverloadProtection, ProviderTimeout
 from app.persistence.models import utcnow
 from app.provider_telemetry import observe_request, provider_metrics
 from app.services.application import Services
@@ -139,6 +140,13 @@ async def run_backend(args, settings, db):
     async def mock_fortnite(identity, *, account_id=None):
         with observe_request("fortnite-api.com", "stats", log_success=False) as observation:
             await asyncio.sleep(args.provider_delay)
+            if args.provider_fault == "429":
+                observation.status = 429
+                observation.retry_after = 1
+                raise DomainError("Профиль Epic не найден или сервис временно недоступен. Проверь ник и попробуй позже.")
+            if args.provider_fault == "timeout":
+                observation.outcome = "timeout"
+                raise ProviderTimeout("Benchmark provider deadline expired")
             observation.status = 200
         identifier = account_id or hashlib.sha256(identity.encode()).hexdigest()[:32]
         return FortniteSnapshot(EpicAccount(identifier, identity), utcnow(),
@@ -233,6 +241,7 @@ if __name__ == "__main__":
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--metrics-port", required=True, type=int)
     parser.add_argument("--provider-delay", required=True, type=float)
+    parser.add_argument("--provider-fault", choices=("none", "timeout", "429"), default="none")
     parser.add_argument("--no-admission", action="store_true")
     parser.add_argument("--profile")
     parser.add_argument("--explain", type=Path)
