@@ -1060,7 +1060,7 @@ async def run(args):
                       "party-accept", "party-leave", "party-resize", "telegram", "slow-provider", "mixed"]
     args.output = original / "closed"
     await main(args)
-    args.output, args.arrival_rate, args.concurrency = original / "open", 70, [8]
+    args.output, args.arrival_rate, args.concurrency = original / "open", 70, [64]
     args.requests, args.duration, args.scenarios = None, 2.0, ["hot-user"]
     await main(args)
 
