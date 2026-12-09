@@ -89,9 +89,9 @@ class Workload:
         self.positions[route] += 1
         if route in self.fixtures:
             fixtures = self.fixtures[route][:1] if self.hot else self.fixtures[route]
-            if route != "party-resize" and position >= len(fixtures):
+            if position >= len(fixtures):
                 return None, "fixture_exhausted"
-            user, actor, target = fixtures[position % len(fixtures)]
+            user, actor, target = fixtures[position]
         else:
             user, actor = self.actors[0 if self.hot else position % len(self.actors)]
             target = None

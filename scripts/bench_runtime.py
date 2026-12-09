@@ -16,6 +16,7 @@ from aiogram.dispatcher.event.bases import UNHANDLED
 from aiogram.methods import GetMe, GetUpdates, SendMessage, SendPhoto
 from aiogram.types import Message, Update, User
 from aiohttp import web
+from prometheus_client import Gauge
 
 from app.config import Settings
 from app.domain.fortnite import EpicAccount, FortniteSnapshot, Playtime
@@ -30,6 +31,7 @@ from app.telegram.polling import run_polling
 from app.telegram.telemetry import update_outcome
 from app.telemetry import Telemetry
 from scripts.load_backend import REQUEST_METRICS, RequestMetrics, instrument_database, process_resources
+from scripts.bench_prometheus import MARKER
 from scripts.seed_load import manifest, schema_name, scoped_db
 
 class BenchSettings(Settings):
@@ -117,6 +119,7 @@ async def serve(args):
 
 async def run_backend(args, settings, db):
     telemetry = Telemetry()
+    Gauge(MARKER, "Identifies this disposable benchmark backend.", ["phase"], registry=telemetry.registry).labels(args.schema).set(1)
     protection = OverloadProtection(settings, telemetry=telemetry)
     telemetry.bind_runtime(protection, db)
     active = None if args.no_admission else protection
@@ -177,7 +180,10 @@ async def run_backend(args, settings, db):
         update = Update.model_validate(await request.json(), context={"bot": bot})
         outcome = await fake.inject(update)
         status = {"handled": 200, "rejected": 503, "mock_queue_full": 503}.get(outcome, 500)
-        return web.json_response({"outcome": outcome}, status=status)
+        headers = {"X-AltTab-Reason": "telegram_admission", "X-AltTab-Outcome": "rejected"} if outcome == "rejected" else {}
+        if outcome == "mock_queue_full":
+            headers["X-AltTab-Reason"] = outcome
+        return web.json_response({"outcome": outcome}, status=status, headers=headers)
 
     app = create_web_app(services, bot, accounts=dispatcher["registration_accounts"], telemetry=telemetry)
     app.middlewares.insert(0, response_metrics)

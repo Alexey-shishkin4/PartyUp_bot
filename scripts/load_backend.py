@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import count
@@ -25,17 +25,25 @@ from urllib.parse import urlencode
 import httpx
 from prometheus_client import ProcessCollector
 from sqlalchemy import event, func, insert, select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.domain.errors import DomainError
 from app.persistence.models import Event, Match, PartyMember, Reaction, User, UserGame, utcnow
 from app.services.application import Services
 from scripts.bench_partyup import write_samples
-from scripts.bench_workload import MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Workload, prepare, verify_writes
-from scripts.seed_load import DATASETS, DatasetError, as_of, cleanup_dataset, create_dataset, manifest, schema_name, scoped_db, user_row
+from scripts.bench_prometheus import export_phase, wait_for_scrape
+from scripts.bench_workload import MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Job, Workload, prepare, verify_writes
+from scripts.seed_load import (
+    BASE, DATASETS, DatasetError, as_of, cleanup_dataset, create_dataset, manifest, schema_name, scoped_db, user_row,
+)
 
 REQUEST_METRICS = ContextVar("bench_metrics", default=None)
 MAX_SAMPLES = 1_000_000
 REJECTIONS = {"429", "503"}
+ADMISSION_REASONS = {"queue_full", "admission_timeout", "ingress", "preauth_peer", "preauth_global", "quota_store_full"}
+INFRASTRUCTURE_REASONS = {"pool_timeout", "execution_timeout", "body_timeout", "mock_queue_full"}
+GENERATOR_DROP_LIMIT = .01
+RECOVERY_TIMEOUT = 15
 
 @dataclass
 class RequestMetrics:
@@ -123,6 +131,28 @@ class Sample:
     target: int | None = None
     result_id: int | None = None
     retry_after_seconds: int | None = None
+    outcome: str | None = None
+    uncertain_write: bool = False
+    recovery: bool = False
+    fixture_exhausted: bool = False
+
+    @property
+    def failure(self):
+        if self.ok or not self.sent:
+            return None
+        if self.reason in INFRASTRUCTURE_REASONS:
+            return self.reason
+        if self.status in {"timeout", "transport_error"}:
+            return self.status
+        if self.outcome == "unknown":
+            return "uncertain_write"
+        if self.status == "429" and (self.reason, self.outcome) in {(None, None), ("rate_limit", "rejected")}:
+            return "rate_limit"
+        if self.status == "503" and self.outcome == "rejected" and (
+            self.reason in ADMISSION_REASONS or self.route == "telegram" and self.reason == "telegram_admission"
+        ):
+            return "admission"
+        return "service_unavailable" if self.status == "503" else "unexpected_response"
 
 
 def quantiles(values):
@@ -136,13 +166,17 @@ def summarize(samples, offer_seconds, drain_seconds):
     sent = sum(sample.sent for sample in samples)
     completed = sum(sample.completed for sample in samples)
     successful = sum(sample.ok for sample in samples)
-    rejected = Counter(sample.status for sample in samples if sample.status in REJECTIONS)
+    failures = [(sample, sample.failure) for sample in samples if sample.sent and not sample.ok]
+    rejections = [sample for sample, failure in failures if failure in {"admission", "rate_limit"}]
+    rejected = Counter(sample.status for sample in rejections)
     drops = Counter(sample.reason for sample in samples if not sample.sent)
-    errors = Counter(sample.status for sample in samples if sample.sent and not sample.ok
-                     and sample.status not in REJECTIONS | {"timeout"})
+    errors = Counter(sample.status for sample, failure in failures if failure not in {"admission", "rate_limit", "timeout"})
+    infrastructure = Counter(failure for sample, failure in failures if failure in INFRASTRUCTURE_REASONS
+                             or failure in {"service_unavailable", "transport_error", "uncertain_write"}
+                             or sample.status.startswith("5") and failure == "unexpected_response")
     latency = {}
     for name, group in (("successful", [s for s in samples if s.ok]),
-                        ("rejected", [s for s in samples if s.status in REJECTIONS]),
+                        ("rejected", rejections),
                         ("all_sent", [s for s in samples if s.sent])):
         latency[name] = {"service_ms": quantiles([s.ms for s in group]),
                          "from_schedule_ms": quantiles([s.scheduled_latency_ms for s in group])}
@@ -154,6 +188,12 @@ def summarize(samples, offer_seconds, drain_seconds):
         "successful_rps": round(successful / elapsed, 3),
         "success_pct_of_offered": round(100 * successful / offered, 2) if offered else None,
         "client_drops": dict(drops), "rejected": {code: rejected[code] for code in sorted(REJECTIONS)},
+        "http_statuses": dict(Counter(s.status for s in samples if s.completed)),
+        "client_pacing": drops["user_interval"],
+        "generator_drops": drops["scheduler_late"] + drops["inflight_limit"],
+        "fixture_exhausted": sum(s.fixture_exhausted or s.reason == "fixture_exhausted" for s in samples),
+        "infrastructure_errors": dict(infrastructure), "uncertain_writes": sum(s.uncertain_write for s in samples),
+        "pool_timeouts": infrastructure["pool_timeout"], "execution_timeouts": infrastructure["execution_timeout"],
         "unexpected_errors": dict(errors), "timeouts": sum(s.status == "timeout" for s in samples),
         "reasons": dict(Counter(s.reason for s in samples if s.sent and s.reason)), "latency": latency,
         "schedule_lag_ms": quantiles([s.schedule_lag_ms for s in samples]),
@@ -163,6 +203,27 @@ def summarize(samples, offer_seconds, drain_seconds):
         "pool_acquire_ms": quantiles([s.acquire_ms for s in samples if s.ok and s.acquire_ms is not None]),
         "response_bytes": quantiles([s.response_bytes for s in samples if s.response_bytes is not None]),
     }
+
+
+def capacity_assessment(stats):
+    drops = stats["generator_drops"]
+    drop_fraction = drops / max(stats["sent"] + drops, 1)
+    reasons = []
+    if not stats["sent"]:
+        reasons.append("no_sent_requests")
+    if stats["fixture_exhausted"]:
+        reasons.append("fixture_exhausted")
+    if stats["sample_limit_reached"]:
+        reasons.append("sample_limit_reached")
+    p95_lag = stats["schedule_lag_ms"]["p95"] or 0
+    if drop_fraction >= GENERATOR_DROP_LIMIT or p95_lag > stats.get("schedule_lag_budget_ms", math.inf):
+        reasons.append("generator_overload")
+    if stats["unexpected_errors"] or stats["timeouts"] or stats["uncertain_writes"]:
+        reasons.append("request_failures")
+    if stats.get("prometheus_scraping") is False:
+        reasons.append("prometheus_coverage")
+    return {"valid": not reasons, "reasons": reasons, "generator_drop_fraction": drop_fraction,
+            "generator_drop_limit": GENERATOR_DROP_LIMIT}
 
 
 def response_ok(route, status, data):
@@ -193,6 +254,7 @@ def response_ok(route, status, data):
 
 async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency):
     method, path, payload = job.request()
+    mutation = method not in {"GET", "HEAD", "OPTIONS"} and job.route != "telegram"
     sent_at = perf_counter()
     sample = Sample(scenario, concurrency, job.index, job.route, scheduled - start, "transport_error",
                     sent=True, schedule_lag_ms=(sent_at - scheduled) * 1000, user=job.user, target=job.target)
@@ -204,6 +266,10 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
         sample.status = str(response.status_code)
         sample.response_bytes = len(response.content)
         sample.reason = response.headers.get("X-AltTab-Reason")
+        sample.outcome = response.headers.get("X-AltTab-Outcome")
+        sample.uncertain_write = mutation and (sample.outcome == "unknown" or (
+            response.status_code >= 500 and sample.outcome not in {"rejected", "timeout"}
+        ))
         retry_after = response.headers.get("Retry-After", "")
         if retry_after.isascii() and retry_after.isdecimal() and len(retry_after) <= 10:
             sample.retry_after_seconds = int(retry_after)
@@ -223,8 +289,10 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
                 etags[job.actor] = tag
     except httpx.TimeoutException as error:
         sample.status, sample.reason = "timeout", type(error).__name__
+        sample.uncertain_write = mutation and not isinstance(error, (httpx.ConnectTimeout, httpx.PoolTimeout))
     except httpx.HTTPError as error:
         sample.status, sample.reason = "transport_error", type(error).__name__
+        sample.uncertain_write = mutation and not isinstance(error, httpx.ConnectError)
     except ValueError as error:
         sample.status, sample.reason = "bad_payload", type(error).__name__
     done = perf_counter()
@@ -233,17 +301,16 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
     return sample
 
 
-async def run_load(client, token, actors, fixtures, args, scenario, concurrency, *, recovery=False):
+async def run_load(client, token, actors, fixtures, args, scenario, concurrency):
     rng = random.Random(args.seed)
     choices = MIXES.get(scenario, [scenario])
-    rate = None if recovery else args.arrival_rate
-    duration = None if recovery else args.duration
-    requested = 8 if recovery else args.requests
-    workload = Workload(actors, fixtures, hot=not recovery and (args.hot_user or scenario == "hot-user"))
+    rate, duration, requested = args.arrival_rate, args.duration, args.requests
+    workload = Workload(actors, fixtures, hot=args.hot_user or scenario == "hot-user")
     auth = {actor: signed(token, actor) for _, actor in actors}
     etags = {}
     samples = []
     start = perf_counter()
+    start_epoch = time.time()
     deadline = start + duration if duration is not None else None
 
     def choose(index, scheduled, drop=None):
@@ -251,7 +318,8 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
         job, reason = workload.pick(index, route, scheduled, reserve=not drop)
         if drop or job is None:
             samples.append(Sample(scenario, concurrency, index, route, scheduled - start, "client_drop",
-                                  schedule_lag_ms=(perf_counter()-scheduled)*1000, reason=drop or reason))
+                                  schedule_lag_ms=(perf_counter()-scheduled)*1000, reason=drop or reason,
+                                  fixture_exhausted=reason == "fixture_exhausted"))
             return None
         return job
 
@@ -265,6 +333,9 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
 
         async def worker():
             for index in indexes:
+                # Keep smoke requests one-shot while allowing at least one 1 s Prometheus scrape.
+                if getattr(args, "smoke", False) and getattr(args, "prometheus_port", None) and index == 1:
+                    await asyncio.sleep(max(0, start + 1.25 - perf_counter()))
                 scheduled = perf_counter()
                 if index >= (requested or MAX_SAMPLES) or deadline is not None and scheduled >= deadline:
                     return
@@ -292,15 +363,21 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
                     pending.add(task)
                     task.add_done_callback(pending.discard)
     elapsed = perf_counter() - start
+    finished_at = start + elapsed
+    finish_epoch = time.time()
     offer_seconds = duration or (requested / rate if rate is not None else elapsed)
     result = summarize(samples, offer_seconds, elapsed)
     by_route = {route: [sample for sample in samples if sample.route == route]
                 for route in {sample.route for sample in samples}}
-    result.update(scenario=scenario, concurrency=concurrency, arrival_rate=rate, recovery=recovery,
+    result.update(scenario=scenario, concurrency=concurrency, arrival_rate=rate,
+                  measurement_started_epoch=start_epoch, measurement_finished_epoch=finish_epoch,
+                  _finished_at=finished_at,
                   sample_limit_reached=rate is None and duration is not None and len(samples) == MAX_SAMPLES,
                   routes={route: summarize(rows, offer_seconds, elapsed) for route, rows in sorted(by_route.items())},
                   classes={group: summarize([s for r in routes for s in by_route.get(r, [])], offer_seconds, elapsed)
                            for group, routes in ROUTE_CLASSES.items() if routes & by_route.keys()})
+    if rate is not None:
+        result["schedule_lag_budget_ms"] = args.max_schedule_lag * 1000
     return sorted(samples, key=lambda sample: sample.index), result
 
 
@@ -413,30 +490,104 @@ async def ready(control, child):
 
 async def observe_resources(control, samples):
     while True:
-        try:
-            state = (await control.get("/__bench/status")).json()
-            samples.append({"backend": state["process"], "generator": process_resources()})
-        except (httpx.TransportError, ValueError):
-            pass
+        if state := await backend_status(control):
+            samples.append({"epoch": time.time(), "backend": state["process"], "generator": process_resources()})
         await asyncio.sleep(1)
 
 
 def resources(before, after, intermediate, elapsed):
-    cpu_seconds = {who: max(0, after[who]["cpu_seconds"] - before[who]["cpu_seconds"]) for who in ("backend", "generator")}
-    return {who: {"cpu_seconds": cpu_seconds[who], "cpu_percent_one_core": 100 * cpu_seconds[who] / max(.000001, elapsed),
-                  "rss_peak_bytes": max((value for row in [before, *intermediate, after]
-                                         if (value := row[who]["rss_bytes"]) is not None), default=None)}
-            for who in ("backend", "generator")}
+    result = {}
+    for who in ("backend", "generator"):
+        cpu_seconds = max(0, after[who]["cpu_seconds"] - before[who]["cpu_seconds"]) if after[who] else None
+        result[who] = {"cpu_seconds": cpu_seconds,
+                       "cpu_percent_one_core": None if cpu_seconds is None else 100 * cpu_seconds / max(.000001, elapsed),
+                       "rss_peak_bytes": max((row[who]["rss_bytes"] for row in [before, *intermediate, after]
+                                              if row[who] and row[who]["rss_bytes"] is not None), default=None)}
+    return result
 
 
-async def check_prometheus(port):
-    async with httpx.AsyncClient(trust_env=False, timeout=3) as client, asyncio.timeout(12):
+async def backend_status(control):
+    try:
+        response = await control.get("/__bench/status")
+        if response.status_code in {200, 503}:
+            state = response.json()
+            if isinstance(state, dict) and {"health", "pool", "process", "runtime"} <= state.keys():
+                return state
+    except (httpx.HTTPError, ValueError):
+        pass
+    return None
+
+
+async def recovery_checks(client, control, health, db, token, actor, required, started, *, timeout=RECOVERY_TIMEOUT):
+    user, telegram = actor
+    auth = {telegram: signed(token, telegram)}
+    checks = dict.fromkeys(("readiness", "workers", "queues_idle", "pool_idle", "light_read", "heavy_read",
+                            "write_ack", "write_in_database", "idle_after_probes"), False)
+    samples = []
+
+    async def wait_idle():
         while True:
-            response = await client.get(f"http://127.0.0.1:{port}/api/v1/query", params={"query": 'up{job="alttab"}'})
-            response.raise_for_status()
-            if any(row["value"][1] == "1" for row in response.json()["data"]["result"]):
-                return True
-            await asyncio.sleep(.5)
+            state = await backend_status(control)
+            try:
+                response = await health.get("/health/ready")
+                payload = response.json()
+                ready_now = response.status_code == 200 and isinstance(payload, dict) and payload.get("ready") is True
+            except (httpx.HTTPError, ValueError):
+                ready_now = False
+            checks["readiness"] = bool(state and ready_now and state["health"].get("ready"))
+            checks["workers"] = bool(state and all(state["health"]["workers"].get(name) for name in required))
+            checks["pool_idle"] = bool(state and state["pool"].get("checked_out") == 0)
+            checks["queues_idle"] = bool(state and (state["runtime"] is None or all(
+                lane["active"] == lane["waiting"] == 0 for lane in state["runtime"]["lanes"].values()
+            )))
+            if all(checks[key] for key in ("readiness", "workers", "pool_idle", "queues_idle")):
+                return
+            await asyncio.sleep(.1)
+
+    async def probe(route):
+        job = Job(-1, route, telegram, user)
+        scheduled = perf_counter()
+        try:
+            sample = await hit(client, auth, {}, job, scheduled, started, "recovery", 1)
+        except asyncio.CancelledError:
+            done = perf_counter()
+            samples.append(Sample("recovery", 1, len(samples), route, scheduled - started, "timeout",
+                                  sent=True, reason="recovery_deadline", uncertain_write=route == "patch", recovery=True,
+                                  ms=(done - scheduled) * 1000, scheduled_latency_ms=(done - scheduled) * 1000))
+            raise
+        sample.recovery = True
+        sample.index = len(samples)
+        samples.append(sample)
+        return sample
+
+    async def read(route):
+        while True:
+            sample = await probe(route)
+            if sample.failure not in {"admission", "rate_limit"}:
+                return sample.ok
+            await asyncio.sleep(sample.retry_after_seconds or .1)
+
+    failure = None
+    try:
+        async with asyncio.timeout(max(0, timeout - (perf_counter() - started))):
+            await wait_idle()
+            checks["light_read"] = await read("me")
+            if checks["light_read"]:
+                checks["heavy_read"] = await read("feed")
+            if checks["heavy_read"]:
+                checks["write_ack"] = (await probe("patch")).ok
+                # Check the resulting state even if the client cannot determine the write outcome.
+                async with db.session() as session:
+                    checks["write_in_database"] = await session.scalar(select(User.bio).where(User.id == user)) == "Synthetic update -1"
+                await wait_idle()
+                checks["idle_after_probes"] = True
+    except TimeoutError:
+        failure = "deadline"
+    except SQLAlchemyError:
+        failure = "database_check_failed"
+    elapsed = perf_counter() - started
+    return samples, {"ok": all(checks.values()), "seconds": elapsed, "deadline_seconds": timeout,
+                     "checks": checks, "error": failure, "requests": summarize(samples, elapsed, elapsed)}
 
 
 def commit_sha():
@@ -496,42 +647,64 @@ async def run_case(args, options, scenario, concurrency, number):
         await manifest(db, schema)
         async with db.session() as session:
             postgres = await session.scalar(text("SHOW server_version"))
+            recovery_actor = (await session.execute(select(User.id, User.telegram_id).where(
+                User.telegram_id >= BASE + data["actors"], User.active.is_(True),
+            ).order_by(User.telegram_id).limit(1))).one()
         actors, fixtures, acceptances = await prepare(db, data["actors"], set(MIXES.get(scenario, [scenario])), options["as_of"])
         origin = f"http://127.0.0.1:{args.port}"
+        instance = f"127.0.0.1:{args.metrics_port}"
+        telemetry_file = Path("prometheus") / f"case-{number:03d}.json"
+        prom_context = (httpx.AsyncClient(base_url=f"http://127.0.0.1:{args.prometheus_port}", timeout=3, trust_env=False)
+                        if args.prometheus_port else nullcontext())
         async with backend(args, schema, token, profile) as child, httpx.AsyncClient(
             base_url=origin, timeout=3, trust_env=False,
         ) as control, httpx.AsyncClient(
             base_url=origin, timeout=args.timeout, trust_env=False,
             limits=httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency),
-        ) as client:
+        ) as client, httpx.AsyncClient(base_url=f"http://{instance}", timeout=3, trust_env=False) as health, prom_context as prom:
             initial = await ready(control, child)
             required = {"telegram_polling", "profile_alerts", "party_notifications", "database_probe"}
             if not args.no_admission:
                 required.add("runtime_monitor")
             if initial["pid"] == os.getpid() or not all(initial["health"]["workers"].get(name) for name in required):
                 raise RuntimeError("Benchmark backend process or worker readiness is invalid")
-            before = {"backend": initial["process"], "generator": process_resources()}
+            baseline = None
+            if prom is not None:
+                try:
+                    baseline = await wait_for_scrape(prom, instance, schema)
+                except RuntimeError as error:
+                    path = args.output / telemetry_file
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps({"phase": schema, "valid": False, "ready_scrape_epoch": None,
+                                                "error": str(error)}), encoding="utf-8")
+                    raise
+            snapshot = await backend_status(control)
+            before = {"epoch": time.time(), "backend": (snapshot or initial)["process"], "generator": process_resources()}
             readings = []
             monitor = asyncio.create_task(observe_resources(control, readings))
-            measurement_started = time.time()
             try:
                 samples, stats = await run_load(client, token, actors, fixtures, args, scenario, concurrency)
             finally:
                 monitor.cancel()
                 await asyncio.gather(monitor, return_exceptions=True)
-            final = (await control.get("/__bench/status")).json()
-            after = {"backend": final["process"], "generator": process_resources()}
-            measurement_finished = time.time()
-            stats.update(resources=resources(before, after, readings, measurement_finished - measurement_started),
-                         runtime=final["runtime"], pool=final["pool"], measurement_started_epoch=measurement_started,
-                         measurement_finished_epoch=measurement_finished)
-            if args.prometheus_port:
-                stats["prometheus_scraping"] = await check_prometheus(args.prometheus_port)
-            recovery = None
-            recovery_samples = []
-            if args.arrival_rate or scenario == "hot-user" or args.hot_user:
-                recovery_samples, recovery = await run_load(client, token, actors[1:] + actors[:1], fixtures,
-                                                           args, "me", 1, recovery=True)
+            generator_after = process_resources()
+            final = await backend_status(control)
+            after = {"epoch": time.time(), "backend": final["process"] if final else None, "generator": generator_after}
+            start, end = stats["measurement_started_epoch"], stats["measurement_finished_epoch"]
+            stats.update(resources=resources(before, after, readings, end - start), process_samples=[before, *readings, after],
+                         runtime=final["runtime"] if final else None, pool=final["pool"] if final else None)
+            # Export can wait for scrape ingestion while recovery runs, without including recovery samples.
+            finished_at = stats.pop("_finished_at")
+            exporter = (asyncio.create_task(export_phase(prom, instance, schema, start, end, baseline, args.output / telemetry_file))
+                        if prom is not None else None)
+            try:
+                recovery_samples, recovery = await recovery_checks(client, control, health, db, token, recovery_actor,
+                                                                   required, finished_at)
+            finally:
+                if exporter is not None:
+                    stats["prometheus"] = await exporter
+                    stats["prometheus"]["artifact"] = telemetry_file.as_posix()
+                    stats["prometheus_scraping"] = stats["prometheus"]["valid"]
             checks = await verify_writes(db, samples, acceptances)
             races = []
             if args.race_rounds and number == 1:
@@ -573,15 +746,30 @@ async def main(args):
             for concurrency in args.concurrency:
                 number += 1
                 rows, metrics, recovery, meta, checks, races = await run_case(args, options, scenario, concurrency, number)
+                capacity = capacity_assessment(metrics)
+                failures = []
+                if metrics["unexpected_errors"] or metrics["timeouts"] or metrics["uncertain_writes"]:
+                    failures.append("request_failures")
+                if not all(checks.values()) or not all(row["ok"] for row in races):
+                    failures.append("write_invariants")
+                if not recovery["ok"]:
+                    failures.append("recovery_failed")
+                if metrics.get("prometheus_scraping") is False:
+                    failures.append("prometheus_coverage")
+                if args.smoke and (not capacity["valid"]
+                        or not args.arrival_rate and metrics["successful"] != metrics["offered"]
+                        or args.arrival_rate and not (metrics["successful"] and sum(metrics["rejected"].values()))):
+                    failures.append("smoke_expectations")
+                capacity["reasons"] = list(dict.fromkeys([*capacity["reasons"], *failures]))
+                capacity["valid"] = not capacity["reasons"]
                 manifest_data["cases"].append({**meta, "scenario": scenario, "concurrency": concurrency})
                 if not args.profile_cpu:
                     write_samples(csv_path, rows, Sample, append=True)
-                    summaries.append({**metrics, "recovery": recovery, "invariants": checks, "race_checks": races})
-                print(f"{scenario} c={concurrency}: {metrics['successful']}/{metrics['offered']} successful", flush=True)
-                if (metrics["unexpected_errors"] or not all(checks.values()) or not all(row["ok"] for row in races)
-                        or args.smoke and not args.arrival_rate and metrics["successful"] != metrics["offered"]
-                        or args.smoke and args.arrival_rate and not (metrics["successful"] and sum(metrics["rejected"].values()))
-                        or recovery is not None and recovery["successful"] != recovery["offered"]):
+                    summaries.append({**metrics, "recovery": recovery, "invariants": checks, "race_checks": races,
+                                      "capacity": capacity, "check_failures": failures})
+                print(f"{scenario} c={concurrency}: {metrics['successful']}/{metrics['offered']} successful"
+                      f"{'; capacity invalid: ' + ', '.join(capacity['reasons']) if not capacity['valid'] else ''}", flush=True)
+                if failures:
                     raise RuntimeError(f"Benchmark checks failed for {scenario}; see summary.json")
     finally:
         (args.output / "manifest.json").write_text(json.dumps(manifest_data, indent=2), encoding="utf-8")

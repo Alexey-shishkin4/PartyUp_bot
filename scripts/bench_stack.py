@@ -58,7 +58,8 @@ def docker_manifest(output, daemon, postgres, rows):
             ram = [bytes_from_display(row["memory"]) for row in selected]
             case["resources"]["postgres"] = {"samples": len(selected),
                 "mean_cpu_percent_one_core": sum(cpu) / len(cpu) if cpu else None,
-                "memory_peak_bytes": max((value for value in ram if value is not None), default=None)}
+                "memory_peak_bytes": max((value for value in ram if value is not None), default=None),
+                "time_series": selected}
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     (output / "postgres_resources.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
 
@@ -100,6 +101,7 @@ def main():
             postgres = json.loads(docker("docker", "inspect", "--format",
               '{"nano_cpus":{{.HostConfig.NanoCpus}},"memory_bytes":{{.HostConfig.Memory}}}',
               container, quiet=True).stdout)
+            docker(*compose, "exec", "-T", "driver", "mkdir", "-p", OUT, env=env)
             stop, rows = Event(), []
             sampler = Thread(target=sample_postgres, args=(container, stop, rows), daemon=True)
             sampler.start()
@@ -110,9 +112,11 @@ def main():
             finally:
                 stop.set()
                 sampler.join(timeout=9)
-            output.mkdir(parents=True, exist_ok=True)
-            docker(*compose, "cp", f"driver:{OUT}/.", str(output), env=env)
-            docker_manifest(output, daemon, postgres, rows)
+                failed = sys.exception() is not None
+                output.mkdir(parents=True, exist_ok=True)
+                copied = docker(*compose, "cp", f"driver:{OUT}/.", str(output), env=env, check=not failed)
+                if not copied.returncode:
+                    docker_manifest(output, daemon, postgres, rows)
             if code:
                 raise SystemExit(code)
         finally:
