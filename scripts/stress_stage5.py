@@ -10,10 +10,8 @@ from pathlib import Path
 from statistics import median
 
 from scripts.baseline_stage5 import histogram_p95, latency, percentile
-from scripts.bench_workload import LOBBY_ROUTES
-
-SLO_MS = {**dict.fromkeys(("me", "notices", "matches"), 175), **dict.fromkeys(LOBBY_ROUTES | {"patch"}, 400),
-          **dict.fromkeys(("feed", "bootstrap", "react"), 600), **dict.fromkeys(("party", "party-filter", "party-poll"), 300)}
+from scripts.bench_stress_policy import SLO_MS, assess_stress, is_admission_rejection
+from scripts.bench_stress_workload import STRESS_ROUTES
 
 
 def http_rows(path):
@@ -81,6 +79,10 @@ def read_cases(directory):
         raise ValueError(f"Expected one stress phase per case in {directory}")
     reader = http_rows(directory / "samples.csv")
     for case, meta in zip(cases, manifest["cases"]):
+        if "experiment" not in case:
+            case["experiment"], case["backend_checks"] = assess_stress(
+                case["capacity"], case["check_failures"], case.get("prometheus_scraping"),
+            )
         rows = list(islice(reader, case["offered"]))
         identity = case["scenario"], str(case["repetition"])
         if (len(rows) != case["offered"] or sum(row["sent"] == "True" for row in rows) != case["sent"]
@@ -94,7 +96,8 @@ def read_cases(directory):
         case["telemetry"] = telemetry(directory / case["prometheus"]["artifact"])
         case["client_quantiles"] = {
             "successful_ms": latency(values([row for row in rows if row["ok"] == "True"], "ms")),
-            "rejected_ms": latency(values([row for row in rows if row["outcome"] == "rejected" and row["status"] in {"429", "503"}], "ms")),
+            "rejected_ms": latency(values([row for row in rows if is_admission_rejection(row["status"], row["reason"], row["outcome"], row["route"])
+                                           and row.get("expected_provider_fault") != "True"], "ms")),
             "schedule_ms": latency(values(rows, "schedule_lag_ms")),
         }
         attributed = [row for row in rows if row["ok"] == "True" and row["route"] != "telegram"]
@@ -141,30 +144,48 @@ def summarize(directories):
             if compared is not None and compared != current:
                 raise ValueError(f"Incomparable test environments: {directory}")
             compared = current
-            key = (case["dataset"], case["scenario"], case["arrival_rate"], case["provider_fault"], case["provider_delay"])
+            key = (case["dataset"], case["scenario"], case["arrival_rate"], case["provider_fault"], case["provider_delay"],
+                   case["offer_seconds"], case["concurrency"], meta["dataset"]["actors"], manifest["workload"]["seed"])
             groups[key].append((case, samples))
     result = []
     for key, cases in sorted(groups.items()):
-        dataset, scenario, rate, fault, delay = key
+        dataset, scenario, rate, fault, delay, duration, concurrency, actors, seed = key
         route_rows = defaultdict(list)
-        only_valid = [case for case, _ in cases if case["capacity"]["valid"]]
+        only_valid = [case for case, _ in cases if case["experiment"]["valid"]]
         for case, samples in cases:
-            if case["capacity"]["valid"]:
+            if case["experiment"]["valid"]:
                 for row in samples:
                     route_rows[row["route"]].append(row)
         routes = {route: limits(route, rows) for route, rows in sorted(route_rows.items())}
         failed = [name for name, row in routes.items() if row["latency_target_ms"] and (
             row["success_fraction"] < .99 or not row["below_latency_target"]
         )]
-        insufficient = [name for name, row in routes.items() if row["latency_target_ms"] and not row["latency_ms"]["p95"]]
-        candidate = len(only_valid) == len(cases) and all(
-            case["successful"] >= .99 * case["offered"] and case["recovery"]["seconds"] <= 3
+        missing = sorted((STRESS_ROUTES[scenario] & SLO_MS.keys()) - routes.keys())
+        insufficient = sorted(set(missing) | {name for name, row in routes.items()
+                              if row["latency_target_ms"] and row["latency_ms"]["p95"] is None})
+        # Check every repetition, not just the pooled route statistics.
+        per_run_failed = []
+        for case, samples in cases:
+            by_route = defaultdict(list)
+            for row in samples:
+                by_route[row["route"]].append(row)
+            for name, rows in by_route.items():
+                stats = limits(name, rows)
+                if name in SLO_MS and (stats["success_fraction"] < .99 or not stats["below_latency_target"]):
+                    per_run_failed.append({"repetition": case["repetition"], "route": name})
+        candidate = bool(only_valid) and len(only_valid) == len(cases) and all(
+            case["backend_checks"]["ok"] and case["experiment"]["telemetry_complete"]
+            and case["successful"] >= .99 * case["offered"] and case["recovery"]["seconds"] <= 3
             and not case["unhealthy_samples"] for case in only_valid
-        ) and not failed
+        ) and not failed and not per_run_failed and not missing
         result.append({"dataset": dataset, "scenario": scenario, "rate": rate, "provider_fault": fault, "provider_delay": delay,
+                       "duration_seconds": duration, "concurrency": concurrency, "actors": actors, "seed": seed,
                        "valid_repetitions": len(only_valid), "repetitions": len(cases), "empirical_slo_met": candidate,
                        "confirmed_slo_met": candidate and not insufficient and len(only_valid) >= 3,
-                       "failed_routes": failed, "low_sample_routes": insufficient, "routes": routes,
+                       "failed_routes": failed, "per_run_failed_routes": per_run_failed,
+                       "low_sample_routes": insufficient, "routes": routes,
+                       "backend_failed_repetitions": sum(not case["backend_checks"]["ok"] for case in only_valid),
+                       "expected_provider_failures": sum(case.get("expected_provider_failures", 0) for case in only_valid),
                        "median_valid_goodput": median([case["successful_rps"] for case in only_valid]) if only_valid else None,
                        "cases": [case for case, _ in cases]})
     return {"environment": compared, "groups": result}
@@ -178,13 +199,13 @@ def markdown(result):
         samples = [value for case in cases if (value := metric(case)) is not None]
         return median(samples) if samples else None
 
-    lines = ["## Realistic mixed", "", "В таблице медианы по валидным повторам. Счётчики суммированы по тем же повторам.", "",
+    lines = ["## Realistic mixed", "", "В таблице медианы по измерительно валидным повторам, включая отказы backend. Счётчики суммированы по тем же повторам.", "",
              "| Анкет | Цель, RPS | Валидно | Offered / sent | Sent / success RPS | Успех, % | p50 / p95 / p99, мс | 429 / 503 |",
              "|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for row in result["groups"]:
         if row["scenario"] != "stress-mixed":
             continue
-        valid = [case for case in row["cases"] if case["capacity"]["valid"]]
+        valid = [case for case in row["cases"] if case["experiment"]["valid"]]
         prefix = f"| {row['dataset']} | {row['rate']:g} | {len(valid)}/{len(row['cases'])} |"
         if not valid:
             lines.append(f"{prefix} — | — | — | — | — |")
@@ -213,7 +234,7 @@ def plot(result, path):
         xs = [row["rate"] for row in points]
         goodput.plot(xs, [row["median_valid_goodput"] for row in points], "o-", label=f"{dataset:,}")
         quantiles = [[case["client_quantiles"]["successful_ms"]["p95"] for case in row["cases"]
-                      if case["capacity"]["valid"] and case["client_quantiles"]["successful_ms"]["p95"] is not None]
+                      if case["experiment"]["valid"] and case["client_quantiles"]["successful_ms"]["p95"] is not None]
                      for row in points]
         delay.plot(xs, [median(samples) if samples else None for samples in quantiles], "o-", label=f"{dataset:,}")
     goodput.set(title="AltTab Stage 5.3 · open-loop realistic mixed", ylabel="Successful requests / s")

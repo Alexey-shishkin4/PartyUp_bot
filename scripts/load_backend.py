@@ -32,6 +32,7 @@ from app.persistence.models import Event, Match, PartyMember, Reaction, User, Us
 from app.services.application import Services
 from scripts.bench_partyup import write_samples
 from scripts.bench_prometheus import export_phase, wait_for_scrape
+from scripts.bench_stress_policy import account_state, assess_stress, expected_fault
 from scripts.bench_stress_workload import STRESS_ROUTES, StressActors, stress_plan
 from scripts.bench_workload import BASELINE_SUITE, MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Job, Workload, prepare, verify_writes
 from scripts.seed_load import (
@@ -53,6 +54,7 @@ class RequestMetrics:
     acquire_ms: float = 0
     connection_ms: float = 0
     handler_ms: float = 0
+    injected_fault: str | None = None
 
 
 def instrument_database(engine, explain=None):
@@ -142,11 +144,15 @@ class Sample:
     phase: str | None = None
     repetition: int = 1
     audience: str = "ordinary"
+    injected_fault: str | None = None
+    expected_provider_fault: bool = False
 
     @property
     def failure(self):
         if self.ok or not self.sent:
             return None
+        if self.expected_provider_fault:
+            return "expected_provider_fault"
         if self.reason in INFRASTRUCTURE_REASONS:
             return self.reason
         if self.status in {"timeout", "transport_error"}:
@@ -177,7 +183,7 @@ def summarize(samples, offer_seconds, drain_seconds):
     rejections = [sample for sample, failure in failures if failure in {"admission", "rate_limit"}]
     rejected = Counter(sample.status for sample in rejections)
     drops = Counter(sample.reason for sample in samples if not sample.sent)
-    errors = Counter(sample.status for sample, failure in failures if failure not in {"admission", "rate_limit", "timeout"})
+    errors = Counter(sample.status for sample, failure in failures if failure not in {"admission", "rate_limit", "timeout", "expected_provider_fault"})
     infrastructure = Counter(failure for sample, failure in failures if failure in INFRASTRUCTURE_REASONS
                              or failure in {"service_unavailable", "transport_error", "uncertain_write"}
                              or sample.status.startswith("5") and failure == "unexpected_response")
@@ -200,6 +206,8 @@ def summarize(samples, offer_seconds, drain_seconds):
         "generator_drops": drops["scheduler_late"] + drops["inflight_limit"],
         "fixture_exhausted": sum(s.fixture_exhausted or s.reason == "fixture_exhausted" for s in samples),
         "infrastructure_errors": dict(infrastructure), "uncertain_writes": sum(s.uncertain_write for s in samples),
+        "unexpected_uncertain_writes": sum(s.uncertain_write and not s.expected_provider_fault for s in samples),
+        "expected_provider_failures": sum(s.expected_provider_fault for s in samples),
         "pool_timeouts": infrastructure["pool_timeout"], "execution_timeouts": infrastructure["execution_timeout"],
         "unexpected_errors": dict(errors), "timeouts": sum(s.status == "timeout" for s in samples),
         "reasons": dict(Counter(s.reason for s in samples if s.sent and s.reason)), "latency": latency,
@@ -227,7 +235,8 @@ def capacity_assessment(stats):
         reasons.append("generator_overload")
     if stats.get("strict_arrivals") and (drops or stats["client_pacing"]):
         reasons.append("arrival_distribution")
-    if stats["unexpected_errors"] or stats["timeouts"] or stats["uncertain_writes"]:
+    if (stats["unexpected_errors"] or stats["timeouts"]
+            or stats.get("unexpected_uncertain_writes", stats["uncertain_writes"])):
         reasons.append("request_failures")
     if stats.get("prometheus_scraping") is False:
         reasons.append("prometheus_coverage")
@@ -261,7 +270,7 @@ def response_ok(route, status, data):
     return bool(data)
 
 
-async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency):
+async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency, *, provider_fault="none"):
     method, path, payload = job.request()
     mutation = method not in {"GET", "HEAD", "OPTIONS"} and job.route != "telegram"
     sent_at = perf_counter()
@@ -285,6 +294,9 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
         for key, value in json.loads(response.headers.get("X-Bench-Metrics", "{}")).items():
             if key in RequestMetrics.__dataclass_fields__:
                 setattr(sample, key, value)
+        sample.expected_provider_fault = expected_fault(
+            job.route, provider_fault, sample.injected_fault, sample.status, sample.reason, sample.outcome,
+        )
         if response.status_code == 304 and tag:
             sample.ok = True
         elif response.is_success:
@@ -296,6 +308,9 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
                 sample.status = "bad_payload"
             elif job.route == "party-poll" and (tag := response.headers.get("ETag")):
                 etags[job.actor] = tag
+        if job.route == "slow-provider" and provider_fault != "none" and sample.ok:
+            # A configured fault must never silently become a successful import.
+            sample.ok = False
     except httpx.TimeoutException as error:
         sample.status, sample.reason = "timeout", type(error).__name__
         sample.uncertain_write = mutation and not isinstance(error, (httpx.ConnectTimeout, httpx.PoolTimeout))
@@ -337,7 +352,8 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
         return job
 
     async def send(job, scheduled):
-        sample = await hit(client, auth, etags, job, scheduled, start, scenario, concurrency)
+        sample = await hit(client, auth, etags, job, scheduled, start, scenario, concurrency,
+                           provider_fault=getattr(args, "provider_fault", "none"))
         sample.audience = job.audience
         workload.retry_after(job, sample.retry_after_seconds, perf_counter())
         samples.append(sample)
@@ -809,7 +825,14 @@ async def run_case(args, options, scenario, concurrency, number):
                 warmup["invariants"] = {}
                 if not all(s.ok for s in warmup_rows):
                     raise RuntimeError("Stress warmup failed")
+                fault_users = [user for user, _ in actors]
+                if args.provider_fault != "none":
+                    fault_state = await account_state(db, fault_users)
                 await measure(None, scenario)
+                if args.provider_fault != "none":
+                    rows, _, _, checks = phases[-1]
+                    checks["provider_fault_observed"] = any(row.expected_provider_fault for row in rows)
+                    checks["provider_no_write"] = fault_state == await account_state(db, fault_users)
             else:
                 await measure(None, scenario)
             races = []
@@ -874,7 +897,8 @@ async def main(args):
         for rows, metrics, recovery, checks in phases:
             capacity = capacity_assessment(metrics)
             failures = []
-            if metrics["unexpected_errors"] or metrics["timeouts"] or metrics["uncertain_writes"]:
+            if (metrics["unexpected_errors"] or metrics["timeouts"]
+                    or metrics.get("unexpected_uncertain_writes", metrics["uncertain_writes"])):
                 failures.append("request_failures")
             if not all(checks.values()) or not all(row["ok"] for row in races):
                 failures.append("write_invariants")
@@ -893,6 +917,9 @@ async def main(args):
                 failures.append("smoke_expectations")
             capacity["reasons"] = list(dict.fromkeys([*capacity["reasons"], *failures]))
             capacity["valid"] = not capacity["reasons"]
+            if scenario in STRESS_ROUTES:
+                experiment, backend_checks = assess_stress(capacity, failures, metrics.get("prometheus_scraping"))
+                metrics.update(experiment=experiment, backend_checks=backend_checks)
             if scenario in STRESS_ROUTES and not capacity["valid"]:
                 invalid_stress.append(f"{scenario} {metrics['arrival_rate']:g} RPS r={repetition}")
             if not args.profile_cpu:

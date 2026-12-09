@@ -140,6 +140,9 @@ async def run_backend(args, settings, db):
     async def mock_fortnite(identity, *, account_id=None):
         with observe_request("fortnite-api.com", "stats", log_success=False) as observation:
             await asyncio.sleep(args.provider_delay)
+            if args.provider_fault != "none":
+                if (metrics := REQUEST_METRICS.get()) is not None:
+                    metrics.injected_fault = args.provider_fault
             if args.provider_fault == "429":
                 observation.status = 429
                 observation.retry_after = 1
