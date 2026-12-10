@@ -9,6 +9,7 @@ from app.domain.games import FORTNITE_GAME_ID
 from app.persistence.models import (
     Block, GameAccount, GameStats, PartyLobby, PartyMember, PartyNotice, PartyOffer, PsnTitle, User, UserGame, XboxTitle,
 )
+from app.services.party_queries import public_rooms
 from app.services.party_search import PartyFinder
 from app.persistence.transactions import lock_key
 
@@ -73,6 +74,105 @@ async def test_party_pages_keep_global_rank_order_and_ties(service, users):
     bot_page = await party.state(viewer.id, 730, page=1, size=8, include_offers=False)
     assert [room["id"] for room in bot_page["lobbies"]] == expected[8:16]
     assert (await party.state(viewer.id, page=999))["pagination"]["page"] == 1
+
+
+async def test_rank_page_prefers_newest_valid_mode_then_lowest_stat_id(service, users):
+    viewer, exact, fallback, distant, banned_member = [await users(i) for i in range(700, 705)]
+    game = FORTNITE_GAME_ID
+    party = service.party
+    exact_room, fallback_room, distant_room = [
+        await party.create(host.id, game, 1, 2, "", True) for host in (exact, fallback, distant)
+    ]
+    older, newer = datetime(2026, 9, 1), datetime(2026, 10, 1)
+    async with service.db.session.begin() as session:
+        async def add_ranks(user, platform, at, reload, zero_build):
+            account = GameAccount(user_id=user.id, platform=platform, external_account_id=str(user.id))
+            stat = GameStats(account=account, game_id=game, checked_at=at, details={
+                "ranks": {"reload": {"rank": reload}, "zero_build": {"rank": zero_build}},
+            })
+            session.add(stat)
+            await session.flush()
+            return stat.id
+
+        for user, rank in ((viewer, "Gold II"), (exact, "Gold II"), (distant, "Gold III"),
+                           (banned_member, "Diamond III")):
+            await add_ranks(user, "epic", newer, rank, rank)
+        await add_ranks(fallback, "epic", older, "Gold II", "Gold II")
+        preferred = await add_ranks(fallback, "xbox", newer, "Gold III", "Unknown")
+        other = await add_ranks(fallback, "psn", newer, "Diamond III", "Unknown")
+        assert preferred < other
+        (await session.get(User, banned_member.id)).banned = True
+        session.add(PartyMember(user_id=banned_member.id, lobby_id=fallback_room, seats=1, joined_at=newer))
+
+    first = await party.state(viewer.id, game, size=2)
+    assert [room["id"] for room in first["lobbies"]] == [exact_room, fallback_room]
+    assert [member["id"] for member in first["lobbies"][1]["members"]] == [fallback.id]
+    last = await party.state(viewer.id, game, page=10, size=2)
+    assert [room["id"] for room in last["lobbies"]] == [distant_room]
+
+
+async def test_unranked_pages_count_and_clamp_with_one_query(service, users):
+    viewer, *hosts = [await users(i) for i in range(710, 715)]
+    party = service.party
+    rooms = [await party.create(host.id, 730, 1, 1, "", True) for host in hosts]
+    queries = []
+
+    def count(conn, cursor, statement, params, context, many):
+        queries.append(statement)
+
+    async with party.read_view() as (session, now):
+        engine = service.db.engine.sync_engine
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            for game, page, size, expected, shown, total in (
+                (730, 0, 3, list(reversed(rooms[1:])), 0, 4),
+                (730, 1, 3, rooms[:1], 1, 4),
+                (730, 999_999_999, 3, rooms[:1], 1, 4),
+                (105600, 999_999_999, 3, [], 0, 0),
+            ):
+                before = len(queries)
+                actual = await party.public_page(session, viewer.id, None, now, game, page, size, {})
+                assert actual == (expected, {"page": shown, "size": size, "total": total,
+                                             "has_next": (shown + 1) * size < total})
+                assert len(queries) == before + 1
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+
+
+async def test_public_room_aggregation_keeps_seat_and_block_rules(service, users):
+    viewer, partner, leader, member, blocked_leader, blocked_member, invalid_leader, orphan = [
+        await users(i) for i in range(720, 728)
+    ]
+    now = datetime(2026, 12, 1)
+    async with service.db.session.begin() as session:
+        def room(host, capacity=3, *, game=730):
+            return PartyLobby(leader_id=host.id, game_id=game, capacity=capacity, description="",
+                             expires_at=now + timedelta(minutes=30))
+
+        own = room(viewer)
+        full = room(leader, 2)
+        blocked = room(blocked_leader)
+        missing_leader = room(invalid_leader)
+        other_game = room(orphan, game=105600)
+        session.add_all([own, full, blocked, missing_leader, other_game])
+        await session.flush()
+        for lobby, people in ((own, (viewer, partner)), (full, (leader, member)),
+                              (blocked, (blocked_leader, blocked_member)), (missing_leader, (invalid_leader,)),
+                              (other_game, (orphan,))):
+            for person in people:
+                session.add(PartyMember(lobby_id=lobby.id, user_id=person.id, seats=1, joined_at=now))
+        (await session.get(User, member.id)).banned = True
+        missing_leader.leader_id = orphan.id
+        session.add_all([Block(actor_id=blocked_member.id, target_id=partner.id),
+                         Block(actor_id=viewer.id, target_id=blocked_member.id)])
+        await session.flush()
+
+        assert set(await session.scalars(public_rooms(viewer.id, own.id, now))) == {other_game.id}
+        assert not list(await session.scalars(public_rooms(viewer.id, own.id, now, 730)))
+        assert await session.scalar(public_rooms(viewer.id, own.id, now, lobby_id=blocked.id)) is None
+        full.capacity = 3
+        await session.flush()
+        assert set(await session.scalars(public_rooms(viewer.id, own.id, now, 730))) == {full.id}
 
 
 async def test_public_page_and_target_reads_enforce_lobby_privacy(service, users):

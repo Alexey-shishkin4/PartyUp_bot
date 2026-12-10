@@ -2,9 +2,10 @@ from asyncio import Event
 from collections import defaultdict
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, timedelta
+from heapq import nsmallest
 from time import monotonic
 
-from sqlalchemy import BigInteger, delete, func, literal, null, or_, select, true, tuple_, union_all, update
+from sqlalchemy import delete, func, null, or_, select, true, tuple_, union_all, update
 from sqlalchemy.orm import load_only, raiseload
 
 from app.domain.errors import DomainError
@@ -19,7 +20,7 @@ from app.persistence.models import (
 from app.persistence.transactions import lock_key, retry_transaction
 
 from .contacts import ContactService
-from .party_queries import public_rooms, rank_rows, room_rank_rows
+from .party_queries import public_room_page, public_rooms, rank_rows, room_rank_rows
 
 ACTIVE_OFFER_LIMIT = 5
 NEW_OFFER_LIMIT = 5
@@ -598,12 +599,10 @@ class PartyFinder:
         if not games:
             return await session.scalar(self.own_room(user_id)), viewer
         own = select(membership.label("room")).subquery()
-        stats = rank_rows().where(GameAccount.user_id == user_id, GameStats.game_id.in_(games)).add_columns(
-            GameStats.checked_at, GameStats.id,
-        ).subquery()
+        stats = rank_rows().where(GameAccount.user_id == user_id, GameStats.game_id.in_(games)).subquery()
         query = select(own.c.room, stats.c.game_id, stats.c.rank, stats.c.scope, stats.c.modes).select_from(own).outerjoin(
             stats, true(),
-        ).order_by(stats.c.checked_at.desc(), stats.c.id)
+        ).order_by(stats.c.checked_at.desc(), stats.c.stat_id)
         own_id = None
         for own_id, game, rank, scope, modes in await session.execute(query):
             if game is not None:
@@ -612,60 +611,62 @@ class PartyFinder:
         return own_id, viewer
 
     async def public_page(self, session, user_id, own_id, now, game_id, page, size, viewer):
-        rooms = public_rooms(user_id, own_id, now, game_id)
+        rooms = public_rooms(user_id, own_id, now, game_id).cte("public_party_rooms")
         if viewer:
             lobby_games, ranks = {}, defaultdict(lambda: defaultdict(dict))
-            for room_id, game, member, rank, scope, modes in await session.execute(
-                room_rank_rows(rooms.cte("public_party_rooms"), viewer.keys()),
+            for room_id, game, member, rank, scope, modes, checked_at, stat_id in await session.execute(
+                room_rank_rows(rooms, viewer.keys()),
             ):
                 lobby_games[room_id] = game
                 if member is not None:
+                    priority = checked_at, -stat_id
                     for mode, position in ranked_positions(game, rank, scope, modes).items():
-                        ranks[room_id][member].setdefault(mode, position)
-            ordered = sorted(lobby_games, key=lambda room_id: (
-                rank_distance(lobby_games[room_id], viewer.get(lobby_games[room_id]), ranks[room_id].values()), -room_id,
-            ))
-            total = len(ordered)
+                        current = ranks[room_id][member].get(mode)
+                        # The newest valid rank wins per mode, then the smallest stats ID.
+                        if current is None or priority > current[0]:
+                            ranks[room_id][member][mode] = priority, position
+
+            def order(room_id):
+                if not (ranked_members := ranks.get(room_id)):
+                    return float("inf"), -room_id
+                game = lobby_games[room_id]
+                members = ({mode: entry[1] for mode, entry in modes.items()} for modes in ranked_members.values())
+                return rank_distance(game, viewer.get(game), members), -room_id
+
+            total = len(lobby_games)
             page = min(page, max(0, (total - 1) // size))
-            ids = ordered[page * size:(page + 1) * size]
+            ids = nsmallest((page + 1) * size, lobby_games, key=order)[page * size:]
         else:
-            query = rooms.with_only_columns(PartyLobby.id, func.count().over()).order_by(PartyLobby.id.desc()).limit(size)
-            rows = (await session.execute(query.offset(literal(page * size, BigInteger())))).all()
-            total = rows[0][1] if rows else 0
-            if not rows and page:
-                total = await session.scalar(select(func.count()).select_from(rooms.subquery()))
-                page = max(0, (total - 1) // size)
-                if total:
-                    rows = (await session.execute(query.offset(page * size))).all()
-            ids = [row[0] for row in rows]
+            rows = (await session.execute(public_room_page(rooms, page, size))).all()
+            total = rows[0].total
+            page = min(page, max(0, (total - 1) // size))
+            ids = [row.id for row in rows if row.id is not None]
         return ids, {"page": page, "size": size, "total": total, "has_next": (page + 1) * size < total}
 
     async def room_cards(self, session, user_id, room_ids, own_id, now):
         if not room_ids:
             return {}
-        rooms = (await session.execute(
-            select(PartyLobby, Game).join(Game, Game.app_id == PartyLobby.game_id).where(
-                PartyLobby.id.in_(room_ids), PartyLobby.expires_at > now, PartyLobby.leader_id.is_not(None),
-            )
-        )).all()
-        if not rooms:
-            return {}
-        members = defaultdict(list)
-        for member, user in await session.execute(
-            select(PartyMember, User).options(
+        rooms, members, by_game = {}, defaultdict(list), defaultdict(set)
+        for room, game, member, user in await session.execute(
+            select(PartyLobby, Game, PartyMember, User).options(
                 raiseload("*"), load_only(User.id, User.name, User.telegram_id, User.banned, User.is_test,
                                          User.discord_id, User.discord_username, User.share_discord, User.share_username),
-            ).join(User, User.id == PartyMember.user_id)
-            .where(PartyMember.lobby_id.in_([room.id for room, _ in rooms]), User.banned.is_(False))
-            .order_by(PartyMember.joined_at, PartyMember.user_id)
+                load_only(Game.app_id, Game.name, Game.aliases),
+            ).select_from(PartyLobby).join(Game, Game.app_id == PartyLobby.game_id)
+            .join(PartyMember, PartyMember.lobby_id == PartyLobby.id)
+            .join(User, User.id == PartyMember.user_id)
+            .where(PartyLobby.id.in_(room_ids), PartyLobby.expires_at > now, PartyLobby.leader_id.is_not(None),
+                   User.banned.is_(False))
+            .order_by(PartyLobby.id, PartyMember.joined_at, PartyMember.user_id)
         ):
-            members[member.lobby_id].append((member, user))
-        by_game = defaultdict(set)
-        for room, _ in rooms:
-            by_game[room.game_id].update(member.user_id for member, _ in members[room.id])
+            rooms[room.id] = room, game
+            members[room.id].append((member, user))
+            by_game[room.game_id].add(member.user_id)
+        if not rooms:
+            return {}
         stats = await self.statistics(
             session, set().union(*by_game.values()), by_game, linked_only=True, members_by_game=by_game,
-            catalog={game.app_id: game for _, game in rooms}.values(),
+            catalog={game.app_id: game for _, game in rooms.values()}.values(),
         )
         blocked = await self.blocked_peers(session, {user_id}) if len(members.get(own_id, ())) > 1 else set()
         return {
@@ -681,7 +682,7 @@ class PartyFinder:
                     "contact": self.contact(user, member)
                     if room.id == own_id and member.user_id != user_id and member.user_id not in blocked else None,
                 } for member, user in members[room.id]],
-            } for room, game in rooms if members[room.id]
+            } for room, game in rooms.values()
         }
 
     async def offer_lists(self, session, user_id, led_room_id, now):
@@ -772,7 +773,7 @@ class PartyFinder:
             return bool(await session.scalar(select(base.where(
                 select(PartyMember.user_id).join(User, User.id == PartyMember.user_id).where(
                     PartyMember.lobby_id == PartyLobby.id, PartyMember.user_id == target_id, User.banned.is_(False),
-                ).exists(),
+                ).correlate(PartyLobby).exists(),
             ).exists())))
 
     async def seen(self, user_id, ids):
