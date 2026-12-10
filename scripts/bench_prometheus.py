@@ -10,7 +10,7 @@ import httpx
 MARKER = "alttab_bench_phase_info"
 HEALTH_METRICS = f"up|alttab_ready|{MARKER}"
 METRICS = (f"{HEALTH_METRICS}|alttab_(admission_.+|event_loop_lag_.+|db_.+|provider_.+|worker_.+)"
-           "|process_(cpu_seconds_total|resident_memory_bytes|virtual_memory_bytes)")
+           "|alttab_user_quota_entries|process_(cpu_seconds_total|resident_memory_bytes|virtual_memory_bytes|open_fds|max_fds|start_time_seconds)")
 # Allow one missed 1 s scrape and clock/scheduling jitter, but require an actual sample in the window.
 MAX_SCRAPE_GAP = 3.0
 

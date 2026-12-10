@@ -34,6 +34,9 @@ from scripts.bench_partyup import write_samples
 from scripts.bench_prometheus import export_phase, wait_for_scrape
 from scripts.bench_stress_policy import account_state, assess_stress, expected_fault
 from scripts.bench_stress_workload import STRESS_ROUTES, StressActors, stress_plan
+from scripts.bench_traffic_profile import (
+    arrival_offsets, export_profile, incremental_samples, parse_profile, profile_summary,
+)
 from scripts.bench_workload import BASELINE_SUITE, MIXES, PREFIX, ROUTES, ROUTE_CLASSES, Job, Workload, prepare, verify_writes
 from scripts.seed_load import (
     BASE, DATASETS, DatasetError, as_of, cleanup_dataset, create_dataset, manifest, schema_name, scoped_db, user_row,
@@ -326,7 +329,8 @@ async def hit(client, auth, etags, job, scheduled, start, scenario, concurrency,
 
 
 async def run_load(client, token, actors, fixtures, args, scenario, concurrency, *, workload=None,
-                   index_offset=0, choices=None, etags=None, minimum_window=0, plan=None):
+                   index_offset=0, choices=None, etags=None, minimum_window=0, plan=None, schedule=None,
+                   progress_path=None):
     rng = random.Random(args.seed)
     choices = choices or MIXES.get(scenario, [scenario])
     rate, duration, requested = args.arrival_rate, args.duration, args.requests
@@ -380,11 +384,19 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
             for _ in range(concurrency):
                 running.create_task(worker())
     else:
-        arrivals = requested if duration is None else math.ceil(rate * duration)
+        arrivals = (len(schedule) if schedule is not None else
+                    requested if duration is None else math.ceil(rate * duration))
         pending = set()
-        async with asyncio.TaskGroup() as running:
+        next_progress = 60
+        def checkpoint(path, rows):
+            write_samples(path, rows, Sample, append=True)
+        async with incremental_samples(progress_path, samples, checkpoint), asyncio.TaskGroup() as running:
             for index in range(arrivals):
-                scheduled = start + index / rate
+                scheduled = start + (schedule[index] if schedule is not None else index / rate)
+                if schedule is not None and schedule[index] >= next_progress:
+                    print(f"Traffic profile: {next_progress}s / {duration:g}s; "
+                          f"{index}/{arrivals} arrivals scheduled", flush=True)
+                    next_progress += 60
                 await asyncio.sleep(max(0, scheduled - perf_counter()))
                 if perf_counter() - scheduled > args.max_schedule_lag:
                     drop = "scheduler_late"
@@ -418,6 +430,8 @@ async def run_load(client, token, actors, fixtures, args, scenario, concurrency,
             audience: summarize([s for s in samples if s.audience == audience], offer_seconds, elapsed)
             for audience in {s.audience for s in samples}
         }
+    if schedule is not None:
+        result["traffic_profile"] = profile_summary(args.traffic_profile, samples, summarize)
     return sorted(samples, key=lambda sample: sample.index), result
 
 
@@ -696,6 +710,8 @@ async def seed_options(args):
 
 async def run_case(args, options, scenario, concurrency, number):
     stress = scenario in STRESS_ROUTES
+    traffic_profile = getattr(args, "traffic_profile", None)
+    schedule = arrival_offsets(traffic_profile) if traffic_profile else None
     if (scenario == "baseline-suite" or stress) and args.as_of is None:
         # Keep the generated TTLs relative to the start of each independent seed on long matrices.
         options = {**options, "as_of": utcnow().replace(microsecond=0)}
@@ -718,9 +734,13 @@ async def run_case(args, options, scenario, concurrency, number):
         if args.explain_sql and scenario in {"party", "party-filter", "party-poll"}:
             # Use the same roster of prepared lobbies as the baseline suite.
             routes.add("party-create")
-        actors, fixtures, acceptances = await prepare(db, data["actors"], routes, options["as_of"],
+        fixture_now = utcnow() if traffic_profile else options["as_of"]
+        actors, fixtures, acceptances = await prepare(db, data["actors"], routes, fixture_now,
                                                       reserve_first=scenario == "stress-hot")
-        plan = stress_plan(scenario, args.arrival_rate, args.duration, args.seed) if stress else None
+        if schedule is not None:
+            plan = stress_plan(scenario, 1, len(schedule), args.seed)
+        else:
+            plan = stress_plan(scenario, args.arrival_rate, args.duration, args.seed) if stress else None
         stress_actors = StressActors(actors, fixtures, plan) if stress else None
         origin = f"http://127.0.0.1:{args.port}"
         instance = f"127.0.0.1:{args.metrics_port}"
@@ -769,7 +789,10 @@ async def run_case(args, options, scenario, concurrency, number):
                 try:
                     samples, stats = await run_load(client, token, actors, fixtures, phase_args, route, concurrency,
                                                     workload=stress_actors or workload, index_offset=index_offset,
-                                                    choices=choices, etags=etags, minimum_window=minimum_window, plan=plan)
+                                                    choices=choices, etags=etags, minimum_window=minimum_window,
+                                                    plan=plan, schedule=schedule,
+                                                    progress_path=(args.output / f"partial-{number:03d}.csv"
+                                                                   if traffic_profile else None))
                 finally:
                     monitor.cancel()
                     await asyncio.gather(monitor, return_exceptions=True)
@@ -789,7 +812,8 @@ async def run_case(args, options, scenario, concurrency, number):
                     stats["postgres_wait_samples"] = [sample for sample in pg_waits if start <= sample["epoch"] <= end]
                 # Export can wait for scrape ingestion while recovery runs, without including recovery samples.
                 finished_at = stats.pop("_finished_at")
-                exporter = (asyncio.create_task(export_phase(prom, instance, schema, start, end, baseline, args.output / path))
+                export = export_profile if traffic_profile else export_phase
+                exporter = (asyncio.create_task(export(prom, instance, schema, start, end, baseline, args.output / path))
                             if prom is not None else None)
                 try:
                     recovery_samples, recovery = await recovery_checks(client, control, health, db, token, recovery_actor,
@@ -870,6 +894,7 @@ async def main(args):
         "baseline_mixed_requests": args.baseline_mixed_requests if "baseline-suite" in args.scenarios else 0,
         "provider_delay_seconds": args.provider_delay, "request_timeout_seconds": args.timeout,
         "provider_fault": args.provider_fault, "stress_rates": args.stress_rates, "stress_cases": args.stress_case,
+        "traffic_profile": getattr(args, "traffic_profile", None),
         "max_schedule_lag_seconds": args.max_schedule_lag,
         "workload_warmup_requests": (2 * len(BASELINE_SUITE) if "baseline-suite" in args.scenarios else
                                      12 if set(args.scenarios) <= STRESS_ROUTES.keys() else 0),
@@ -906,6 +931,13 @@ async def main(args):
                 failures.append("recovery_failed")
             if metrics.get("prometheus_scraping") is False:
                 failures.append("prometheus_coverage")
+            if metrics.get("traffic_profile"):
+                observed = metrics.get("prometheus", {})
+                bad = observed.get("health_bad_samples", {})
+                if any(value for name, value in bad.items() if name != "up"):
+                    failures.append("health_during_load")
+                if len(observed.get("process_start_times", [])) > 1:
+                    failures.append("process_restart")
             if warmup and metrics["phase"] != "cold" and (
                 warmup["unexpected_errors"] or warmup["timeouts"] or warmup["uncertain_writes"]
                 or not all(warmup["invariants"].values()) or not capacity_assessment(warmup)["valid"]
@@ -1008,6 +1040,7 @@ def parse_args(argv=None):
     parser.add_argument("--protection", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-traffic", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--arrival-rate", type=float, help="Fixed offered requests per second")
+    parser.add_argument("--traffic-profile", type=parse_profile, help="Continuous RPS:seconds[,RPS:seconds...]")
     parser.add_argument("--stress-rates", type=float, nargs="+", help="Open-loop levels in one disposable stack")
     parser.add_argument("--stress-case", type=stress_case, action="append", help="Stage as scenario:RPS[:repetitions]")
     parser.add_argument("--max-schedule-lag", type=float, default=.1)
@@ -1015,6 +1048,13 @@ def parse_args(argv=None):
     parser.add_argument("--provider-fault", choices=("none", "timeout", "429"), default="none")
     parser.add_argument("--smoke", action="store_true", help="120 profiles and short closed/open-loop verification")
     args = parser.parse_args(argv)
+    if args.traffic_profile:
+        if (args.requests is not None or args.duration is not None or args.arrival_rate is not None
+                or args.stress_rates or args.stress_case or args.scenarios != ["stress-mixed"]
+                or args.provider_fault != "none" or args.prometheus_port is None):
+            parser.error("Traffic profile requires stress-mixed and Prometheus; do not combine with other schedules")
+        args.duration = sum(seconds for _, seconds in args.traffic_profile)
+        args.arrival_rate = sum(rate * seconds for rate, seconds in args.traffic_profile) / args.duration
     if args.requests is None and args.duration is None:
         args.requests = 128
     if args.stress_case:
