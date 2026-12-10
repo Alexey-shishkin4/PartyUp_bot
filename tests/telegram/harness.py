@@ -90,6 +90,7 @@ class Harness:
         xbox=None,
         psn=None,
         discord_oauth=None,
+        telemetry=None,
     ):
         settings = Settings(
             _env_file=None,
@@ -115,6 +116,7 @@ class Harness:
             fetch_xbox_profile=xbox,
             fetch_psn_profile=psn,
             discord_oauth=discord_oauth,
+            telemetry=telemetry,
         )
         self.session = FakeSession()
         self.bot.session = self.session

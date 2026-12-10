@@ -31,11 +31,12 @@ from .miniapp_avatar import pixel_avatar
 from .miniapp_discord import register_discord_routes
 from .miniapp_limits import WEBAPP_USER, http_admission, photo_lane, photo_upload_request, temporary_failure
 from .overload import bound_provider, optional_admission
+from .provider_telemetry import observed_fetch
 from .persistence.game_stats import account_version
 from .persistence.models import Event
 from .services.achievements import achievements_for
 from .services.fixture_catalog import fixture_definitions, fixture_photo
-from .services.game_accounts import GameAccounts, REFRESH_INTERVAL
+from .services.game_accounts import GameAccounts, REFRESH_INTERVAL, classify_steam
 from .telegram.contacts import ContactUnavailable, format_channels, like_contact_error, match_contacts
 from .telegram.ui import MAX_PHOTO_SIZE
 
@@ -135,7 +136,7 @@ async def headers(request, handler):
 
 def create_web_app(
     services=None, bot=None, *, debug=None, test_feed_telegram_id=None, fetch_steam_profile=None, accounts=None,
-    discord_oauth=None, bot_username=None,
+    discord_oauth=None, bot_username=None, telemetry=None,
 ):
     @web.middleware
     async def local_only(request, handler):
@@ -152,6 +153,8 @@ def create_web_app(
 
     middlewares = [headers, local_only] if debug else [headers]
     app = web.Application(middlewares=middlewares, client_max_size=16 * 1024)
+    if telemetry is not None:
+        telemetry.install_http(app)
     if services and services.protection:
         writes = set()
         app.middlewares.append(http_admission(services.protection, authenticate, bot, debug, writes=writes))
@@ -216,6 +219,8 @@ def create_web_app(
         return app
     if services.protection:
         fetch_steam_profile = bound_provider(fetch_steam_profile, services.protection.settings.provider_timeout)
+    if fetch_steam_profile is not None:
+        fetch_steam_profile = observed_fetch("steam", fetch_steam_profile, classify=classify_steam)
 
     profiles, discovery = services.profiles, services.discovery
     contacts = services.contacts
@@ -764,7 +769,7 @@ def create_web_app(
 
 @asynccontextmanager
 async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, accounts=None,
-                         discord_oauth=None, bot_username=None):
+                         discord_oauth=None, bot_username=None, telemetry=None):
     if not settings.miniapp_url and not settings.miniapp_debug:
         yield
         return
@@ -775,6 +780,7 @@ async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, a
             services, bot, debug=debug, test_feed_telegram_id=test_id if test_id in settings.developers else None,
             fetch_steam_profile=fetch_steam_profile, accounts=accounts,
             discord_oauth=discord_oauth, bot_username=bot_username,
+            telemetry=telemetry,
         ),
         access_log=None, handler_cancellation=True,
     )

@@ -1,0 +1,29 @@
+groups:
+  - name: alttab-recording
+    rules:
+      - record: alttab:http_rps:rate5m
+        expr: sum(rate(alttab_http_requests_total{job="alttab"}[5m])) or on() ((max(up{job="alttab"}) == 1) * 0)
+      - record: alttab:http_responses:increase5m
+        expr: sum(increase(alttab_http_requests_total{job="alttab",status=~"[1-5][0-9][0-9]"}[5m])) or vector(0)
+      - record: alttab:http_5xx_ratio:increase5m
+        expr: (sum(increase(alttab_http_requests_total{job="alttab",status=~"5.."}[5m])) or vector(0)) / clamp_min(alttab:http_responses:increase5m, 1)
+      - record: alttab:pool_saturation:ratio
+        expr: alttab_db_pool_checked_out{job="alttab"} / clamp_min(alttab_db_pool_capacity{job="alttab"}, 1)
+      - record: alttab:event_loop_p99_seconds:rate5m
+        expr: histogram_quantile(0.99, sum by (le) (rate(alttab_event_loop_lag_seconds_bucket{job="alttab"}[5m])))
+      - record: alttab:provider_attempts:increase5m
+        expr: sum by (provider) (increase(alttab_provider_requests_total{job="alttab"}[5m]))
+      - record: alttab:provider_429_ratio:increase5m
+        expr: >-
+          (sum by (provider) (increase(alttab_provider_requests_total{job="alttab",status="429"}[5m]))
+          or on (provider) (alttab:provider_attempts:increase5m * 0))
+          / clamp_min(alttab:provider_attempts:increase5m, 1)
+      - record: alttab:node_cpu_busy:ratio5m
+        expr: 1 - avg by (instance) (rate(node_cpu_seconds_total{job="node",mode="idle"}[5m]))
+      - record: alttab:node_memory_used:ratio
+        expr: 1 - node_memory_MemAvailable_bytes{job="node"} / clamp_min(node_memory_MemTotal_bytes{job="node"}, 1)
+      - record: alttab:node_filesystem_used:ratio
+        expr: >-
+          (1 - node_filesystem_avail_bytes{job="node",fstype!~"tmpfs|devtmpfs|overlay"}
+          / node_filesystem_size_bytes{job="node",fstype!~"tmpfs|devtmpfs|overlay"})
+          and (node_filesystem_size_bytes{job="node"} > 0) and (node_filesystem_readonly{job="node"} == 0)

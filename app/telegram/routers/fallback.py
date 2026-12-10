@@ -4,6 +4,7 @@ from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError
 
 from app.telegram.states import Form
+from app.telegram.telemetry import mark_update_outcome
 from app.telegram.ui import menu
 
 log = logging.getLogger(__name__)
@@ -39,8 +40,9 @@ def build_fallback_router():
 
     @router.errors()
     async def on_error(event):
+        mark_update_outcome("error")
         # Do not log Update objects: they may include private message contents.
-        log.error("Bot handler failed: %s", type(event.exception).__name__)
+        log.error("Bot handler failed", exc_info=event.exception)
         if event.update.message:
             try:
                 await event.update.message.answer(

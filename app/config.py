@@ -1,3 +1,4 @@
+from ipaddress import IPv4Address
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -33,6 +34,8 @@ class Settings(BaseSettings):
     bot_token: str = ""
     miniapp_url: str = ""
     miniapp_port: int = Field(default=8766, ge=1, le=65535)
+    metrics_host: IPv4Address = IPv4Address("127.0.0.1")
+    metrics_port: int = Field(default=0, ge=0, le=65535)
     miniapp_debug: bool = False
     miniapp_debug_telegram_id: int | None = Field(default=None, gt=0, lt=2**52)
     miniapp_test_feed_telegram_id: int | None = Field(default=None, gt=0, lt=2**52)
@@ -123,6 +126,12 @@ class Settings(BaseSettings):
     background_party_interval: float = Field(default=10, gt=0, allow_inf_nan=False)
     background_alert_interval: float = Field(default=90, gt=0, allow_inf_nan=False)
     telegram_update_concurrency: int = Field(default=32, ge=1)
+
+    @model_validator(mode="after")
+    def validate_metrics_listener(self):
+        if self.metrics_port == self.miniapp_port:
+            raise ValueError("METRICS_PORT и MINIAPP_PORT должны различаться")
+        return self
 
     @model_validator(mode="after")
     def validate_miniapp_debug(self):

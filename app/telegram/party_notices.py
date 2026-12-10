@@ -1,12 +1,14 @@
 import asyncio
 import logging
 from contextlib import nullcontext
+from functools import partial
 from html import escape
 
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeout
 
+from app.health import temporary_database_error
 from app.overload import AdmissionRejected
 
 from .contacts import format_channels
@@ -85,20 +87,28 @@ async def send_party_notices(bot, party, *, batch_size=50, admit=nullcontext):
                 return
 
 
-async def party_notifications(bot, party, protection=None):
-    admit = protection.background_slot if protection else nullcontext
+async def party_notifications(bot, party, protection=None, *, worker):
+    admit = partial(worker.admission, protection.background_slot if protection else nullcontext)
     settings = protection.settings if protection else None
+    interval = settings.background_party_interval if settings else 10
     while True:
         party.changed.clear()
+        with worker.iteration():
+            try:
+                await party.tick(batch_size=settings.background_batch_size if settings else 32, admit=admit)
+                await send_party_notices(bot, party, batch_size=settings.background_notice_batch_size if settings else 50,
+                                         admit=admit)
+            except AdmissionRejected:
+                worker.failed()  # The next normal wake-up can take the work.
+            except (OSError, DBAPIError, PoolTimeout) as error:
+                if not temporary_database_error(error):
+                    raise
+                worker.failed()
+                log.warning("Party notifications temporarily unavailable (%s)", type(error).__name__)
+            else:
+                worker.succeeded()
+        worker.checkpoint(interval)
         try:
-            await party.tick(batch_size=settings.background_batch_size if settings else 32, admit=admit)
-            await send_party_notices(bot, party, batch_size=settings.background_notice_batch_size if settings else 50,
-                                     admit=admit)
-        except AdmissionRejected:
-            pass  # The next normal wake-up can take the work.
-        except SQLAlchemyError as error:
-            log.warning("Party notification worker failed (%s)", type(error).__name__)
-        try:
-            await asyncio.wait_for(party.changed.wait(), timeout=settings.background_party_interval if settings else 10)
+            await asyncio.wait_for(party.changed.wait(), timeout=interval)
         except TimeoutError:
             pass

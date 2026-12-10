@@ -10,6 +10,7 @@ from app.overload import AdmissionRejected, Bucket
 
 from .api_logging import update_api_deadline
 from .states import Form, GameLink, PartyForm
+from .telemetry import mark_update_outcome
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +94,7 @@ class TelegramAdmission:
         user = data.get("event_from_user")
         chat = data.get("event_chat")
         if user is None or user.is_bot or chat is None or chat.type != "private":
+            mark_update_outcome("ignored")
             return
         bot = data["bot"]
         operation = update_class(update)
@@ -107,6 +109,7 @@ class TelegramAdmission:
                 await lock.acquire()
         except TimeoutError:
             self.protection.reject("telegram", lane, "user_busy")
+            mark_update_outcome("rejected")
             await self.report(bot, update, lane, "Предыдущее действие ещё выполняется. Попробуй чуть позже.")
             return
         try:
@@ -132,6 +135,7 @@ class TelegramAdmission:
                 retry, reason = self.protection.quotas.take(user.id, group)
                 if retry:
                     self.protection.reject("telegram", lane, reason)
+                    mark_update_outcome("rejected")
                     await self.report(bot, update, lane, f"Слишком много запросов. Попробуй через {retry} с.")
                     return
                 async with self.protection.admit("telegram", lane):
@@ -148,8 +152,10 @@ class TelegramAdmission:
             finally:
                 lock.release()
         except AdmissionRejected:
+            mark_update_outcome("rejected")
             await self.report(bot, update, lane, "Сервис занят. Действие не началось, отправь его чуть позже.")
         except (PoolTimeout, TimeoutError) as error:
             reason = "pool_timeout" if isinstance(error, PoolTimeout) else "execution_timeout"
             self.protection.reject("telegram", lane, reason)
+            mark_update_outcome("error")
             await self.report(bot, update, lane, "Сервис временно недоступен. Проверь результат действия перед повтором.")

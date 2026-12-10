@@ -13,6 +13,7 @@ dependencies = [
   "requests>=2.33.1,<3",
   "aiohttp>=3.10,<4",
   "pillow>=11.3,<13",
+  "prometheus-client>=0.26,<1",
 ]
 
 [project.optional-dependencies]

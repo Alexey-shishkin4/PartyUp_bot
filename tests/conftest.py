@@ -8,6 +8,18 @@ from app.domain.profiles import ProfileInput
 from app.domain.steam import STEAM_INDIVIDUAL_BASE, PublicProfile
 from app.persistence.database import Database
 from app.services.application import Services
+from app.provider_telemetry import provider_metrics
+from app.telemetry import Telemetry
+
+
+@pytest.fixture
+def provider_telemetry():
+    telemetry = Telemetry()
+    token = provider_metrics.set(telemetry.providers)
+    try:
+        yield telemetry
+    finally:
+        provider_metrics.reset(token)
 
 
 @pytest.fixture

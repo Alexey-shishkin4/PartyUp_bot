@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.exc import TimeoutError as PoolTimeout
-from sqlalchemy.pool import AsyncAdaptedQueuePool
+from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool
 
 from app.config import RESOURCES, ROOT
 from app.overload import Timing
@@ -42,17 +42,32 @@ class Database:
         url = make_url(url)
         if url.get_backend_name() != "postgresql":
             raise ValueError("PartyUp использует PostgreSQL")
-        connect_args = {"timeout": settings.postgres_connect_timeout if settings else 10}
+        connect_args = self.connect_args = {"timeout": settings.postgres_connect_timeout if settings else 10}
+        pool_size = settings.postgres_pool_size if settings else 8
+        max_overflow = settings.postgres_max_overflow if settings else 4
+        self.pool_capacity = pool_size + max_overflow
         if search_path := url.query.get("search_path"):
             connect_args["server_settings"] = {"search_path": search_path}
         self.engine = create_async_engine(
             url.set(drivername="postgresql+asyncpg").difference_update_query(["search_path"]),
             poolclass=MeasuredPool, pool_pre_ping=True, connect_args=connect_args,
-            pool_size=settings.postgres_pool_size if settings else 8,
-            max_overflow=settings.postgres_max_overflow if settings else 4,
+            pool_size=pool_size, max_overflow=max_overflow,
             pool_timeout=settings.postgres_pool_timeout if settings else 10,
         )
         self.session = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.telemetry = None
+
+    def bind_telemetry(self, telemetry):
+        if self.telemetry is not None:
+            if self.telemetry is not telemetry:
+                raise RuntimeError("Database already has a telemetry registry")
+            return
+        telemetry.attach(self.engine.sync_engine)
+        self.telemetry = telemetry
+
+    def health_engine(self):
+        # A probe owns one transient connection and never borrows capacity from the application pool.
+        return create_async_engine(self.engine.url, poolclass=NullPool, connect_args=self.connect_args)
 
     def pool_snapshot(self):
         pool = self.engine.pool

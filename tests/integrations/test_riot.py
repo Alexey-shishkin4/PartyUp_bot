@@ -62,7 +62,7 @@ async def test_ugi_uses_total_across_unfiltered_history_and_does_not_call_fallba
 
 
 @pytest.mark.asyncio
-async def test_henrik_sums_distinct_acts_in_one_request_when_ugi_is_rate_limited():
+async def test_henrik_sums_distinct_acts_in_one_request_when_ugi_is_rate_limited(provider_telemetry):
     requests = []
 
     def respond(request):
@@ -96,6 +96,16 @@ async def test_henrik_sums_distinct_acts_in_one_request_when_ugi_is_rate_limited
             stats = await client.fetch(RiotGame.VALORANT, "eu", ACCOUNT)
             assert stats == RiotStats(ACCOUNT, "Gold 2", 100, VALORANT_RANKED_ACTS, "henrik", "eu")
     assert requests == ["api.ugilabs.com", "api.henrikdev.xyz", "api.henrikdev.xyz"]
+    registry = provider_telemetry.registry
+    assert registry.get_sample_value("alttab_provider_requests_total", {
+        "provider": "ugi", "operation": "valorant_match_history", "status": "429", "outcome": "rate_limited",
+    }) == 1
+    assert registry.get_sample_value("alttab_provider_requests_total", {
+        "provider": "henrik", "operation": "valorant_mmr", "status": "2xx", "outcome": "ok",
+    }) == 2
+    assert registry.get_sample_value("alttab_provider_skipped_total", {
+        "provider": "ugi", "operation": "valorant_match_history", "reason": "cooldown",
+    }) == 1
 
 
 @pytest.mark.asyncio

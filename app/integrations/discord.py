@@ -12,7 +12,9 @@ import httpx
 
 from app.services.contacts import DiscordIdentity
 
-from .http import request_api
+from app.provider_telemetry import observe_import
+
+from .http import api_issue, read_json, request_api
 
 API = "https://discord.com/api/v10"
 CALLBACK_PATH = "/miniapp/discord/callback"
@@ -77,8 +79,9 @@ class DiscordOAuth:
             attempt.status = "cancelled" if error == "access_denied" else "failed"
             return False
         try:
-            async with timeout(self.provider_timeout):
-                attempt.identity = await self.fetch_identity(code, attempt.verifier)
+            with observe_import("discord", "identity"):
+                async with timeout(self.provider_timeout):
+                    attempt.identity = await self.fetch_identity(code, attempt.verifier)
         except (httpx.HTTPError, TimeoutError, ValueError, TypeError):
             attempt.status = "failed"
             return False
@@ -93,27 +96,28 @@ class DiscordOAuth:
             "client_id": self.client_id, "client_secret": self.client_secret, "code_verifier": verifier,
         }, timeout=10)
         token.raise_for_status()
-        payload = token.json()
-        access_token = payload.get("access_token") if isinstance(payload, dict) else None
+        payload = read_json(token, dict)
+        access_token = payload.get("access_token")
         if not isinstance(access_token, str) or not access_token:
+            api_issue("discord", "oauth_token", "unexpected_payload")
             raise ValueError("Invalid OAuth token response")
         response = await request_api(
             self.client, "discord", "current_user", "GET", f"{API}/users/@me",
             headers={"Authorization": f"Bearer {access_token}"}, timeout=10,
         )
         response.raise_for_status()
-        profile = response.json()
-        if not isinstance(profile, dict):
-            raise ValueError("Invalid Discord profile")
+        profile = read_json(response, dict)
         snowflake, username = profile.get("id"), profile.get("username")
         discriminator = profile.get("discriminator")
         if (not isinstance(snowflake, str) or not re.fullmatch(r"[0-9]{1,19}", snowflake)
                 or not 0 < int(snowflake) < 2**63 or not isinstance(username, str)
                 or not 2 <= len(username) <= 32 or not username.isprintable()):
+            api_issue("discord", "current_user", "unexpected_payload")
             raise ValueError("Invalid Discord identity")
         if isinstance(discriminator, str) and re.fullmatch(r"[0-9]{4}", discriminator):
             username = f"{username}#{discriminator}"
         if len(username) > 32:
+            api_issue("discord", "current_user", "unexpected_payload")
             raise ValueError("Invalid Discord username")
         return DiscordIdentity(int(snowflake), username)
 

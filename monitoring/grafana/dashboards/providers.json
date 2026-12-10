@@ -1,0 +1,145 @@
+{
+  "uid": "alttab-providers",
+  "title": "External Providers",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "tags": [
+    "AltTab"
+  ],
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP attempts by provider and outcome",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider,outcome) (rate(alttab_provider_requests_total{job=\"alttab\",provider!=\"telegram_polling\"}[5m]))",
+          "legendFormat": "{{provider}} {{outcome}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Provider p95 latency",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,provider) (rate(alttab_provider_request_duration_seconds_bucket{job=\"alttab\",provider!=\"telegram_polling\"}[5m])))",
+          "legendFormat": "{{provider}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Provider 429 share",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "alttab:provider_429_ratio:increase5m",
+          "legendFormat": "{{provider}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Payload and SDK issues",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider,reason) (rate(alttab_provider_issues_total{job=\"alttab\"}[5m]))",
+          "legendFormat": "{{provider}} {{reason}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Skipped requests",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider,reason) (rate(alttab_provider_skipped_total{job=\"alttab\"}[5m]))",
+          "legendFormat": "{{provider}} {{reason}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Logical imports by outcome",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (provider,outcome) (rate(alttab_provider_imports_total{job=\"alttab\"}[5m]))",
+          "legendFormat": "{{provider}} {{outcome}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Logical import p95",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,provider) (rate(alttab_provider_import_duration_seconds_bucket{job=\"alttab\"}[5m])))",
+          "legendFormat": "{{provider}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Telegram GetUpdates p95",
+      "datasource": {"type": "prometheus", "uid": "alttab-prometheus"},
+      "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95,sum by (le,outcome) (rate(alttab_provider_request_duration_seconds_bucket{job=\"alttab\",provider=\"telegram_polling\"}[5m])))",
+          "legendFormat": "{{outcome}}",
+          "range": true
+        }
+      ]
+    }
+  ]
+}

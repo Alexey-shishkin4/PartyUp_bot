@@ -10,3 +10,4 @@ __pycache__/
 /xbox-test/
 /xbox-auth/
 benchmarks/
+/monitoring/secrets/

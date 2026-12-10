@@ -1,0 +1,46 @@
+services:
+  partyup:
+    build: !reset null
+    image: python:3.12-slim
+    env_file: !reset []
+    environment:
+      MINIAPP_PORT: ${MINIAPP_PORT}
+    command: [python, -c, "${ALTTAB_SMOKE_BACKEND}"]
+    ports: !override
+      - "127.0.0.1::${MINIAPP_PORT}"
+  grafana:
+    ports: !override
+      - "127.0.0.1::3000"
+    secrets: !reset []
+    volumes:
+      - smoke-grafana-secrets:/run/secrets:ro
+  postgres-exporter:
+    secrets: !reset []
+    volumes:
+      - smoke-postgres-secrets:/run/secrets:ro
+  smoke-secrets:
+    image: python:3.12-slim
+    profiles: [smoke-bootstrap]
+    network_mode: none
+    volumes:
+      - smoke-grafana-secrets:/secrets/grafana
+      - smoke-postgres-secrets:/secrets/postgres
+    command:
+      - python
+      - -c
+      - |
+        import json
+        import sys
+        from pathlib import Path
+
+        for service, secrets in json.load(sys.stdin).items():
+            for name, value in secrets.items():
+                path = Path('/secrets') / service / name
+                path.write_text(f'{value}\n' if value else '', encoding='ascii')
+                path.chmod(0o644)
+
+secrets: !reset {}
+
+volumes:
+  smoke-grafana-secrets:
+  smoke-postgres-secrets:
