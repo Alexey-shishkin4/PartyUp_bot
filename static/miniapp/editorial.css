@@ -3,7 +3,6 @@
   --mono: "IBM Plex Mono", Consolas, monospace;
   --rule: color-mix(in srgb, var(--ink) 32%, var(--bg));
   --paper: color-mix(in srgb, var(--surface) 88%, var(--ink));
-  --plate-paper: var(--paper);
   --grain: radial-gradient(ellipse at 2px 3px, color-mix(in srgb, var(--ink) 3%, transparent) .65px, transparent .9px);
 }
 body { background: var(--grain) 0 0 / 5px 7px, var(--bg); }
@@ -16,7 +15,7 @@ body { background: var(--grain) 0 0 / 5px 7px, var(--bg); }
   background: none; align-items: baseline; margin: clamp(14px, 3.3vw, 40px) 0 16px;
   padding: 0 0 .65rem; border-bottom: 0; gap: .45rem;
 }
-.heading::before, nav button[aria-current]::before {
+.heading::before {
   content: ""; position: absolute; pointer-events: none;
   inset: auto 0 0; width: auto; height: 2px; aspect-ratio: auto; clip-path: none; mask-image: none; opacity: 1;
   background: linear-gradient(90deg, var(--detail-light, var(--ink)), var(--arcade-signal) 55%, var(--rule));
@@ -26,15 +25,22 @@ body { background: var(--grain) 0 0 / 5px 7px, var(--bg); }
 .heading h1 { flex: 1; min-width: 0; color: var(--ink); font: 500 clamp(2.15rem, 6vw, 4.4rem)/1.07 var(--serif); letter-spacing: -.066em; text-transform: none; text-shadow: none; }
 .print-star { align-self: center; margin-inline-end: .12em; font-size: clamp(1.1rem, 2.8vw, 1.7rem); color: var(--mint); }
 .heading .subtle, .clock, #own-zone { font: 500 .75rem/1.4 var(--mono); }
-.card-copy, .card-interests, .card-footer { display: contents; }
+.card-copy { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.card-interests, .card-footer { display: grid; gap: .75rem; }
+.card-interests { padding: .6rem 1.5rem .75rem; }
+.card-footer {
+  flex: 1;
+  align-content: start;
+  padding: .6rem 1.5rem 1.2rem;
+}
 .player-card { --bio-progress: 0; }
 .player-card[data-bio-measuring] { --bio-progress: 0 !important; }
-.card-bio p {
+.player-card .card-bio p {
   position: relative; overflow: hidden;
   max-height: calc(2lh + var(--bio-extra, 0px) * var(--bio-progress));
 }
-.card-bio p > span { display: block; }
-.card-bio p::after {
+.player-card .card-bio p > span { display: block; }
+.player-card .card-bio p::after {
   content: ""; position: absolute; inset: 1lh 0 0; pointer-events: none;
   -webkit-backdrop-filter: blur(calc(1.5px * (1 - var(--bio-progress))));
   backdrop-filter: blur(calc(1.5px * (1 - var(--bio-progress))));
@@ -42,22 +48,16 @@ body { background: var(--grain) 0 0 / 5px 7px, var(--bg); }
 .player-card[data-bio-expanded]:not([data-bio-measuring]) {
   min-height: calc(var(--bio-base-height) + var(--bio-growth) * var(--bio-progress));
 }
-@media (min-width: 651px) {
-  .player-card[data-bio-expanded]:not([data-bio-measuring]) > .portrait,
-  .player-card[data-bio-expanded]:not([data-bio-measuring]) .identity {
-    align-self: start; height: var(--bio-photo-height); align-content: end;
-  }
-}
 .player-card, #own-card { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); isolation: isolate; box-shadow: none; }
-:is(.player-card, #own-card) > .portrait { grid-area: 1 / 1; }
-.card-copy > .identity {
-  grid-area: 1 / 1; position: relative; inset: auto; align-self: end; padding: 1.2rem;
-  min-width: 0; overflow-wrap: anywhere; pointer-events: none;
+.card-summary > .identity {
+  position: static; padding: 1.25rem 1.5rem .3rem;
+  color: var(--ink); min-width: 0; overflow-wrap: anywhere;
 }
 .identity h2 { font: 500 clamp(2.4rem, 5vw, 4.1rem)/.99 var(--serif); letter-spacing: -.06em; }
 .portrait:has(> img[src]:not([hidden])) > .portrait-fallback { display: none; }
 .card-copy > .info {
-  grid-area: 1 / 2; justify-content: center; min-width: 0; background: var(--grain) 0 0/5px 7px, var(--surface);
+  flex: 1 0 auto; justify-content: flex-start; min-width: 0;
+  gap: 0; padding: 0;
 }
 .info h3 { margin-bottom: .35rem; font: 600 .68rem/1.3 var(--mono); letter-spacing: .085em; }
 .info p, .liked-details p, .social-empty p { font: 400 1.09rem/1.45 var(--serif); overflow-wrap: anywhere; }
@@ -82,11 +82,6 @@ body { background: var(--grain) 0 0 / 5px 7px, var(--bg); }
   padding: clamp(24px, 5vw, 50px) 16px; gap: .65rem; color: var(--ink);
 }
 .social-empty h2, .settings-head h2, .panel h2 { color: var(--ink); font: 500 clamp(1.7rem, 4vw, 2.7rem)/1.08 var(--serif); text-transform: none; }
-.print-illustration { display: block; width: clamp(100px, 22vw, 168px); color: var(--ink); transform: rotate(-3deg); }
-.plate-orbit { fill: none; stroke: currentColor; stroke-width: .8; stroke-dasharray: 1 4; }
-.plate-flower { color: var(--arcade-signal); }
-.plate-guides { fill: none; stroke: currentColor; stroke-width: .6; }
-.plate-guides text { fill: currentColor; stroke: none; font: italic 12px var(--serif); }
 #editor { max-width: 100%; gap: 0; border-left: 2px solid var(--arcade-signal); padding-left: clamp(8px, 2vw, 22px); }
 .profile-group, .profile-group[open] {
   border: 0; border-bottom: 1px solid var(--rule); background: transparent; box-shadow: none; clip-path: none; border-radius: 0;
@@ -103,62 +98,66 @@ nav button, nav button[aria-current] {
 }
 nav button[aria-current] { color: var(--ink); box-shadow: none; background: var(--surface); }
 @media (prefers-reduced-motion: no-preference) {
-  main > section:not([hidden]) .heading::before, nav button[aria-current]::before { animation: print-rule .36s ease-out both; }
-  nav button[aria-current]:active::before { animation: none; }
+  main > section:not([hidden]) .heading::before { animation: print-rule .36s ease-out both; }
   main > section:not([hidden]) .print-star { animation: print-flourish .45s ease-out; }
   .social-pane:not([hidden]) .social-list li, .profile-group[open] .profile-fields { animation: print-entry .25s ease-out; }
   .social-pane .social-list li:nth-child(2) { animation-delay: 35ms; }
   .social-pane .social-list li:nth-child(3) { animation-delay: 70ms; }
-  .heading h1, .liked-row > .icon, .print-illustration, .profile-group summary strong { transition: transform .24s ease; }
+  .heading h1, .liked-row > .icon, .profile-group summary strong { transition: transform .24s ease; }
   @media (hover: hover) {
     .heading:hover h1, .profile-group summary:hover strong { transform: translateX(3px); }
     .liked-row:hover > .icon { transform: translateX(4px); }
-    .social-empty:hover .print-illustration { transform: rotate(0); }
   }
 }
 @keyframes print-rule { from { transform: scaleX(.05); } to { transform: scaleX(1); } }
 @keyframes print-flourish { from { transform: rotate(-65deg) scale(.8); } to { transform: none; } }
-@keyframes print-entry { from { opacity: .3; translate: 0 5px; } to { opacity: 1; translate: 0; } }
+@keyframes print-entry { from { opacity: .3; } to { opacity: 1; } }
 @media (max-width: 650px), (hover: none) and (max-height: 500px) and (max-width: 950px) {
-  .player-card, #own-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto auto; }
+  .player-card, #own-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    --mobile-photo-height: clamp(150px, calc(min(100dvh, var(--tg-viewport-height, 100dvh)) -
+      var(--city-height) - var(--safe-bottom) - var(--tg-content-safe-area-inset-top, env(safe-area-inset-top, 0px)) - 276px), 480px);
+  }
   .card-underlay { inset-block-end: auto; }
   :is(.player-card, #own-card) > .portrait {
-    grid-area: 1 / 1 / 3; align-self: stretch; height: auto; min-height: 0;
-    background: var(--portrait-base);
+    grid-area: 1 / 1;
+    max-height: var(--mobile-photo-height);
+    border-radius: 12px 12px 0 0;
   }
-  #own-card > .portrait:has(> img:is([hidden], :not([src]))) { min-height: 75vw; }
-  :is(.player-card, #own-card) .portrait > img {
-    display: block; position: static; height: auto; width: 100%; object-fit: contain;
+  .card-copy, .card-copy > .info { display: contents; }
+  .card-summary {
+    grid-area: 1 / 1;
+    align-self: end;
+    position: relative;
+    isolation: isolate;
+    min-width: 0;
+    color: #f7f4ff;
   }
-  :is(.player-card, #own-card) > .portrait::after { content: none; }
-  .card-copy > .info { display: contents; background: transparent; }
-  .card-copy > .identity, .card-interests {
-    z-index: 1; color: var(--ink); text-shadow: 0 1px 3px var(--bg); pointer-events: none;
+  .card-summary::before {
+    content: "";
+    position: absolute;
+    inset: -24px 0 0;
+    z-index: -1;
+    background: linear-gradient(transparent, #11101b99 45%, #11101bd6);
+    pointer-events: none;
   }
-  .card-copy > .identity {
-    grid-area: 1 / 1; padding: 2.4rem 1rem 0;
-    background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 65%, transparent));
-  }
-  .card-interests {
-    grid-area: 2 / 1; display: grid; gap: .48rem; padding: .65rem 1rem;
-    background: linear-gradient(color-mix(in srgb, var(--bg) 65%, transparent), color-mix(in srgb, var(--bg) 84%, transparent));
-  }
-  .card-footer {
-    grid-area: 3 / 1; display: grid; gap: .65rem; padding: .65rem 1rem .85rem;
-    background: var(--surface); color: var(--ink);
-  }
-  .card-copy .identity h2 { margin: 0 0 .25rem; font-size: clamp(2rem, 8.5vw, 3.3rem); }
+  .card-summary > .identity { padding: .62rem 1rem .06rem; color: inherit; }
+  .card-interests { padding: .48rem 1rem .38rem; }
+  .card-footer { grid-area: 2 / 1; padding: .32rem 1rem .7rem; }
+  .card-interests, .card-footer { gap: .48rem; }
+  .card-copy .identity h2 { margin: 0 0 .25rem; font-size: clamp(1.5rem, 7.3vw, 2.6rem); }
   .card-copy .tags { gap: 4px; }
   .card-copy .tags .tag, .card-copy :is(#common,[data-card-field="common"]) .tag {
-    background: color-mix(in srgb, var(--bg) 42%, transparent); color: var(--ink);
+    background: #11101b8c; color: #f7f4ff;
     border-color: currentColor; padding: 2px 7px; font-size: .77rem;
   }
   .card-copy .info h3, .card-copy .hint { color: var(--ink); }
+  .card-copy .card-summary :is(h3, .hint) { color: inherit; }
   .card-copy .info h3 { font-size: .61rem; margin-bottom: 3px; }
   .card-copy p { font-size: 1rem; line-height: 1.28; }
   .card-copy .swipe-hint { padding-top: 5px; }
   .card-copy button, .card-copy a { pointer-events: auto; }
-  #liked-card .portrait img { object-fit: contain; object-position: center; }
 
   /* Use the WebView's available height; header, status and safe-area nav take their actual sizes. */
   body:has(#feed:not([hidden]) #card-stack:not([hidden])) {
@@ -175,15 +174,12 @@ nav button[aria-current] { color: var(--ink); box-shadow: none; background: var(
   #card-stack { min-height: 0; }
   #card-stack:has(> #player[data-bio-expanded]) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
   #player { touch-action: pinch-zoom; }
-  #card-stack .player-card { height: 100%; grid-template-rows: minmax(0, 1fr) auto auto; }
+  #card-stack .player-card { max-height: 100%; }
   #card-stack .player-card[data-bio-expanded]:not([data-bio-measuring]) {
-    height: calc(100% + var(--bio-growth) * var(--bio-progress));
+    max-height: none;
+    height: calc(var(--bio-base-height) + var(--bio-growth) * var(--bio-progress));
   }
-  #card-stack .player-card[data-bio-expanded] .identity { align-self: end; height: auto; }
-  #card-stack .portrait { min-height: 0; }
-  #card-stack .portrait > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center; }
-  #card-stack :is(.identity, .card-interests, .card-footer) { zoom: var(--deck-copy-scale, 1); }
-  #card-stack .identity { padding-top: .75rem; }
+  #card-stack :is(.card-summary, .card-footer) { zoom: var(--deck-copy-scale, 1); }
 }
 @media (max-height: 700px) {
   #feed:has(#card-stack:not([hidden])) .heading { margin-block: 4px; padding-block-end: 2px; }

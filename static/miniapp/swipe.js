@@ -26,8 +26,7 @@ function createDeckUnderlay(card) {
   return underlay;
 }
 
-// Most profiles fit at normal size. Only compact the text if it would overlap
-// the top badge or push the footer beyond the visible card.
+// Leave the square portrait at its usual size and compact only the text on short screens.
 function fitDeckCopy(stack, cards) {
   function fit() {
     if (!stack.clientHeight) return;
@@ -39,14 +38,14 @@ function fitDeckCopy(stack, cards) {
       card.setAttribute("data-bio-measuring", "");
       card.style.removeProperty("--deck-copy-scale");
       if (mobile) {
-        const sections = card.querySelectorAll(".identity, .card-interests, .card-footer");
-        const textHeight = Array.from(sections).reduce((height, section) => height + section.offsetHeight, 0);
+        const portrait = card.querySelector(".portrait").offsetHeight;
         const badge = card.querySelector(".counter");
-        const reserved = badge.hidden ? 0 : badge.offsetTop + badge.offsetHeight;
-        const available = card.clientHeight - reserved - 4;
-        if (textHeight > available && available > 0) {
-          card.style.setProperty("--deck-copy-scale", String(available / textHeight));
-        }
+        const reserved = badge.hidden ? 0 : badge.offsetTop + badge.offsetHeight + 4;
+        const summary = card.querySelector(".card-summary").offsetHeight;
+        const footer = card.querySelector(".card-footer").scrollHeight;
+        const footerSpace = stack.clientHeight - (card.offsetHeight - card.clientHeight) - portrait;
+        const scale = Math.min(1, (portrait - reserved) / summary, footerSpace / footer);
+        if (scale > 0 && scale < 1) card.style.setProperty("--deck-copy-scale", String(scale));
       }
       const bio = deckField(card, "bio");
       const content = bio.firstElementChild;
@@ -61,7 +60,6 @@ function fitDeckCopy(stack, cards) {
       card.style.setProperty("--bio-extra", Math.max(0, natural - 2 * line) + "px");
       card.style.setProperty("--bio-growth", state.growth + "px");
       card.style.setProperty("--bio-base-height", card.offsetHeight + "px");
-      card.style.setProperty("--bio-photo-height", card.querySelector(".portrait").offsetHeight + "px");
       card.removeAttribute("data-bio-measuring");
       if (!state.travel) {
         cancelAnimationFrame(state.frame);

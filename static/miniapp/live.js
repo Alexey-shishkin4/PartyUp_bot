@@ -23,6 +23,7 @@ const socialThumbs = new Map();
 const thumbJobs = [];
 let activeThumbs = 0;
 let draftPhotoUrl;
+let draftPhoto;
 let upcoming;
 let matchRender = 0;
 let outgoingLikes = [];
@@ -42,17 +43,20 @@ function node(tag, text, cls) {
 async function api(path, method = "GET", data) {
   const file = data instanceof Blob;
   const identity = localDebug ? { "X-PartyUp-Debug": "1" } : { Authorization: "tma " + tg.initData };
+  const photo = path.startsWith("photo/");
+  const timeout = photo ? (/[?&]size=/.test(path) ? 18_000 : 120_000)
+    : path === "bootstrap" ? 30_000 : path.startsWith("contact/") ? 8000 : 15000;
   const response = await fetch("/miniapp/api/" + path, {
     method, headers: { ...identity, "Content-Type": file ? data.type : "application/json" },
     body: file ? data : (data === undefined ? undefined : JSON.stringify(data)),
-    signal: method === "GET" ? AbortSignal.timeout?.(/^(photo|contact)\//.test(path) ? 8000 : 15000) : undefined
+    signal: method === "GET" ? AbortSignal.timeout?.(timeout) : undefined
   });
   if (!response.ok) {
     throw new Error(response.status >= 500 ? "Сервис временно недоступен. Попробуй ещё раз."
       : (await response.text()) || "Не удалось выполнить запрос.");
   }
   if (path === "feed") el("undo-button").hidden = response.headers.get("X-Can-Undo") !== "1";
-  return path.startsWith("photo/") ? response.blob() : response.json();
+  return photo ? response.blob() : response.json();
 }
 
 function backButton() {
@@ -117,6 +121,24 @@ function photoData(card, query = "") {
   return api("photo/" + card.id + query);
 }
 
+function photoRequest(card, query = "") {
+  const full = photoData(card, query).catch(() => null);
+  if (!card.has_photo) return {first: full, full};
+
+  const preview = new Promise(resolve => {
+    const timer = setTimeout(() => {
+      resolve(photoData(card, `${query}${query ? "&" : "?"}size=preview`).catch(() => null));
+    }, 1400);
+    full.then(image => {
+      if (!image) return;
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+  const first = Promise.race([full.then(image => image ?? preview), preview.then(image => image ?? full)]);
+  return {first, full};
+}
+
 function resetPhoto(img) {
   const previous = photos.get(img);
   if (previous?.url) URL.revokeObjectURL(previous.url);
@@ -128,36 +150,50 @@ function resetPhoto(img) {
 
 async function loadPhoto(img, card, prefetched, query = "", preview = false) {
   resetPhoto(img);
-  const loading = {};
+  const loading = {target: img};
   photos.set(img, loading);
   const portrait = img.closest(".portrait");
   const retry = portrait.querySelector(".retry-photo");
   retry.hidden = true;
   retry.onclick = () => loadPhoto(img, card, undefined, query);
   portrait.setAttribute("aria-busy", "true");
-  let photoFailed = false;
-  try {
-    const image = (await prefetched) || (!preview && await photoData(card, query));
-    if (photos.get(img) !== loading) return;
-    if (image) {
-      loading.url = URL.createObjectURL(image);
-      loading.generated = image.type === "image/png";
-      img.classList.toggle("pixel-avatar", loading.generated);
-      img.src = loading.url;
-      await img.decode();
-    }
-  } catch {
-    if (photos.get(img) === loading) {
-      if (loading.url) URL.revokeObjectURL(loading.url);
-      delete loading.url;
-      img.removeAttribute("src");
-      photoFailed = !preview;
-    }
+  let request = prefetched || photoRequest(card, query);
+  let first = await request.first;
+  if (photos.get(loading.target) !== loading) return;
+  if (!first && prefetched && !preview) {
+    request = photoRequest(card, query);
+    first = await request.first;
   }
-  if (photos.get(img) !== loading) return;
-  img.hidden = !img.hasAttribute("src");
-  retry.hidden = !photoFailed;
+  if (first) await paintPhoto(loading, first);
+  if (photos.get(loading.target) !== loading) return;
+  retry.hidden = Boolean(loading.url) || preview;
   portrait.setAttribute("aria-busy", "false");
+
+  void request.full.then(image => {
+    if (image && image !== first) return paintPhoto(loading, image);
+  });
+}
+
+async function paintPhoto(loading, image) {
+  if (photos.get(loading.target) !== loading) return;
+  const url = URL.createObjectURL(image);
+  const candidate = new Image();
+  candidate.src = url;
+  try { await candidate.decode(); }
+  catch { URL.revokeObjectURL(url); return; }
+  const target = loading.target;
+  if (photos.get(target) !== loading) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+  if (loading.url) URL.revokeObjectURL(loading.url);
+  loading.url = url;
+  loading.blob = image;
+  loading.generated = image.type === "image/png";
+  target.src = url;
+  target.classList.toggle("pixel-avatar", loading.generated);
+  target.hidden = false;
+  target.closest(".portrait").querySelector(".retry-photo").hidden = true;
 }
 
 function setCardContent(surface, card) {
@@ -181,6 +217,7 @@ function promotePhoto(target, source) {
   source.hidden = true;
   source.removeAttribute("src");
   photos.set(target, loaded);
+  loaded.target = target;
   target.classList.toggle("pixel-avatar", loaded.generated);
   target.src = loaded.url;
   target.hidden = false;
@@ -213,7 +250,7 @@ function renderQueue([card, next]) {
   const shown = renderFeed(card, promote ? upcoming.photo : undefined, promote);
   if (upcoming?.id !== next?.id || upcoming?.revision !== next?.photo_revision) {
     upcoming = next
-      ? {id: next.id, revision: next.photo_revision, photo: photoData(next, "?prefetch=1").catch(() => null)}
+      ? {id: next.id, revision: next.photo_revision, photo: photoRequest(next, "?prefetch=1")}
       : undefined;
     if (next) {
       setCardContent(underlay, next);
@@ -307,7 +344,6 @@ function renderLikes(cards) {
 }
 
 function updateEditorSummaries() {
-  const draftPhoto = el("avatar-file").files[0];
   el("photo-summary").textContent = draftPhoto ? "Готово к загрузке"
     : ownProfile.has_photo && !ownProfile.use_default_avatar ? "Фото добавлено" : "Пиксельный аватар";
   el("about-summary").textContent = [el("nickname").value.trim(), el("age").value].filter(Boolean).join(", ");
@@ -319,15 +355,13 @@ function updateEditorSummaries() {
 
 function updateDraftPhoto() {
   if (draftPhotoUrl) URL.revokeObjectURL(draftPhotoUrl);
-  const file = el("avatar-file").files[0];
-  draftPhotoUrl = file && ["image/jpeg", "image/png"].includes(file.type) && file.size <= 10 * 1024 * 1024
-    ? URL.createObjectURL(file) : undefined;
+  draftPhotoUrl = draftPhoto ? URL.createObjectURL(draftPhoto) : undefined;
   const photo = el("draft-photo");
   const source = draftPhotoUrl || (!el("own-photo").hidden && el("own-photo").getAttribute("src"));
   if (source) photo.src = source;
   else photo.removeAttribute("src");
   photo.hidden = !source;
-  el("file-name").textContent = file?.name || "JPEG или PNG · до 10 МБ";
+  el("file-name").textContent = draftPhoto?.name || "JPEG или PNG · до 10 МБ";
 }
 
 function selectedGames() {
@@ -371,7 +405,7 @@ function showRegistrationStep(step) {
   if (step === 1) el("games-group").open = true;
   if (step === 2) playtimeFields();
   el("status").textContent = "";
-  window.scrollTo(0, 0);
+  scrollMainToTop();
   backButton();
 }
 
@@ -421,6 +455,8 @@ function editor(profile) {
   el("consent").required = !profile.registered;
   el("consent").checked = false;
   el("avatar-file").value = "";
+  draftPhoto = undefined;
+  el("photo-error").hidden = true;
   updateDraftPhoto();
   el("age").value = profile.age || "";
   el("age").required = !profile.registered;
@@ -459,7 +495,7 @@ function showProfileCard() {
   el("profile-title").textContent = "Моя анкета";
 }
 
-function renderProfile(profile) {
+async function renderProfile(profile) {
   ownProfile = profile;
   document.querySelector("nav").hidden = !profile.registered;
   if (!profile.registered) return;
@@ -469,7 +505,14 @@ function renderProfile(profile) {
   el("own-bio").textContent = profile.bio || "Описание пока не заполнено.";
   showTags(el("own-games"), profileGameEntries(profile), "Игры ещё не выбраны");
   gameAccounts.preview(profile.linked || []);
-  return loadPhoto(el("own-photo"), profile);
+  const icons = document.querySelectorAll("#own-games img, #profile-account-logos img");
+  await Promise.all([
+    loadPhoto(el("own-photo"), profile),
+    Promise.allSettled([...icons].map(image => {
+      image.loading = "eager";
+      return image.decode();
+    })),
+  ]);
 }
 
 function navigate(next, remember = true) {
@@ -493,7 +536,7 @@ function navigate(next, remember = true) {
   if (tab === "party") partySearch.refresh(true);
   else partySearch.closePicker();
   backButton();
-  window.scrollTo(0, 0);
+  scrollMainToTop();
 }
 
 const partySearch = bindPartySearch(api, () => tab === "party", () => {
@@ -522,13 +565,14 @@ function react(kind, animation) {
       api("react", "POST", { target: current.id, kind }), animation
     ]);
     const name = current.name;
+    const likedPhoto = matched ? photos.get(el("photo"))?.blob : null;
     if (kind === "like") renderLikes([current, ...outgoingLikes.filter(card => card.id !== current.id)]);
     el("undo-button").hidden = !can_undo;
     void renderQueue(feed);
     if (matched) {
       void api("matches").then(renderMatches).catch(error => { el("status").textContent = error.message; });
       el("match-message").textContent = "У вас с игроком «" + name + "» взаимная симпатия.";
-      el("mutual").showModal();
+      showMutualPictures(photos.get(el("own-photo"))?.blob, likedPhoto);
       const slot = node("div", "");
       el("mutual-contact").replaceChildren(slot);
       void showContact(slot, match_id);
@@ -544,11 +588,12 @@ async function prepareTabs() {
   const readyFeed = renderQueue(initial.feed);
   const readyProfile = renderProfile(initial.profile);
   renderLikes(initial.likes ?? []);
-  await Promise.all([
-    readyProfile,
-    readyFeed,
-    renderMatches(initial.matches)
-  ]);
+  const media = Promise.all([readyProfile, readyFeed, renderMatches(initial.matches)]);
+  let deadline;
+  // Give images a head start, but never block all tabs on a slow media request.
+  await Promise.race([media, new Promise(resolve => { deadline = setTimeout(resolve, 6000); })]);
+  clearTimeout(deadline);
+  if (initial.profile.registered) showProfileCard();
 }
 
 async function start() {
@@ -589,7 +634,75 @@ for (const id of ["age-line", "zone-group", "purpose-group", "avatar-tools", "re
 el("age").required = el("zone").required = true;
 bindZonePicker(el("zone"), el("zone-options"));
 el("zone").addEventListener("change", updateEditorSummaries);
-el("avatar-file").addEventListener("change", updateDraftPhoto);
+const cropPhoto = bindPhotoCrop(file => {
+  draftPhoto = file;
+  updateDraftPhoto();
+  updateEditorSummaries();
+}, backButton);
+const avatarTools = el("avatar-tools");
+const pastePhoto = el("paste-photo");
+const photoTypes = ["image/jpeg", "image/png"];
+
+function showPhotoError(message) {
+  const error = el("photo-error");
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+function canSelectPhoto() {
+  return tab === "profile" && !busy && !openDialog() && avatarTools.open && !avatarTools.closest("[hidden]");
+}
+
+function selectPhoto(file) {
+  if (!file || !canSelectPhoto()) return;
+  if (!photoTypes.includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
+    showPhotoError("Выбери фото JPEG или PNG до 10 МБ.");
+    return;
+  }
+  showPhotoError("");
+  void cropPhoto(file);
+}
+
+el("avatar-file").addEventListener("change", event => {
+  const file = event.target.files[0];
+  // Allow the same image to be selected again. Only the confirmed frame is a draft.
+  event.target.value = "";
+  selectPhoto(file);
+});
+
+document.addEventListener("paste", event => {
+  if (!canSelectPhoto() || !event.clipboardData) return;
+  if (event.target.closest?.("input:not([type=file]), textarea, [contenteditable=true]") &&
+      event.clipboardData.types.includes("text/plain")) return;
+  const image = [...event.clipboardData.files].find(file => photoTypes.includes(file.type)) ||
+    [...event.clipboardData.files].find(file => file.type.startsWith("image/"));
+  if (!image) return;
+  event.preventDefault();
+  selectPhoto(image);
+});
+
+if (typeof navigator.clipboard?.read === "function") {
+  pastePhoto.hidden = false;
+  pastePhoto.onclick = async () => {
+    if (!canSelectPhoto()) return;
+    pastePhoto.disabled = true;
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find(type => photoTypes.includes(type));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        selectPhoto(new File([blob], type === "image/png" ? "Фото.png" : "Фото.jpg", {type}));
+        return;
+      }
+      if (canSelectPhoto()) showPhotoError("Скопируй изображение JPEG или PNG и попробуй снова.");
+    } catch {
+      if (canSelectPhoto()) showPhotoError("Буфер обмена недоступен. Попробуй Ctrl+V, ⌘V или выбери файл.");
+    } finally {
+      pastePhoto.disabled = false;
+    }
+  };
+}
 el("edit-profile").onclick = () => editor(ownProfile);
 el("manage-game-accounts").onclick = () => navigate("accounts", false);
 el("go-back").onclick = goBack;
@@ -644,8 +757,8 @@ el("editor").addEventListener("invalid", event => {
   const group = event.target.closest("details");
   if (group) group.open = true;
 }, true);
-bindSocialTabs(() => navigate("feed"));
-tabs.forEach(button => { button.onclick = () => navigate(button.dataset.tab); });
+bindSocialTabs(() => switchMainTab("feed", navigate));
+tabs.forEach(button => { button.onclick = () => switchMainTab(button.dataset.tab, navigate); });
 el("retry").onclick = start;
 el("again").onclick = () => action(async () => { await renderQueue(await api("feed")); });
 el("refresh-profile").onclick = () => action(async () => {
@@ -684,10 +797,7 @@ el("editor").onsubmit = event => {
       el("game-search").focus();
       throw new Error("Выбери до 10 игр.");
     }
-    const file = el("avatar-file").files[0];
-    if (file && (file.size > 10 * 1024 * 1024 || !["image/jpeg", "image/png"].includes(file.type))) {
-      throw new Error("Выбери фото JPEG или PNG до 10 МБ.");
-    }
+    const file = draftPhoto;
     await api("me", creating ? "POST" : "PUT", {
       name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
       timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value, game_ids: ids,
@@ -700,14 +810,19 @@ el("editor").onsubmit = event => {
       catch (error) { message += " Фото не изменилось. " + error.message; }
     }
     const [profile, feed] = await Promise.all([api("me"), api("feed")]);
-    void renderProfile(profile);
+    const readyProfile = renderProfile(profile);
     void renderQueue(feed);
+    await readyProfile;
     navigate("profile", false);
     el("status").textContent = message;
   });
 };
 el("continue").onclick = () => el("mutual").close();
-el("show-matches").onclick = () => { el("mutual").close(); selectSocialPane(false); navigate("matches"); };
+el("show-matches").onclick = () => {
+  el("mutual").close();
+  selectSocialPane(false);
+  switchMainTab("matches", navigate);
+};
 document.querySelectorAll("dialog").forEach(dialog => dialog.addEventListener("close", backButton));
 bindThemeTelegram(tg);
 bindAppSettings(tg?.initData || localDebug ? loadAchievements : null, backButton);

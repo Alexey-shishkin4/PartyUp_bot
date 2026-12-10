@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import re
 import time
 from dataclasses import replace
 from datetime import timedelta
@@ -247,7 +248,19 @@ async def test_demo_and_auth(web_bot, users):
     users(11)
     for path, script in (("/miniapp", "live.js"), ("/miniapp/demo", "app.js")):
         page = await client.get(path)
-        assert page.status == 200 and script in await page.text()
+        html = await page.text()
+        assert page.status == 200 and page.headers["Cache-Control"] == "no-store"
+        assets = re.findall(r'"(/miniapp/assets/[0-9a-f]{16}/[^"/]+)"', html)
+        assert [asset.rsplit("/", 1)[-1] for asset in assets] == [
+            "styles.css", "shared.js", "features.js", script, "rose-ascii.bin",
+        ]
+        for asset in assets:
+            response = await client.get(asset, headers={"Accept-Encoding": "gzip"})
+            assert response.status == 200 and "immutable" in response.headers["Cache-Control"]
+            if not asset.endswith(".bin"):
+                assert response.headers["Content-Encoding"] == "gzip"
+                assert response.headers["Vary"] == "Accept-Encoding"
+            assert hashlib.sha256(await response.read()).hexdigest().startswith(asset.split("/")[3])
     intro = await client.get("/miniapp/intro")
     assert intro.content_type == "image/webp"
     with Image.open(BytesIO(await intro.read())) as animation:
@@ -429,6 +442,9 @@ async def test_cross_surface_match(web_bot, service, users, web_first):
     matched_photo = path + f"photo/{b.id}?match={matches[0]['id']}"
     outsider = users(303)
     assert (await client.get(matched_photo, headers=signed(h.bot.token, outsider.telegram_id))).status == 404
+    preview_url = matched_photo + "&size=preview"
+    assert (await client.get(preview_url, headers=signed(h.bot.token, outsider.telegram_id))).status == 404
+    assert (await client.get(preview_url, headers=auth)).status == 200
     assert (await client.get(path + f"photo/{outsider.id}?match={matches[0]['id']}", headers=auth)).status == 404
     assert (await client.get(path + f"photo/{b.id}?match=foo", headers=auth)).status == 404
     assert (await client.get(matched_photo, headers=auth)).status == 200

@@ -1,39 +1,20 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-palette="soft-pink" data-theme="soft-pink">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#100c19">
+  <meta name="theme-color" content="#151624">
   <title>AltTab · Подбор игроков</title>
-  <link rel="icon" type="image/png" href="/static/miniapp/alttab.png">
-  <link rel="stylesheet" href="/static/miniapp/themes.css">
-  <link rel="stylesheet" href="/static/miniapp/style.css">
-  <link rel="stylesheet" href="/static/miniapp/arcade.css">
-  <link rel="stylesheet" href="/static/miniapp/palette.css">
-  <link rel="stylesheet" href="/static/miniapp/editorial.css">
+  <link rel="icon" type="image/svg+xml" href="/static/miniapp/sunset-mark.svg">
+  <link rel="stylesheet" href="{{styles}}">
   <!-- SDK -->
-  <script defer src="/static/miniapp/palette.js"></script>
-  <script defer src="/static/miniapp/preferences.js"></script>
-  <script defer src="/static/miniapp/ascii-intro.js"></script>
-  <script defer src="/static/miniapp/startup.js"></script>
-  <script defer src="/static/miniapp/swipe.js"></script>
-  <script defer src="/static/miniapp/social.js"></script>
-  <script defer src="/static/miniapp/zone-picker.js"></script>
-  <script defer src="/static/miniapp/game-media/index.js"></script>
-  <script defer src="/static/miniapp/game-media.js"></script>
-  <script defer src="/static/miniapp/game-accounts.js"></script>
-  <script defer src="/static/miniapp/contacts.js"></script>
-  <script defer src="/static/miniapp/game-picker.js"></script>
-  <script defer src="/static/miniapp/edition-date.js"></script>
-  <script defer src="/static/miniapp/party-picker.js"></script>
-  <script defer src="/static/miniapp/party-search.js"></script>
-  <script defer src="/static/miniapp/city-panorama.js"></script>
-  <script defer src="/static/miniapp/{{entry}}.js"></script>
+  <script defer src="{{shared}}"></script>
+  <script defer src="{{features}}"></script>
+  <script defer src="{{scripts}}"></script>
 </head>
 <body data-local-debug="{{local_debug}}">
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="pad" viewBox="0 0 24 24"><path d="M7 6h10c2 0 3 2 4 6l.7 3.5c.7 3.5-2 4.5-4 2.5l-2.4-2.5H8.7L6.3 18c-2 2-4.7 1-4-2.5L3 12c1-4 2-6 4-6Z"/><path d="M6 10.5h5m-2.5-2.5v5m7.5-2.5h.1m2 2h.1"/></symbol>
-    <symbol id="deck-icon" viewBox="0 0 24 24"><rect x="7" y="6" width="13" height="15" rx="3"/><path d="M4 16V6a3 3 0 0 1 3-3h7m-4 11 3 2 4-5"/></symbol>
     <symbol id="heart" viewBox="0 0 24 24"><path d="M20.4 4.9a5 5 0 0 0-7.1 0L12 6.2l-1.3-1.3a5 5 0 0 0-7.1 7.1L12 20.4l8.4-8.4a5 5 0 0 0 0-7.1Z"/></symbol>
     <symbol id="dismiss" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
@@ -52,39 +33,107 @@
     <symbol id="badge-first-match" viewBox="0 0 24 24"><path d="M10 12 6.7 8.7a3.5 3.5 0 0 1 5-5L12 4l.3-.3a3.5 3.5 0 0 1 5 5L14 12m-1 5-2 2a3.5 3.5 0 0 1-5-5l2-2m3 3 2-2m0 2 2-2a3.5 3.5 0 0 1 5 5l-2 2"/></symbol>
     <symbol id="badge-five-matches" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3"/><path d="M6 21v-3a6 6 0 0 1 12 0v3M5 8a2.5 2.5 0 1 0 0 5m14-5a2.5 2.5 0 1 1 0 5M2 19a4 4 0 0 1 2-4m18 4a4 4 0 0 0-2-4"/></symbol>
     <symbol id="badge-ten-matches" viewBox="0 0 24 24"><path d="M7 4h10v6a5 5 0 0 1-10 0zm0 2H3v2a4 4 0 0 0 4 4m10-6h4v2a4 4 0 0 1-4 4m-5 3v5m-4 0h8"/><path d="m12 6 .6 1.4 1.4.1-1 1 .3 1.5L12 9.3l-1.3.7.3-1.5-1-1 1.4-.1Z"/></symbol>
-    <symbol id="print-gamepad" viewBox="0 0 300 270">
-            <defs>
-              <pattern id="plate-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M0 0v4" stroke="currentColor" stroke-width="1"/></pattern>
-              <g id="garden-leaf" stroke="currentColor" stroke-linejoin="round">
-                <path d="M0 0 Q2 -19 20 -25 Q36 -33 42 -48 Q48 -15 29 -6 Q16 0 0 0Z" fill="var(--plate-paper)"/>
-                <path d="M1 -1 Q26 -14 42 -47 M10 -6l4 -13 M17 -11l7 -15 M24 -17l7 -14 M30 -24l5 -12 M13 -7l13 -1 M21 -13l13 -2 M28 -20l11 -4" fill="none"/>
-              </g>
-              <g id="garden-petal"><path d="M0 -3C-9 -8 -9 -24 -2 -32Q3 -36 5 -29C9 -20 7 -9 0 -3Z" fill="var(--plate-paper)" stroke="currentColor"/><path d="M0 -6q-3 -13 0 -23m2 18 2 -13" fill="none" stroke="currentColor" stroke-width=".7"/></g>
-            </defs>
-            <circle class="plate-orbit" cx="153" cy="127" r="89"/>
-            <g fill="none" stroke="currentColor" stroke-linecap="round">
-              <path d="M145 182Q170 132 182 74L190 51M146 182Q174 124 185 72M158 151Q129 130 106 108M170 120Q198 113 217 98M179 87Q163 66 141 59" stroke-width="1.8"/>
-              <use href="#garden-leaf" transform="translate(163 141) rotate(-77) scale(.93)"/><use href="#garden-leaf" transform="translate(168 127) rotate(34) scale(.85)"/>
-              <use href="#garden-leaf" transform="translate(155 148) rotate(-106) scale(.8)"/><use href="#garden-leaf" transform="translate(132 131) rotate(-63) scale(.73)"/>
-              <use href="#garden-leaf" transform="translate(177 98) rotate(-72) scale(.8)"/><use href="#garden-leaf" transform="translate(191 112) rotate(31) scale(.74)"/>
-              <use href="#garden-leaf" transform="translate(161 73) rotate(-81) scale(.58)"/>
-            </g>
-            <g transform="translate(191 54) rotate(8)" class="plate-flower">
-              <use href="#garden-petal"/><use href="#garden-petal" transform="rotate(36)"/><use href="#garden-petal" transform="rotate(72)"/><use href="#garden-petal" transform="rotate(108)"/><use href="#garden-petal" transform="rotate(144)"/><use href="#garden-petal" transform="rotate(180)"/><use href="#garden-petal" transform="rotate(216)"/><use href="#garden-petal" transform="rotate(252)"/><use href="#garden-petal" transform="rotate(288)"/><use href="#garden-petal" transform="rotate(324)"/>
-              <circle r="7" fill="url(#plate-hatch)" stroke="currentColor"/>
-            </g>
-            <g transform="rotate(-12 135 205)" stroke="currentColor" stroke-width="1.8">
-              <path d="M87 176Q98 166 114 173Q134 178 148 173Q172 162 185 180Q196 198 201 225Q204 247 191 248Q184 249 162 226H112Q93 243 83 246Q67 249 70 230Q73 196 87 176Z" fill="url(#plate-hatch)"/>
-              <path d="M85 176Q97 162 114 169Q134 174 148 169Q171 159 183 176Q194 194 198 222Q200 240 190 242Q182 244 161 220H110Q88 242 80 239Q67 237 73 217Q77 189 85 176Z" fill="var(--plate-paper)"/>
-              <path d="M93 185h8v-8h8v8h8v8h-8v8h-8v-8h-8Z" fill="url(#plate-hatch)"/>
-              <g fill="url(#plate-hatch)"><circle cx="166" cy="178" r="3.5"/><circle cx="175" cy="187" r="3.5"/><circle cx="156" cy="187" r="3.5"/><circle cx="166" cy="196" r="3.5"/></g>
-              <path d="M125 196h6m5 0h6M80 221q0 11 7 11m87 -12 13 13" fill="none"/>
-            </g>
-            <g class="plate-guides"><path d="M211 48h30l8 -8h21M87 202H55l-8 9H28"/><text x="251" y="35">a.</text><text x="27" y="205">b.</text></g>
+    <symbol id="skyline-cloud" viewBox="0 0 96 24">
+      <path class="cloud-shade" d="M0 22v-3h10v-4h7v-4h11V7h10V3h8V0h13v3h8v5h9v5h9v4h6v4h5v3H8v-2Z"/>
+      <path class="cloud-light" d="M17 15v-4h11V7h10V3h8V0h13v3h8v5h9v5h9v4H73v-3H62v-4h-9v2H42v5H27v-2Z"/>
+    </symbol>
+    <symbol id="skyline-cloud-drift" viewBox="0 0 96 24">
+      <path class="cloud-shade" d="M0 22v-3h10v-4h7v-4h13V7h10V3h9V1h12v3h8v4h9v5h7v4h6v4h5v3H8v-2Z"/>
+      <path class="cloud-light" d="M17 15v-4h13V7h10V3h9V1h12v3h8v4h9v5h7v4H73v-3H64v-4h-9v2H42v5H27v-2Z"/>
+    </symbol>
+    <symbol id="night-clouds" viewBox="0 0 960 176">
+      <use href="#skyline-cloud" x="-14" y="43" width="188" height="47"/>
+      <use href="#skyline-cloud" x="48" y="117" width="88" height="22" opacity=".61"/>
+      <use href="#skyline-cloud" x="735" y="15" width="224" height="56"/>
+      <use href="#skyline-cloud" x="811" y="84" width="176" height="44" opacity=".75"/>
+      <path class="sky-star" d="M152 19h2v4h4v2h-4v4h-2v-4h-4v-2h4zm614 37h2v4h4v2h-4v4h-2v-4h-4v-2h4zM94 111h2v2h-2zm84-66h2v2h-2zm568 47h2v2h-2zm132-77h2v2h-2z"/>
+    </symbol>
+    <symbol id="pixel-pad" viewBox="0 0 40 32">
+      <path fill="currentColor" d="M9 5h7v2h8V5h7v3h3v4h3v6h2v8h-3v3h-5v-3h-3v-4H12v4H9v3H4v-3H1v-8h2v-6h3V8h3z"/>
+      <path fill="var(--bg)" d="M10 11h3v4h4v3h-4v4h-3v-4H6v-3h4zm17 1h3v3h-3zm4 4h3v3h-3zm-8 0h3v3h-3zm4 4h3v3h-3z"/>
+    </symbol>
+    <symbol id="pixel-heart" viewBox="0 0 28 25">
+      <path fill="none" stroke="currentColor" stroke-width="2" d="M2 5h3V2h6v3h3v3h1V5h3V2h6v3h3v8h-3v3h-3v3h-3v3h-3v2h-1v-2h-3v-3H8v-3H5v-3H2z"/>
+    </symbol>
+    <symbol id="startup-city" viewBox="0 0 320 60">
+      <path class="city-distant" d="M0 49h10V35h16v13h10V32h21v9h18V24h8V18h10v6h6v21h19V34h18v13h46V35h13V23h22v24h15V31h24v13h17v-8h22v12h14v-7h11v19H0z"/>
+      <path class="city-walls" d="M0 52h18V39h13v13h13V32h5v-6h10v6h5v15h12v-8h14v13h9V30h16v11h10v13h16v-8h22v-9h16v14h17V38h6v-8h6v-7h3v7h6v8h4v11h9v-3h15v7h17V35h11v-7h3v7h9v15h12v-9h13v9h10v10H0z"/>
+      <path class="city-windows" d="M22 44h3v2h-3zm29-8h2v3h-2zm7 0h2v3h-2zm-7 7h2v3h-2zm7 0h2v3h-2zm46-8h3v3h-3zm5 0h3v3h-3zm-5 7h3v3h-3zm5 0h3v3h-3zm59 0h3v2h-3zm5 0h3v2h-3zm-5 5h3v2h-3zm40-6h3v3h-3zm5 0h3v3h-3zm-5 6h3v3h-3zm60-7h3v2h-3zm8 0h3v2h-3zm-8 5h3v2h-3zm8 0h3v2h-3z"/>
     </symbol>
   </svg>
+  <div class="night-sky" aria-hidden="true">
+    <div id="sky-stars"></div>
+    <div id="sky-clouds"></div>
+    <template id="sky-cloud-variants">
+      <svg class="drift-cloud drift-cloud-near" focusable="false" viewBox="0 0 96 24"><use href="#skyline-cloud"/><use class="cloud-frame" href="#skyline-cloud-drift"/><use class="cloud-frame cloud-frame-last" href="#skyline-cloud-drift" transform="translate(96) scale(-1 1)"/></svg>
+      <svg class="drift-cloud drift-cloud-far" focusable="false" viewBox="0 0 96 24"><use href="#skyline-cloud"/></svg>
+      <svg class="drift-cloud drift-cloud-mid" focusable="false" viewBox="0 0 96 24"><use href="#skyline-cloud"/></svg>
+    </template>
+  </div>
   <section id="loading" aria-label="Загрузка AltTab">
-    <div id="startup-animation" data-duration-ms="2640" data-frames="/static/miniapp/rose-ascii.bin" aria-hidden="true">
+    <svg class="startup-sky" aria-hidden="true" focusable="false" viewBox="0 0 960 176"><use href="#night-clouds"/></svg>
+    <div class="startup-horizon" aria-hidden="true">
+      <svg viewBox="0 0 320 60"><use href="#startup-city"/></svg>
+      <svg viewBox="0 0 320 60"><use href="#startup-city"/></svg>
+      <svg viewBox="0 0 320 60"><use href="#startup-city"/></svg>
+    </div>
+    <div class="startup-brand" aria-hidden="true"><span class="sun-mark"></span><span class="brand-name">alttab</span></div>
+    <div id="startup-animation" data-duration-ms="2640" data-frames="{{intro}}" aria-hidden="true">
+      <!-- Frame 10 from rose-ascii.bin, shown until the animation can paint. -->
+<div class="startup-flower-preview"><pre>
+                             r s
+                             rrrs **s+*%%x%          x% %  *s
+                           #srsrss%*ss*x++x%%x   %@++*sxx @r+
+                           xs s++xs*+ssss+s*xxx+*+s++*+*+**+  @@
+                          ++rs+ssss+rss+++++xxxss+++*x**++*+ x%#%
+                          %srs+++ss**++sss++**ssssss*s*x+%*sx#%#%+
+                         +xsrs**ss+sss+srr++*%@*s+**x**+*xxrx#@%%s
+                   x%  sss+sx*%s+sss++++rrs@%x*+ss*x*+s+%*++x%#%*+
+               ++%*ss+sssssss*rssss@+*%ss%@x*s*++%*++x*++s**s#%*x+
+                *rrrsssss+ssxs+rr+ss+**xsx%*%sxs%+*+rx*sr**xx#%xxxx
+        #s+*x   xr+sssss*+++s*%srrs+rs++***+*s+xsrxrsxxr*x%%+%x*xxxx*xxxxx
+       *rrrrs@s+*srrs*++++++sx#x*srrrr++++x*xsssr*x*s*x+%x%%x@%@@x%xxx#*r@*%
+     s  ss+sxsssrrrrss++++ssx@@*%@srrs@#xs+**+srs*x+sxxx**xx@@x@*@+x#x%x%%x**%
+     rrrs+rr+ssrrrrrrrsrsss*x++r*+rsr#x++sx*x*+s+*x@x*%%x#%#@@@@@@@@x@@xxxxxxxs**
+     @r*ssrrs+rrr*+rr++rrrr++*r#*sss++*++sxrr*ss**x+x*sx%#@@#@%@%%@%*%%**xxxxr****
+    + rsrssrs+rr+*ssr%+sx*@%ss##xs+rx+**s+s+**s+@@sxsx*x##@@%%@@xx%%%%%x*xx@+s+* xxs
+   +s+ ssss+rssrsssx+s+s++xssss+xss+s*++s**rsx#@r#xr*x%#@*x%#@**s#%%@%xx@@**x++x*@r
+   xrr rrs++*+ssss%xsss+ssss+@+**sx%+s++s+ssss@r@%*+xs@@+++%+sx*#%%%%+r*x**#sxxr@++
+    sssrs@@%x+ssss@%srrrss@@x#+xsxx**ssssrrrrr#+x*++##@x@*s#r#*#%%+#%x+@@+@@@@@**+
+    s*@x*%**+ssssss##rr+rr@%+*s+sxx+**srsrrrrixs+ss+x@x@@@@@@@@@#%x%+*@@@@@@@%xxx
+     *+sssss+ssrs@s+*rrrss**ssssr***%+++**ir*++sxs**%x#%#@@@@@@@##**@@@+##xs@+rx
+      *rrrrss#x%x@x*+ssrss++srrr+s#%@%%+rs+r@@*sr%r%+#s@@@@#@@@%@@@###@@####+rx@
+    *srss+s*s*+sssssrssssrrsssrr++s*@++sss+r@@@%x+**%##@x*@@@@@@*@@@@@@x%%##@@@@
+     sxr**r*rrrrrrrrrsrsssrs+s+ss+s+r+s*ssss#@@+xx#@#@@#r%@@@@@@@@@@@@@sx%###@#s
+      @rrss+r*srs*srrrr+sssssssssrsssrr*x++#xs*x##@@@@@@x@@@@@@@@@@@@@@@@%%%%%@@@
+     +@x**sr*r*rrssrrs*#*+ss+ssxs*++x%x*x++*x@x%@##@@@@@#%@@@@@@@##@@%@@x@%%#@@@@
+   +*++s%x*+%#sxsrr**xx****s+s+++ss%%x*+*++*+*@@@@rss*@@@s@@@@@@##s@@@@x@@x%%#@@##
+  +++++s%*%x+%+xx+r+s*x*+s*##*%x++x%*srsrs+++**@@@@@#@@@@@@@@@@x@#@@%@@@@x%x######
+ **++sssssr***ss%*+++****+%*###@xx%*xrr+*xx%s*sxs*@%%@@@@@*@@@@@@#@@sx%xx##%x@#####
+ xs+sssssrrr%s**++s+s****#%@#sx*x%xxss+*+x@#%%%##x%##@@@@@@@@@%%%@@@+@@@**#####@##@%
++%ssrrrrrr%%%ss*****s+*****s*s+++*xs*xxx%%%##%##%%%####@*@@#@#%x%xs%@%+++sx@@r@r%@%@
+  sr rs**+***srrr******@*****xxxxxxxxxxxx#x@@@@@#x%%##@@@@@@@@%@@@@@@#%%#@@@@@@xx@@@@
+ x@*sr+ss+ss*ssrrrrrr*x@*rrsrrrs%%%#%%%%xx@@@@xx*@@*xx@@@@@@#+@@@@x@#@#@@@@@@@@%x@@@@
+ xr#rxx%*xxxssrsrrrrrr@x*+rrrss*x%#@##s%r+%+%s+%@@@@@%@@@@@@#@%@s+#@@@#@@@*#@sx%%%x##
+  s+r++*+s+x%ssssrrrrr@x*+srsrs+##@##@s@@+##x@#%#@@@@@@x@#@@#%@@@@@@@@x@@xx%%x%s##x
+  x*%%##%%%%+rss+++rrrss+*+++r+%%#x@@@+@@@@@#@@%#@@@@@#*x####%%@@@@@@@xx%%x*xxx@@@@%
+     %@#@xxss+ssss+srs+*x++++**%x%####@#@@**#@#%*@@@@x+#%###@##@#@@@@@****xxx*+s**%r
+         #@xxssrrrrs+++*s*ssrx@@@@@@xsx@x***xx%x*#@@*@#@%%###@##@@@@@x+s+s+s*+@+
+            xrrssss+++*xx*sx@#+s*#%+%#%%#xxxxxxx%*x@@sx*+%%##@#@@@@@@%xx%%#@@@@@@@
+                sx+xx*xx%##@s+@@@rr+%#%%#@%#@+**@#@@@x##*+####@@@@@@@##@@@@@@#s#
+                +*x+%%%%##@@ss@srssxxxx##@*@@@**x*%@#%##%x*#@@@@@@@@@#@@@@#x
+                sssxxx%%%##%s+rssss+*xx##*+@@@@@@@@%xxx#@%*x@#@@@r@@@
+                sssrrrrrs*%%*##s++++**###+@@@@@@@@x%#%%%%##@@@#@@@@@@
+                sssrrrrr+xx+++@x**x*+*%*r@@@@@@@+xx+*%#@####r*@#@@@@@
+                ssrrrsrsx**ss%x@+**@**x+@@@@@*x*%xx*s%%%##@@@xx@*@@@
+                sssrsss*++s+xxx#xs@x*#*#@@@#@xx**xx*+%%%###@@+@@@@@@
+                 +*sss++ss+x*+s@@@@@+r@#@*x**%x***%x+s#%@@#@@@@@@@@
+                  *%*+%rs+*sr@@@@@%@x@@@   ***xx*xxx*r#%#@@@@@@@@#
+                   s xr++rx#@@@@x@%@@@      **xxx**xx+s#x@@@@@@@+x
+                     @s+s%#@@@@@+#@             xxxxx#+x#%@@@@x#
+                      #% %##xx                    s@*%#x#r@#
+                         *#                          ss*%%+
+</pre></div>
       <canvas hidden></canvas>
       <img data-src="/miniapp/intro?loop=1&amp;v=3" fetchpriority="low" alt="" hidden>
     </div>
@@ -95,7 +144,7 @@
     </div>
   </section>
   <header class="mast"><div class="mast-inner">
-    <span class="wordmark"><img class="logo" data-theme-art src="/static/miniapp/alttab.png" width="42" height="42" alt=""><span>Alt<span class="period">Tab</span></span></span>
+    <span class="wordmark"><span class="sun-mark" aria-hidden="true"></span><span class="brand-name">alttab</span></span>
     <time id="edition-date"></time>
     <button id="go-back" class="subtle" hidden>← Назад</button>
     <button type="button" id="open-settings" class="subtle gear-button" aria-label="Настройки" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg></button>
@@ -103,7 +152,7 @@
   </div></header>
   <main>
     <section id="feed">
-      <div class="heading"><span class="print-star" aria-hidden="true">✷</span><h1>Найти своих<span>.</span></h1><button class="subtle" id="undo-button" disabled><svg class="icon"><use href="#undo"/></svg>Назад</button></div>
+      <div class="heading"><svg class="print-star heading-icon" aria-hidden="true"><use href="#pixel-pad"/></svg><h1>Найти своих<span>.</span></h1><button class="subtle" id="undo-button" disabled><svg class="icon"><use href="#undo"/></svg>Назад</button></div>
       <div class="card-stack" id="card-stack" hidden>
         <article id="player" class="player-card" tabindex="0" aria-describedby="swipe-help" hidden>
           <div class="portrait">
@@ -115,11 +164,13 @@
             <span class="counter" id="position"></span>
           </div>
           <div class="card-copy">
-            <div class="identity"><h2 id="name"></h2><span class="clock"><svg class="icon"><use href="#time"/></svg><span id="schedule"></span></span></div>
             <div class="info">
-              <div class="card-interests">
-                <div><h3>Общие игры</h3><div id="common" class="tags"></div></div>
-                <div><h3>Основные игры</h3><div id="games" class="tags"></div></div>
+              <div class="card-summary">
+                <div class="identity"><h2 id="name"></h2><span class="clock"><svg class="icon"><use href="#time"/></svg><span id="schedule"></span></span></div>
+                <div class="card-interests">
+                  <div><h3>Общие игры</h3><div id="common" class="tags"></div></div>
+                  <div><h3>Основные игры</h3><div id="games" class="tags"></div></div>
+                </div>
               </div>
               <div class="card-footer">
                 <div class="card-bio"><h3>О себе</h3><p id="bio"></p></div>
@@ -130,23 +181,23 @@
           </div>
         </article>
       </div>
-      <div id="empty" class="panel" hidden><img class="brand-art" data-theme-art src="/static/miniapp/alttab.png" width="288" height="288" loading="lazy" alt=""><div><h2>Пока это все игроки</h2><p>«Назад» вернёт последнюю анкету. Новый просмотр сбросит тестовые лайки и взаимности.</p><button id="again">Начать заново</button></div></div>
+      <div id="empty" class="panel" hidden><svg class="empty-art" aria-hidden="true" viewBox="0 0 80 64"><use href="#pixel-pad" x="15" y="12" width="50" height="40"/></svg><div><h2>Пока это все игроки</h2><p>«Назад» вернёт последнюю анкету. Новый просмотр сбросит тестовые лайки и взаимности.</p><button class="primary" id="again">Начать заново</button></div></div>
     </section>
-    <section id="matches" hidden><div class="heading"><span class="print-star" aria-hidden="true">✷</span><h1>Взаимности<span>.</span></h1><button id="refresh-matches" class="subtle" hidden>Обновить</button></div>
+    <section id="matches" hidden><div class="heading"><svg class="print-star heading-icon icon" aria-hidden="true"><use href="#heart"/></svg><h1>Взаимности<span>.</span></h1><button id="refresh-matches" class="subtle" hidden>Обновить</button></div>
       <div class="segments" aria-label="Симпатии">
         <button type="button" id="view-mutual" aria-pressed="true" aria-controls="mutual-pane">Совпадения <span id="mutual-count" class="segment-count">0</span></button>
         <button type="button" id="view-likes" aria-pressed="false" aria-controls="likes-pane">Мои лайки <span id="likes-count" class="segment-count">0</span></button>
       </div>
       <div id="mutual-pane" class="social-pane">
-        <div class="social-empty" id="match-empty"><svg class="print-illustration" aria-hidden="true" viewBox="0 0 300 270"><use href="#print-gamepad"/></svg><h2>Пока без совпадений</h2><p>Когда лайк окажется взаимным, здесь появится контакт игрока.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
+        <div class="social-empty" id="match-empty"><svg class="empty-art" aria-hidden="true" viewBox="0 0 100 64"><use href="#pixel-heart" x="5" y="7" width="43" height="38"/><use href="#pixel-heart" x="55" y="23" width="38" height="34"/></svg><h2>Пока без совпадений</h2><p>Когда лайк окажется взаимным, здесь появится контакт игрока.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
         <ul id="match-list" class="social-list"></ul>
       </div>
       <div id="likes-pane" class="social-pane" hidden>
-        <div class="social-empty" id="likes-empty"><svg class="print-illustration" aria-hidden="true" viewBox="0 0 300 270"><use href="#print-gamepad"/></svg><h2>Пока без лайков</h2><p>Здесь появятся анкеты, которые тебе понравились.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
+        <div class="social-empty" id="likes-empty"><svg class="empty-art" aria-hidden="true" viewBox="0 0 80 64"><use href="#pixel-heart" x="18" y="10" width="44" height="40"/></svg><h2>Пока без лайков</h2><p>Здесь появятся анкеты, которые тебе понравились.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
         <ul id="likes-list" class="social-list"></ul>
       </div>
     </section>
-    <section id="profile" hidden><div class="heading"><span class="print-star" aria-hidden="true">✷</span><h1><span id="profile-title">Моя анкета</span><span>.</span></h1><button id="refresh-profile" class="subtle" hidden>Обновить</button></div>
+    <section id="profile" hidden><div class="heading"><svg class="print-star heading-icon icon" aria-hidden="true"><use href="#person"/></svg><h1><span id="profile-title">Моя анкета</span><span>.</span></h1><button id="refresh-profile" class="subtle" hidden>Обновить</button></div>
       <article id="own-card" hidden>
         <div class="portrait">
           <svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg>
@@ -154,11 +205,13 @@
           <button type="button" class="retry-photo" hidden>Повторить загрузку фото</button>
         </div>
         <div class="card-copy">
-          <div class="identity"><h2 id="own-name"></h2><span id="own-zone"></span></div>
           <div class="info">
-            <div class="card-interests">
-              <div><h3>Цель знакомства</h3><p id="own-purpose"></p></div>
-              <div><h3>Игры</h3><div id="own-games" class="tags"></div></div>
+            <div class="card-summary">
+              <div class="identity"><h2 id="own-name"></h2><span id="own-zone"></span></div>
+              <div class="card-interests">
+                <div><h3>Цель знакомства</h3><p id="own-purpose"></p></div>
+                <div><h3>Игры</h3><div id="own-games" class="tags"></div></div>
+              </div>
             </div>
             <div class="card-footer">
               <div class="card-bio"><h3>О себе</h3><p id="own-bio"></p></div>
@@ -176,8 +229,14 @@
           <summary><span class="row-icon"><svg class="icon" aria-hidden="true"><use href="#camera"/></svg></span><strong>Фото</strong><span class="row-value" id="photo-summary"></span><svg class="icon row-chevron" aria-hidden="true"><use href="#chevron"/></svg></summary>
           <div class="profile-fields"><div class="photo-control">
             <div class="photo-preview" aria-hidden="true"><svg class="icon"><use href="#camera"/></svg><img id="draft-photo" alt="" hidden></div>
-            <div class="photo-picker"><label class="photo-pick"><span>Выбрать фото</span><input type="file" accept="image/jpeg,image/png" id="avatar-file"></label>
-              <small class="hint" id="file-name">JPEG или PNG · до 10 МБ</small></div>
+            <div class="photo-picker">
+              <div class="photo-actions">
+                <label class="photo-pick"><span>Выбрать фото</span><input type="file" accept="image/jpeg,image/png" id="avatar-file"></label>
+                <button class="photo-pick" id="paste-photo" type="button" hidden>Вставить фото</button>
+              </div>
+              <small class="hint" id="file-name">JPEG или PNG · до 10 МБ</small>
+              <small class="hint">Можно вставить фото через Ctrl+V или ⌘V.</small>
+              <small id="photo-error" role="status" hidden></small></div>
           </div><small class="hint">При сохранении бот отправит фото в твой личный чат.</small></div>
         </details>
         <details class="profile-group" id="about-group" open>
@@ -235,7 +294,7 @@
       </form>
     </section>
     <section id="game-accounts" hidden aria-labelledby="game-accounts-title">
-      <div class="heading"><h1 id="game-accounts-title" tabindex="-1">Игровые аккаунты<span>.</span></h1></div>
+      <div class="heading"><svg class="print-star heading-icon" aria-hidden="true"><use href="#pixel-pad"/></svg><h1 id="game-accounts-title" tabindex="-1">Игровые аккаунты<span>.</span></h1></div>
       <p id="game-accounts-status" class="status" role="status"></p>
       <button type="button" id="retry-game-accounts" hidden>Повторить загрузку</button>
       <div id="game-accounts-lists" hidden>
@@ -252,7 +311,11 @@
       </div>
     </section>
     <section id="party" hidden aria-labelledby="party-title">
-      <div class="heading"><h1 id="party-title">+1 · Игровые лобби</h1></div>
+      <div class="heading"><svg class="print-star heading-icon" aria-hidden="true"><use href="#pixel-pad"/></svg><h1 id="party-title">+1 · Игровые лобби</h1></div>
+      <div id="party-load-state" class="panel" hidden>
+        <p id="party-load-message" role="status"></p>
+        <button id="party-retry" type="button" hidden>Повторить</button>
+      </div>
       <p id="party-unregistered" class="panel" hidden>Создай анкету, чтобы вступать в игровые лобби.</p>
       <p id="party-status" class="status" role="status"></p>
       <div id="party-active"></div>
@@ -339,20 +402,26 @@
   <ul id="party-notices" class="party-notices" aria-live="polite" aria-label="Уведомления +1" hidden></ul>
   <nav aria-label="Разделы">
     <svg class="city-panorama" aria-hidden="true" focusable="false">
+      <svg class="city-sun" width="31" height="31" viewBox="0 0 48 48"><use href="/static/miniapp/sunset-mark.svg#sunset-silhouette"/></svg>
+      <g class="city-far-track"><path class="city-distant"/></g>
       <g class="city-track">
-        <path class="city-distant"/>
         <path class="city-walls"/>
         <path class="city-windows"/>
+        <path class="city-windows city-windows-evening"/>
+        <path class="city-windows city-windows-night"/>
+        <path class="city-windows city-windows-live"/>
+        <path class="city-windows city-windows-live city-windows-live-delayed"/>
+        <path class="city-heart"/>
       </g>
     </svg>
     <div>
-    <button data-tab="feed" aria-current="page"><svg class="icon"><use href="#deck-icon"/></svg>Подбор</button>
+    <button data-tab="feed" aria-current="page"><svg class="icon nav-pad"><use href="#pixel-pad"/></svg>Подбор</button>
     <button data-tab="matches"><svg class="icon"><use href="#heart"/></svg>Взаимности<span id="count" hidden></span></button>
     <button data-tab="party"><strong class="party-tab-icon" aria-hidden="true">+</strong>+1<span id="party-count" class="segment-count" hidden></span></button>
     <button data-tab="profile"><svg class="icon"><use href="#person"/></svg>Анкета</button>
   </div></nav>
   <dialog id="app-settings" aria-labelledby="settings-title">
-    <div class="settings-head"><h2 id="settings-title">Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки">Готово</button></form></div>
+    <div class="settings-head"><h2 id="settings-title"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg>Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки">Готово</button></form></div>
     <div class="settings-body">
       <button id="open-contact-settings" type="button" hidden>Способы связи</button>
       <section aria-labelledby="themes-title"><h3 id="themes-title">Тема оформления</h3>
@@ -384,6 +453,29 @@
           </div>
         </details>
       </section>
+      <details id="scene-settings">
+        <summary>Небо и город</summary>
+        <div class="scene-controls">
+          <p class="hint" id="scene-local-time"></p>
+          <label for="cloud-speed"><span>Скорость облаков</span><output for="cloud-speed"></output></label>
+          <input id="cloud-speed" data-scene-setting="cloudSpeed" type="range" min="0" max="200" step="10" value="100">
+          <label for="cloud-density"><span>Плотность облаков</span><output for="cloud-density"></output></label>
+          <input id="cloud-density" data-scene-setting="cloudDensity" type="range" min="0" max="200" step="10" value="100">
+          <label for="cloud-size"><span>Размер облаков</span><output for="cloud-size"></output></label>
+          <input id="cloud-size" data-scene-setting="cloudSize" type="range" min="50" max="175" step="5" value="100">
+          <label for="star-count"><span>Количество звёзд</span><output for="star-count"></output></label>
+          <input id="star-count" data-scene-setting="starCount" type="range" min="0" max="48" step="1" value="24">
+          <label for="twinkle-speed"><span>Частота мерцания</span><output for="twinkle-speed"></output></label>
+          <input id="twinkle-speed" data-scene-setting="twinkleSpeed" type="range" min="0" max="200" step="10" value="100">
+          <label for="building-width"><span>Ширина зданий</span><output for="building-width"></output></label>
+          <input id="building-width" data-scene-setting="buildingWidth" type="range" min="65" max="150" step="5" value="100">
+          <label for="building-height"><span>Высота зданий</span><output for="building-height"></output></label>
+          <input id="building-height" data-scene-setting="buildingHeight" type="range" min="75" max="130" step="5" value="100">
+          <label for="building-density"><span>Количество зданий</span><output for="building-density"></output></label>
+          <input id="building-density" data-scene-setting="buildingDensity" type="range" min="55" max="145" step="5" value="100">
+          <button type="button" id="scene-reset">Сбросить настройки неба и города</button>
+        </div>
+      </details>
       <section id="personal-achievements" aria-labelledby="achievements-title">
         <div class="achievement-heading"><h3 id="achievements-title">Мои достижения</h3><span id="achievement-count" class="segment-count" hidden></span></div>
         <p class="hint">Значки видишь только ты.</p>
@@ -425,16 +517,39 @@
       <p id="contact-settings-status" class="hint" role="status"></p>
     </div>
   </dialog>
-  <dialog id="mutual" aria-labelledby="mutual-title"><div class="match-icon"><svg class="icon"><use href="#heart"/></svg></div>
-    <h2 id="mutual-title">Это взаимно!</h2><p id="match-message"></p><div id="mutual-contact" aria-live="polite"></div><button class="primary" id="show-matches">К взаимностям</button><button id="continue">Продолжить подбор</button>
+  <dialog id="mutual" aria-labelledby="mutual-title">
+    <h2 id="mutual-title">Это взаимно!</h2><p id="match-message"></p>
+    <div class="match-pictures" aria-hidden="true">
+      <span class="match-picture"><svg class="icon"><use href="#person"/></svg><img alt="" hidden></span>
+      <span class="match-picture"><svg class="icon"><use href="#person"/></svg><img alt="" hidden></span>
+      <svg class="match-heart" viewBox="0 0 28 25"><use href="#pixel-heart"/></svg>
+    </div>
+    <div id="mutual-contact" aria-live="polite"></div><button class="primary" id="show-matches">К взаимностям</button><button id="continue">Продолжить подбор</button>
+  </dialog>
+  <dialog id="photo-crop" aria-labelledby="photo-crop-title">
+    <h2 id="photo-crop-title">Кадр фотографии</h2>
+    <p class="hint" id="photo-crop-hint">Перетащи фото или сдвинь его стрелками. Ползунок меняет масштаб.</p>
+    <div id="photo-crop-frame" tabindex="0" role="group" aria-label="Область кадрирования" aria-describedby="photo-crop-hint">
+      <img id="photo-crop-image" alt="" draggable="false" hidden>
+    </div>
+    <label class="photo-crop-zoom" for="photo-crop-zoom">Масштаб</label>
+    <input id="photo-crop-zoom" type="range" min="1" max="4" step="0.05" value="1" disabled>
+    <p role="status" id="photo-crop-status" hidden></p>
+    <div class="photo-crop-actions">
+      <button type="button" id="photo-crop-cancel">Отмена</button>
+      <button type="button" class="primary" id="photo-crop-confirm" disabled>Выбрать кадр</button>
+    </div>
   </dialog>
   <dialog id="liked-card" aria-labelledby="liked-name">
-    <div class="portrait"><svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg><img id="liked-photo" alt=""><button type="button" class="retry-photo" hidden>Повторить загрузку фото</button><span id="liked-test" class="counter" hidden>Тестовая анкета</span><div class="identity"><h2 id="liked-name"></h2></div></div>
+    <div class="portrait"><svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg><img id="liked-photo" alt=""><button type="button" class="retry-photo" hidden>Повторить загрузку фото</button><span id="liked-test" class="counter" hidden>Тестовая анкета</span></div>
     <div class="liked-details">
-      <p id="liked-about"></p>
+      <div class="identity"><h2 id="liked-name"></h2></div>
       <div class="tags" id="liked-games"></div>
-      <div id="liked-contact" aria-live="polite" hidden></div>
-      <form method="dialog"><button type="submit">Готово</button></form>
+      <div class="card-footer">
+        <div><h3>О себе</h3><p id="liked-about"></p></div>
+        <div id="liked-contact" aria-live="polite" hidden></div>
+        <form method="dialog"><button type="submit">Готово</button></form>
+      </div>
     </div>
   </dialog>
 </body>

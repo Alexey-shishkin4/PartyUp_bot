@@ -1,8 +1,8 @@
 "use strict";
 
-async function startAsciiIntro(artwork, reducedMotion) {
+async function startAsciiIntro(artwork, reducedMotion, signal) {
   if (typeof DecompressionStream !== "function") throw new Error("ASCII playback unavailable");
-  const response = await fetch(artwork.dataset.frames, {signal: AbortSignal.timeout?.(6000)});
+  const response = await fetch(artwork.dataset.frames, {signal});
   if (!response.ok || !response.body) throw new Error("ASCII frames unavailable");
 
   const decoded = response.body.pipeThrough(new DecompressionStream("deflate"));
@@ -21,7 +21,7 @@ async function startAsciiIntro(artwork, reducedMotion) {
   const colorOffset = 16 + glyphCount;
   const palette = Array.from({length: colorCount}, (_, index) => {
     const rgb = bytes.subarray(colorOffset + index * 3, colorOffset + (index + 1) * 3);
-    return `rgb(${themeArtRGB(rgb).join(",")})`;
+    return `rgb(${themeIntroRGB(rgb).join(",")})`;
   });
   let extentX = 1;
   let extentY = 1;

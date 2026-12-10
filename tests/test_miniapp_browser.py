@@ -2,8 +2,11 @@ import json
 import os
 import re
 from asyncio import Event, gather, wait_for
+from datetime import datetime, timezone
+from io import BytesIO
 
 from aiohttp.test_utils import TestServer
+from PIL import Image, ImageDraw
 from playwright.async_api import async_playwright, expect
 
 from app.config import ROOT
@@ -18,6 +21,40 @@ from tests.telegram.harness import Harness
 from tests.test_miniapp import signed
 
 
+async def test_startup_flower_stays_visible_when_animation_cannot_load():
+    async with TestServer(create_web_app()) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844})
+            release_deck, fallback_requested = Event(), Event()
+
+            async def delay_deck(route):
+                await release_deck.wait()
+                await route.continue_()
+
+            async def fail_fallback(route):
+                fallback_requested.set()
+                await route.abort("timedout")
+
+            await page.route("**/miniapp/deck", delay_deck)
+            await page.route("**/miniapp/intro?*", fail_fallback)
+            await page.route("**/miniapp/assets/*/rose-ascii.bin", lambda route: route.abort("timedout"))
+            try:
+                await page.goto(str(server.make_url("/miniapp/demo")))
+                await wait_for(fallback_requested.wait(), timeout=6)
+                await page.wait_for_function("""() => !document.querySelector('#startup-animation img').hasAttribute('src')""")
+                flower = page.locator(".startup-flower-preview pre")
+                await expect(flower).to_be_visible()
+                box = await flower.bounding_box()
+                assert abs(box["x"] + box["width"] / 2 - 195) <= 1
+                assert abs(box["y"] + box["height"] / 2 - 422) <= 1
+            finally:
+                release_deck.set()
+            await expect(page.locator("#loading")).to_be_hidden()
+        finally:
+            await browser.close()
+
+
 async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens():
     async with TestServer(create_web_app()) as server, async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
@@ -26,6 +63,7 @@ async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens()
             await page.goto(str(server.make_url("/miniapp/demo")))
             city = page.locator(".city-panorama")
             track = city.locator(".city-track")
+            far_track = city.locator(".city-far-track")
             await expect(city).to_be_visible()
             await expect(track.locator(".city-walls")).to_have_attribute("d", re.compile(r".+"))
             mobile = await city.bounding_box()
@@ -51,6 +89,163 @@ async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens()
                 return x > -5760 && x < -3840;
             }""")
             await expect(track).to_have_css("transform", "matrix(1, 0, 0, 1, -3840, 0)")
+            await expect(far_track).to_have_css("transform", "matrix(1, 0, 0, 1, -2380.8, 0)")
+            await expect(page.locator("#sky-stars")).to_have_css("transform", "matrix(1, 0, 0, 1, -72, 0)")
+
+            await page.set_viewport_size({"width": 390, "height": 640})
+            await page.locator("[data-tab=profile]").click()
+            await page.wait_for_function("""() => {
+                const root = document.documentElement;
+                const clip = getComputedStyle(root, "::view-transition").clipPath;
+                const inset = Math.ceil(innerHeight - document.querySelector("nav").getBoundingClientRect().top);
+                return document.getAnimations().some(animation => animation.animationName === "panel-in")
+                    && clip === `inset(0px 0px ${inset}px)`;
+            }""")
+            await expect(page.locator("#profile")).to_be_visible()
+            await expect(page.locator("#profile")).to_have_css("animation-name", "none")
+            await expect(page.locator("#editor")).to_have_css("animation-name", "none")
+            await expect(page.locator("html")).not_to_have_attribute("data-tab-motion", re.compile(".+"))
+            profile_top = (await page.locator("main").bounding_box())["y"]
+            await page.locator("[data-tab=matches]").click()
+            await page.wait_for_function("""() => {
+                const root = document.documentElement;
+                const panel = document.getAnimations().find(animation => animation.animationName === "panel-in");
+                if (!panel) return false;
+                const [x, y = "0"] = panel.effect.getKeyframes()[0].translate.split(" ");
+                return parseFloat(x) === -20 && parseFloat(y) === 0 &&
+                    getComputedStyle(root, "::view-transition-group(tab-panel)").animationName === "none";
+            }""")
+            await expect(page.locator("#matches")).to_be_visible()
+            assert abs((await page.locator("main").bounding_box())["y"] - profile_top) <= 1
+        finally:
+            await browser.close()
+
+
+async def test_sky_follows_local_time_and_scene_controls_persist():
+    async with TestServer(create_web_app()) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, timezone_id="Asia/Novosibirsk")
+            await page.clock.set_fixed_time(datetime(2026, 12, 7, 5, tzinfo=timezone.utc))
+            await page.goto(str(server.make_url("/miniapp/demo")))
+            await expect(page.locator("html")).to_have_attribute("data-sky-period", "day")
+            await expect(page.locator("#sky-stars")).to_have_css("opacity", "0")
+            await expect(page.locator("#sky-stars i").first).to_be_hidden()
+            await expect(page.locator(".city-windows-night")).to_have_css("opacity", "0")
+            await expect(page.locator(".city-sun")).to_have_css("opacity", "0.83")
+            await expect(page.locator("#scene-local-time")).to_have_text("День · 12:00")
+            await expect(page.locator(".drift-cloud-far")).to_have_css("animation-duration", "125s")
+            await expect(page.locator(".drift-cloud-near")).to_have_css("animation-duration", "64s")
+            await expect(page.locator(".drift-cloud-near use")).to_have_count(3)
+            await expect(page.locator(".drift-cloud-near use").last).to_have_css("animation-name", "cloud-frame")
+            clouds = page.locator("#sky-clouds > svg")
+            await expect(clouds).to_have_count(3)
+            await page.set_viewport_size({"width": 1920, "height": 900})
+            await expect(clouds).to_have_count(14)
+            await page.wait_for_function("""() => {
+                const skyline = document.querySelector(".city-panorama").getBoundingClientRect().top;
+                const clouds = [...document.querySelectorAll("#sky-clouds > svg")]
+                    .map(cloud => cloud.getBoundingClientRect());
+                const stars = document.querySelector("#sky-stars").getBoundingClientRect();
+                return clouds.some(cloud => cloud.top < skyline * .3) &&
+                    clouds.some(cloud => cloud.top > skyline * .65) &&
+                    clouds.every(cloud => cloud.bottom <= skyline) &&
+                    stars.bottom < skyline * .52;
+            }""")
+            assert await page.locator("#sky-stars i:not([hidden])").evaluate_all("""stars =>
+                new Set(stars.map(star => Math.floor((parseFloat(star.style.getPropertyValue("--star-y")) - 3) / 23))).size === 4
+            """)
+            await page.set_viewport_size({"width": 390, "height": 844})
+            await expect(clouds).to_have_count(3)
+            assert "linear-gradient" in await page.locator("body").evaluate(
+                'body => getComputedStyle(body, "::before").backgroundImage'
+            )
+
+            await page.clock.set_fixed_time(datetime(2026, 12, 7, 17, tzinfo=timezone.utc))
+            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            await expect(page.locator("html")).to_have_attribute("data-sky-period", "night")
+            await expect(page.locator("#sky-stars")).to_have_css("opacity", "1")
+            await expect(page.locator("#sky-stars i").first).to_be_visible()
+            await expect(page.locator(".city-windows-night")).to_have_css("opacity", "1")
+            await expect(page.locator(".city-sun")).to_have_css("opacity", "0")
+            await expect(page.locator("#sky-stars i").first).to_have_css("animation-name", "star-twinkle")
+            await expect(page.locator("#sky-stars i").first).to_have_css("width", "5px")
+
+            await page.locator("#open-settings").click()
+            await page.locator("#scene-settings summary").click()
+            await page.locator("#cloud-speed").press("End")
+            await expect(page.locator(".drift-cloud-near")).to_have_css("animation-duration", "32s")
+            await page.locator("#cloud-speed").press("Home")
+            await expect(page.locator(".drift-cloud-near")).to_have_css("animation-play-state", "paused")
+            await page.locator("#cloud-size").press("Home")
+            await expect(page.locator(".drift-cloud-near")).to_have_css("width", "55.5px")
+            await page.locator("#cloud-size").press("End")
+            await expect(page.locator(".drift-cloud-near")).to_have_css("width", "194.25px")
+            await expect(clouds).to_have_count(3)
+            await page.locator("#cloud-density").press("Home")
+            await expect(clouds).to_have_count(0)
+            await page.locator("#cloud-density").press("End")
+            await expect(clouds).to_have_count(6)
+            await page.locator("#twinkle-speed").press("End")
+            await expect(page.locator("#sky-stars i").first).to_have_css("animation-duration", "0.75s")
+            await page.locator("#twinkle-speed").press("Home")
+            await expect(page.locator("#sky-stars i").first).to_have_css("animation-play-state", "paused")
+            await page.locator("#star-count").press("End")
+            await expect(page.locator("#sky-stars i:not([hidden])")).to_have_count(48)
+            await page.locator("#building-height").press("End")
+            await expect(page.locator(".city-panorama")).to_have_css("height", "55px")
+            walls = page.locator(".city-track .city-walls")
+            before = await walls.get_attribute("d")
+            await page.locator("#building-width").press("Home")
+            await expect(walls).not_to_have_attribute("d", before)
+            before = await walls.get_attribute("d")
+            await page.locator("#building-density").press("End")
+            await expect(walls).not_to_have_attribute("d", before)
+            assert (await walls.get_attribute("d")).count("M") > before.count("M")
+
+            await page.reload()
+            await expect(clouds).to_have_count(6)
+            await expect(page.locator("#sky-stars i:not([hidden])")).to_have_count(48)
+            await expect(page.locator(".city-panorama")).to_have_css("height", "55px")
+            await page.locator("#open-settings").click()
+            await page.locator("#scene-settings summary").click()
+            await expect(page.locator("#building-width")).to_have_value("65")
+            await expect(page.locator("#cloud-size")).to_have_value("175")
+            await expect(page.locator("#building-density")).to_have_value("145")
+            await expect(page.locator("#twinkle-speed")).to_have_value("0")
+            await page.locator("#scene-reset").click()
+            await expect(clouds).to_have_count(3)
+            await expect(page.locator(".drift-cloud-near")).to_have_css("width", "111px")
+            await expect(page.locator("#sky-stars i:not([hidden])")).to_have_count(24)
+            await expect(page.locator(".city-panorama")).to_have_css("height", "42px")
+        finally:
+            await browser.close()
+
+
+async def test_tower_heart_only_lights_on_a_mutual_like():
+    async with TestServer(create_web_app()) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            await page.goto(str(server.make_url("/miniapp/demo")))
+            await page.locator("[data-tab=matches]").click()
+            hearts = await page.locator("#match-empty .empty-art use").evaluate_all(
+                'icons => icons.map(icon => icon.getBoundingClientRect().toJSON())'
+            )
+            assert hearts[0]["right"] < hearts[1]["left"]
+            await page.locator("[data-tab=feed]").click()
+            tower_heart = page.locator(".city-heart")
+            await expect(tower_heart).to_have_css("opacity", "0")
+            await expect(tower_heart).to_have_css("animation-name", "none")
+            player = page.locator("#player")
+            await player.press("ArrowRight")
+            await expect(page.locator("#mutual")).to_be_visible()
+            await expect(tower_heart).to_have_css("opacity", "1")
+            await expect(tower_heart).to_have_css("opacity", "0", timeout=2500)
+            await page.locator("#continue").click()
+            await player.press("ArrowRight")
+            await expect(page.locator("#mutual")).to_be_hidden()
+            await expect(tower_heart).to_have_css("opacity", "0")
         finally:
             await browser.close()
 
@@ -176,8 +371,39 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
         try:
             page = await browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, reduced_motion="reduce")
             await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            notices_started, release_notices = Event(), Event()
+            lobbies_started, release_lobbies = Event(), Event()
+
+            async def delay_notices(route):
+                notices_started.set()
+                await release_notices.wait()
+                await route.continue_()
+
+            async def fail_first_lobbies(route):
+                if lobbies_started.is_set():
+                    await route.continue_()
+                    return
+                lobbies_started.set()
+                await release_lobbies.wait()
+                await route.fulfill(status=503)
+
+            await page.route("**/miniapp/api/party/notices", delay_notices)
+            await page.route("**/miniapp/api/party", fail_first_lobbies)
             await page.goto(str(server.make_url("/miniapp")))
-            await page.locator("[data-tab=party]").click()
+            await expect(page.locator("#loading")).to_be_hidden()
+            try:
+                await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                await wait_for(notices_started.wait(), timeout=6)
+                await page.locator("[data-tab=party]").click()
+                await expect(page.locator("#party-load-message")).to_have_text("Загружаем лобби…")
+                await wait_for(lobbies_started.wait(), timeout=6)
+                release_lobbies.set()
+                await expect(page.locator("#party-load-message")).to_have_text("Не удалось загрузить лобби.")
+                await page.locator("#party-retry").click()
+                await expect(page.locator("#party-load-state")).to_be_hidden()
+            finally:
+                release_notices.set()
+                release_lobbies.set()
             lobby_list = page.locator("#party-lobbies")
             await expect(lobby_list.get_by_role("heading", name="Dota 2")).to_be_visible()
             await expect(lobby_list.locator("h3 .game-media-icon")).to_have_attribute(
@@ -363,7 +589,7 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             await browser.close()
 
 
-async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
+async def test_mobile_card_fills_photo_frame_and_old_preview_opens_feed():
     async with TestServer(create_web_app()) as server, async_playwright() as playwright:
         browser = await playwright.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
         try:
@@ -383,29 +609,32 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
             assert await page.locator("nav [data-tab]").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.tab)"
             ) == ["feed", "matches", "party", "profile"]
-            await page.evaluate("document.documentElement.style.setProperty('--surface', '#354253')")
-            for width, height in ((320, 568), (390, 844), (480, 640), (600, 700)):
+            card_heights = {}
+            for width, height in ((320, 568), (390, 844), (390, 1400), (480, 640), (600, 700)):
                 await page.set_viewport_size({"width": width, "height": height})
-                await expect(page.locator("#photo")).to_have_css("object-fit", "contain")
+                await expect(page.locator("#photo")).to_have_css("object-fit", "cover")
                 await expect(page.locator("#card-stack .portrait-fallback")).to_have_count(0)
+                await expect(page.locator("#player")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
                 await expect(page.locator("#player .info")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
-                footer = page.locator("#player .card-footer")
-                await expect(footer).to_have_css("background-color", "rgb(53, 66, 83)")
+                await expect(page.locator("#player .card-footer")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
                 # ResizeObserver can refit the card between separate Playwright measurements.
-                photo, common, games, panel, card, nav = await page.evaluate("""async () => {
+                photo, name, common, games, footer, card, nav = await page.evaluate("""async () => {
                     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                    return ["#photo", "#common", "#games", "#player .card-footer", "#player", "nav"]
+                    return ["#photo", "#name", "#common", "#games", "#player .card-footer", "#player", "nav"]
                         .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON());
                 }""")
-                for tags in (common, games):
-                    assert photo["top"] < tags["top"] < tags["bottom"] <= photo["bottom"]
-                assert abs(panel["top"] - photo["bottom"]) <= 1
-                assert abs(panel["bottom"] - card["bottom"]) <= 1
-                assert abs(panel["width"] - photo["width"]) <= 1
-                assert abs(panel["width"] - (card["width"] - 2)) <= 1
+                assert abs(photo["width"] - (card["width"] - 2)) <= 1
+                assert 0 < photo["height"] <= photo["width"] + 1
+                if width == 390:
+                    assert abs(photo["height"] - photo["width"]) <= 1
+                assert photo["top"] < name["top"] < common["top"] < games["bottom"] <= photo["bottom"]
+                assert abs(footer["top"] - photo["bottom"]) <= 1
+                assert footer["bottom"] <= card["bottom"] + 1
                 assert card["bottom"] <= nav["top"]
+                card_heights[width, height] = card["height"]
                 assert await page.evaluate("document.documentElement.scrollHeight <= innerHeight")
                 assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert abs(card_heights[390, 844] - card_heights[390, 1400]) <= 1
             await page.set_viewport_size({"width": 320, "height": 568})
             await page.locator("#games").evaluate("""games => {
                 games.replaceChildren(...Array.from({length: 10}, (_, i) => {
@@ -466,6 +695,7 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
             assert abs(opened["photo"] - closed["photo"]) <= 1
             await touch_swipe(page, touch, -128)
             await expect(page.locator("#position")).to_contain_text("2 /")
+            assert abs((await geometry())["photo"] - closed["photo"]) <= 1
             ranked_tag = page.locator("#games .tag").filter(has_text="Counter-Strike 2")
             await expect(ranked_tag).to_have_text("Counter-Strike 2")
             await expect(ranked_tag.get_by_role("img", name="FACEIT 4")).to_be_visible()
@@ -488,13 +718,13 @@ async def test_mobile_card_overlays_games_and_old_preview_opens_feed():
                 await page.locator(f"[data-tab={tab}]").click()
                 await expect(page.locator(f"#{tab} .heading")).to_be_visible()
                 await expect(page.locator(f"#{tab} .print-star")).to_have_css("animation-name", "none")
-                button = page.locator(f"nav [data-tab={tab}]")
-                assert await button.evaluate("b => getComputedStyle(b, '::before').animationName") == "none"
+            indicator = page.locator("nav > div")
+            assert await indicator.evaluate("el => getComputedStyle(el, '::before').transitionDuration") == "0s"
             await page.emulate_media(reduced_motion="no-preference")
-            for tab in ("matches", "profile", "feed"):
-                button = page.locator(f"nav [data-tab={tab}]")
-                await button.click()
-                assert await button.evaluate("b => getComputedStyle(b, '::before').animationName") == "print-rule"
+            await page.locator("nav [data-tab=matches]").click()
+            await expect(page.locator("#matches")).to_be_visible()
+            assert await indicator.evaluate("el => getComputedStyle(el, '::before').transitionDuration") == "0.56s"
+            await expect(page.locator("#empty button")).to_have_css("clip-path", "none")
         finally:
             await browser.close()
 
@@ -515,10 +745,6 @@ async def test_theme_palette_updates_artwork_and_keeps_profile_photos_original()
             await hex_input.fill("#C9F7FF")
             await hex_input.press("Enter")
             await expect(page.locator("body")).to_have_css("color", "rgb(201, 247, 255)")
-            await page.wait_for_function("""() => {
-                const logo = document.querySelector(".logo");
-                return logo.src.startsWith("blob:") && logo.complete && logo.naturalWidth > 0;
-            }""")
             assert "rgb(201, 247, 255)" in await page.locator("#feed .heading").evaluate(
                 'el => getComputedStyle(el, "::before").backgroundImage',
             )
@@ -535,7 +761,7 @@ async def test_theme_palette_updates_artwork_and_keeps_profile_photos_original()
             await page.locator("#palette-editor summary").click()
             await page.locator("#palette-reset").click()
             await expect(hex_input).to_have_value("#FFF0DB")
-            await expect(page.locator(".logo")).to_have_attribute("src", "/static/miniapp/alttab.png")
+            await expect(page.locator(".mast .sun-mark")).to_have_css("background-color", "rgb(241, 185, 155)")
         finally:
             await browser.close()
 
@@ -557,17 +783,18 @@ async def test_soft_pink_theme_persists_and_resets_to_its_own_palette():
             await page.route("**/miniapp/deck", ranked_deck)
             await page.goto(str(server.make_url("/miniapp/demo")))
             await expect(page.locator("#photo")).to_be_visible()
+            await expect(page.locator("html")).to_have_attribute("data-palette", "soft-pink")
             original_art = await page.locator("#photo, #games img").evaluate_all("images => images.map(img => img.src)")
             await page.locator("#open-settings").click()
             soft_pink = page.get_by_role("button", name="Нежно-розовая")
             await soft_pink.click()
             await expect(soft_pink).to_have_attribute("aria-pressed", "true")
-            await expect(page.locator("body")).to_have_css("background-color", "rgb(28, 30, 46)")
-            await expect(page.locator("body")).to_have_css("color", "rgb(236, 235, 254)")
-            await expect(page.locator("nav button[aria-current]")).to_have_css("background-color", "rgb(59, 63, 91)")
-            await expect(page.locator("#save-profile")).to_have_css("background-color", "rgb(244, 206, 239)")
-            await expect(page.locator("#save-profile")).to_have_css("color", "rgb(28, 30, 46)")
-            await expect(page.locator(".logo")).to_have_attribute("src", re.compile(r"^blob:"))
+            await expect(page.locator("body")).to_have_css("background-color", "rgb(21, 22, 36)")
+            await expect(page.locator("body")).to_have_css("color", "rgb(245, 240, 255)")
+            await expect(page.locator("nav button[aria-current]")).to_have_css("background-color", "rgb(42, 45, 65)")
+            await expect(page.locator("#save-profile")).to_have_css("background-color", "rgb(242, 203, 231)")
+            await expect(page.locator("#save-profile")).to_have_css("color", "rgb(36, 27, 45)")
+            await expect(page.locator(".mast .sun-mark")).to_have_css("background-color", "rgb(242, 203, 231)")
             assert await page.locator("#photo, #games img").evaluate_all(
                 "images => images.map(img => [img.src, getComputedStyle(img).filter])"
             ) == [[src, "none"] for src in original_art]
@@ -584,15 +811,17 @@ async def test_soft_pink_theme_persists_and_resets_to_its_own_palette():
 
             await page.locator("#palette-editor summary").click()
             hex_input = page.locator("#palette-hex")
-            await expect(hex_input).to_have_css("background-color", "rgb(41, 44, 64)")
-            await expect(hex_input).to_have_css("border-top-color", "rgb(119, 127, 165)")
+            await expect(hex_input).to_have_css("background-color", "rgb(34, 36, 55)")
+            await expect(hex_input).to_have_css("border-top-color", "rgb(112, 118, 152)")
             await page.locator('[data-color-role="accent"]').click()
-            await expect(hex_input).to_have_value("#F4CEEF")
+            await expect(hex_input).to_have_value("#F2CBE7")
             await hex_input.fill("#AACCEE")
             await hex_input.press("Enter")
+            await expect(page.locator(".mast .sun-mark")).to_have_css("background-color", "rgb(170, 204, 238)")
+            await expect(page.locator("#photo")).to_have_css("filter", "none")
             await page.locator('[data-theme-choice="light"]').click()
             await expect(hex_input).to_have_value("#7734AC")
-            await expect(page.locator(".logo")).to_have_attribute("src", "/static/miniapp/alttab.png")
+            await expect(page.locator(".mast .sun-mark")).to_have_css("background-color", "rgb(119, 52, 172)")
             await soft_pink.click()
             await expect(hex_input).to_have_value("#AACCEE")
 
@@ -604,8 +833,8 @@ async def test_soft_pink_theme_persists_and_resets_to_its_own_palette():
             await page.locator("#palette-editor summary").click()
             await page.locator("#palette-reset").click()
             await page.locator('[data-color-role="accent"]').click()
-            await expect(hex_input).to_have_value("#F4CEEF")
-            await expect(page.locator(".logo")).to_have_attribute("src", re.compile(r"^blob:"))
+            await expect(hex_input).to_have_value("#F2CBE7")
+            await expect(page.locator(".mast .sun-mark")).to_have_css("background-color", "rgb(242, 203, 231)")
         finally:
             await browser.close()
 
@@ -644,9 +873,18 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
             await page.route("https://telegram.org/js/telegram-web-app.js",
                              lambda route: route.fulfill(body=sdk, content_type="application/javascript"))
             photo = f"/miniapp/api/photo/{following.id}"
-            await page.route("**" + photo + "*", lambda route: route.fulfill(
-                path=ROOT / "static/miniapp/avatar.webp", content_type="image/webp"))
-            async with page.expect_response("**" + photo + "?prefetch=1") as warmed:
+            full_photo = Event()
+
+            async def photo_response(route):
+                is_preview = "size=preview" in route.request.url
+                if not is_preview:
+                    await full_photo.wait()
+                output = BytesIO()
+                Image.new("RGB", (120, 160) if is_preview else (480, 640), "#695cbb").save(output, "WEBP")
+                await route.fulfill(body=output.getvalue(), content_type="image/webp")
+
+            await page.route("**" + photo + "*", photo_response)
+            async with page.expect_response("**" + photo + "?prefetch=1&size=preview") as warmed:
                 await page.goto(str(server.make_url("/miniapp")))
             await (await warmed.value).finished()
             await expect(page.locator("#name")).to_contain_text(first.name)
@@ -672,7 +910,10 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
             await touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             await expect(page.locator("#name")).to_contain_text(following.name)
             await expect(page.locator("#photo")).to_be_visible()
-            assert sum(photo in url for url in requests) == 1
+            assert await page.locator("#photo").evaluate("img => img.naturalWidth") == 120
+            full_photo.set()
+            await expect(page.locator("#photo")).to_have_js_property("naturalWidth", 480)
+            assert sum(photo in url for url in requests) == 2
             assert not any(url.endswith("/miniapp/api/feed") for url in requests)
         finally:
             await browser.close()
@@ -680,7 +921,7 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
 
 
 async def test_mobile_and_desktop_miniapp(service, users):
-    a, b = users(501), users(502)
+    a, b = users(501, game_ids=[730]), users(502)
     harness = Harness(service)
     service.profiles.set_photo(a.id, "own-photo")
     service.profiles.set_photo(b.id, None, use_default_avatar=True)
@@ -704,6 +945,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
             requests = []
             finish_photo = Event()
             photo_requested = Event()
+            own_icon_requested, release_own_icon = Event(), Event()
             photo_responses = iter([
                 {"status": 502, "body": "Bad Gateway"},
                 {"status": 200, "body": "not an image", "content_type": "image/webp"},
@@ -734,8 +976,15 @@ async def test_mobile_and_desktop_miniapp(service, users):
                 else:
                     await route.fulfill(path=ROOT / "static/miniapp/avatar.webp", content_type="image/webp")
 
+            async def hold_own_game_icon(route):
+                own_icon_requested.set()
+                await release_own_icon.wait()
+                await route.continue_()
+
             await page.route(f"**/miniapp/api/photo/{a.id}", slow_photo)
-            await page.route("**/static/miniapp/rose-ascii.bin", hold_intro)
+            await page.route(f"**/miniapp/api/photo/{a.id}?size=preview", lambda route: route.fulfill(status=503))
+            await page.route("**/miniapp/game-media/game-730.*.webp", hold_own_game_icon)
+            await page.route("**/miniapp/assets/*/rose-ascii.bin", hold_intro)
             await page.route("**/miniapp/api/bootstrap", hold_bootstrap)
             await page.route("https://telegram.org/js/telegram-web-app.js",
                              lambda route: route.fulfill(body=sdk, content_type="application/javascript"))
@@ -743,6 +992,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
             try:
                 await wait_for(gather(intro_requested.wait(), bootstrap_requested.wait()), timeout=8)
                 await expect(page.locator("#startup-animation")).to_be_visible()
+                await expect(page.locator(".startup-flower-preview pre")).to_be_visible()
                 await expect(page.locator("#loading")).to_have_css("background-color", "rgb(238, 246, 251)")
                 assert await page.locator("#loading").bounding_box() == {"x": 0, "y": 0, "width": 390, "height": 844}
                 await expect(page.locator("#startup-animation")).to_have_css("width", "390px")
@@ -753,6 +1003,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
                 release_intro.set()
                 canvas = page.locator("#startup-animation canvas")
                 await expect(canvas).to_be_visible()
+                await expect(page.locator(".startup-flower-preview")).to_be_hidden()
                 await page.wait_for_function("""() => {
                     const canvas = document.querySelector('#startup-animation canvas');
                     if (![8, 9, 10].includes(Number(canvas.dataset.frame))) return false;
@@ -769,17 +1020,24 @@ async def test_mobile_and_desktop_miniapp(service, users):
                         && Math.abs(top + bottom - height) < height * .14;
                 }""")
                 await wait_for(photo_requested.wait(), timeout=5)
+                await wait_for(own_icon_requested.wait(), timeout=5)
                 await expect(page.locator("#loading")).to_be_visible()
                 await expect(page.locator("#player")).to_be_hidden()
                 finish_photo.set()
+                await expect(page.locator("#loading")).to_be_visible()
+                release_own_icon.set()
                 await expect(page.locator("#loading")).to_be_hidden()
                 await expect(page.locator("#name")).to_be_visible()
                 await expect(page.locator("#name")).to_contain_text(b.name)
+                await expect(page.locator("#profile")).to_be_hidden()
+                await expect(page.locator("#own-games img")).to_have_js_property("complete", True)
+                assert await page.locator("#own-games img").evaluate("img => img.naturalWidth > 0")
             finally:
                 release_bootstrap.set()
                 release_intro.set()
                 finish_photo.set()
-            assert [url.split("/api/")[1] for url in requests if "/api/" in url] == [
+                release_own_icon.set()
+            assert [url.split("/api/")[1] for url in requests if "/api/" in url and "size=preview" not in url] == [
                 "bootstrap", f"photo/{b.id}", f"photo/{a.id}",
             ]
             assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -818,6 +1076,23 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await retry_photo.click()
             await expect(page.locator("#own-photo")).to_be_visible()
             assert await page.locator("#own-photo").evaluate("(img) => img.naturalWidth > 0")
+            await expect(page.locator("#own-photo")).to_have_css("object-fit", "cover")
+            portrait, name, games, footer = await page.evaluate("""() =>
+                ["#own-photo", "#own-name", "#own-games", "#own-card .card-footer"]
+                    .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON())
+            """)
+            assert portrait["width"] > 340 and abs(portrait["width"] - portrait["height"]) <= 1
+            assert portrait["top"] < name["top"] < games["bottom"] <= portrait["bottom"]
+            assert abs(footer["top"] - portrait["bottom"]) <= 1
+            await page.set_viewport_size({"width": 390, "height": 640})
+            await page.locator("#manage-game-accounts").scroll_into_view_if_needed()
+            assert await page.evaluate("""() => {
+                const main = document.querySelector("main");
+                const nav = document.querySelector("nav");
+                return main.scrollTop > 0 && window.scrollY === 0 &&
+                  Math.abs(main.getBoundingClientRect().bottom - nav.getBoundingClientRect().top) < 1;
+            }""")
+            await page.set_viewport_size({"width": 390, "height": 844})
             loaded = len(requests)
             await page.locator("[data-tab=matches]").click()
             await expect(page.locator("#match-empty")).to_be_visible()
@@ -834,12 +1109,49 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await page.locator("#purpose label").filter(has_text="Друзья и тиммейты").click()
             await expect(page.locator("#purpose-summary")).to_have_text("Друзья и тиммейты")
             await page.locator("#avatar-tools summary").click()
-            await page.locator("#avatar-file").set_input_files(ROOT / "app/resources/test_profiles/lera.jpg")
+            sample = Image.new("RGB", (450, 180), "#e33235")
+            ImageDraw.Draw(sample).rectangle((245, 0, 449, 179), fill="#226ee8")
+            source = BytesIO()
+            sample.save(source, format="PNG")
+            upload = {"name": "crop-test.png", "mimeType": "image/png", "buffer": source.getvalue()}
+            await page.locator("#avatar-file").set_input_files(upload)
+            await expect(page.locator("#photo-crop-image")).to_be_visible()
+            await page.locator("#photo-crop-cancel").click()
+            await expect(page.locator("#photo-crop")).to_be_hidden()
+            await expect(page.locator("#file-name")).to_have_text("JPEG или PNG · до 10 МБ")
+
+            assert await page.locator("#nickname").evaluate("""field => {
+                const clipboardData = new DataTransfer();
+                clipboardData.setData('text/plain', 'Новый ник');
+                return field.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData}));
+            }""")
+            assert not await page.locator("#avatar-tools summary").evaluate("""(target, bytes) => {
+                const clipboardData = new DataTransfer();
+                clipboardData.items.add(new File([new Uint8Array(bytes)], 'clipboard.png', {type: 'image/png'}));
+                return target.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData}));
+            }""", list(upload["buffer"]))
+            await expect(page.locator("#photo-crop-image")).to_be_visible()
+            await page.locator("#photo-crop-zoom").press("End")
+            frame = page.locator("#photo-crop-frame")
+            size = await frame.bounding_box()
+            assert abs(size["width"] - size["height"]) <= 1
+            await page.mouse.move(size["x"] + size["width"] * .85, size["y"] + size["height"] / 2)
+            await page.mouse.down()
+            await page.mouse.move(size["x"] + size["width"] * .15, size["y"] + size["height"] / 2, steps=8)
+            await page.mouse.up()
+            await page.locator("#photo-crop-confirm").click()
+            await expect(page.locator("#photo-crop")).to_be_hidden()
             await expect(page.locator("#draft-photo")).to_be_visible()
-            await expect(page.locator("#file-name")).to_have_text("lera.jpg")
-            await page.locator("#avatar-file").set_input_files([])
+            await expect(page.locator("#file-name")).to_have_text("clipboard.jpg")
             await expect(page.locator("#share")).to_have_count(0)
-            await page.locator("#save-profile").click()
+            async with page.expect_request("**/miniapp/api/me/photo") as upload_request:
+                await page.locator("#save-profile").click()
+            captured = await upload_request.value
+            assert captured.method == "PUT" and captured.headers["content-type"] == "image/jpeg"
+            with Image.open(BytesIO(captured.post_data_buffer)) as cropped:
+                assert cropped.width == cropped.height
+                red, green, blue = cropped.getpixel((cropped.width // 2, cropped.height // 2))
+                assert blue > 150 and red < 80
             await expect(page.locator("#status")).to_have_text("Анкета сохранена.")
             await expect(page.locator("#own-name")).to_contain_text("Мобильный игрок")
             await page.locator("#go-back").click()
@@ -849,8 +1161,10 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await expect(page.locator("html")).to_have_attribute("data-palette", "sunset")
             await page.locator("#undo-button").click()
             await expect(page.locator("#player")).to_be_visible()
+            await expect(page.locator("#photo")).to_be_visible()
             await touch_swipe(page, touch, 128)
             await expect(page.locator("#mutual")).to_be_visible()
+            await expect(page.locator("#mutual .match-picture img:visible")).to_have_count(2)
             await expect(page.locator("#mutual-contact a")).to_have_text("@current502")
             await expect(page.locator('#mutual-contact img[data-platform="telegram"]')).to_be_visible()
             await page.locator("#show-matches").click()

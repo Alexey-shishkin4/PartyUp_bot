@@ -48,10 +48,8 @@ function renderSocialCards(list, cards, openCard, previewPhoto) {
     const games = profileGameEntries(card, {includeExtra: false}).slice(0, 3);
     const meta = button.querySelector("small");
     if (!card.is_test && games.length) {
-      games.forEach((game, index) => {
-        if (index) meta.append(" · ");
-        meta.append(setGameLabel(document.createElement("span"), game));
-      });
+      meta.className = "social-games";
+      games.forEach(game => meta.append(setGameLabel(document.createElement("span"), game)));
     } else {
       meta.textContent = card.is_test ? "Тестовая анкета" : "Открыть анкету";
     }
@@ -77,6 +75,29 @@ function bindSocialTabs(openFeed) {
   document.getElementById("view-mutual").onclick = () => selectSocialPane(false);
   document.getElementById("view-likes").onclick = () => selectSocialPane(true);
   document.querySelectorAll("[data-open-feed]").forEach(button => { button.onclick = openFeed; });
+}
+
+function showMutualPictures(ownPhoto, likedPhoto) {
+  const dialog = document.getElementById("mutual");
+  const pictures = dialog.querySelectorAll(".match-picture img");
+  [ownPhoto, likedPhoto].forEach((source, index) => {
+    const img = pictures[index];
+    img.hidden = true;
+    img.removeAttribute("src");
+    img.classList.toggle("pixel-avatar", source instanceof Blob && source.type === "image/png");
+    if (!source) return;
+    const url = source instanceof Blob ? URL.createObjectURL(source) : source;
+    img.src = url;
+    img.decode().then(() => {
+      if (img.getAttribute("src") === url) img.hidden = false;
+    }).catch(() => {
+      // The neutral avatar remains visible if the picture cannot be decoded.
+    }).finally(() => {
+      if (source instanceof Blob) URL.revokeObjectURL(url);
+    });
+  });
+  dialog.showModal();
+  document.dispatchEvent(new Event("mutual-match"));
 }
 
 function showSocialCard(card) {

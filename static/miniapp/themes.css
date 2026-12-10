@@ -91,17 +91,17 @@
 
 :root[data-palette="soft-pink"] {
   color-scheme: dark;
-  --bg: #1C1E2E;
-  --surface: #3B3F5B;
-  --purple: #A6B2E9;
-  --mint: #F4CEEF;
-  --ink: #ECEBFE;
-  --muted: #C6C9DF;
-  --input-bg: #292C40;
-  --line: #777FA5;
-  --primary-ink: #1C1E2E;
+  --bg: #151624;
+  --surface: #2A2D41;
+  --purple: #AAB4E5;
+  --mint: #F2CBE7;
+  --ink: #F5F0FF;
+  --muted: #CBC9DF;
+  --input-bg: #222437;
+  --line: #707698;
+  --primary-ink: #241B2D;
   --link: var(--mint);
-  --positive-ink: var(--purple);
+  --positive-ink: var(--mint);
   --button: color-mix(in srgb, var(--surface) 88%, var(--purple));
   --nav: var(--bg);
   --panel-dark: var(--input-bg);

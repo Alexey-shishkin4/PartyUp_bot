@@ -4,6 +4,9 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const el = id => document.getElementById(id);
   const form = el("party-form");
   const status = el("party-status");
+  const loadState = el("party-load-state");
+  const loadMessage = el("party-load-message");
+  const retry = el("party-retry");
   const notices = el("party-notices");
   const badge = el("party-count");
   const submit = el("party-submit");
@@ -24,6 +27,8 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const urls = new Set();
   let payload;
   let pending;
+  let noticePending;
+  let loaded = false;
   let writing = false;
   let running = false;
   let drafting = false;
@@ -446,43 +451,50 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     notices.hidden = !notices.children.length;
   }
 
-  async function load(foreground) {
-    try {
-      if (!isOpen()) {
-        const {notices: items} = await api("party/notices");
-        return announce(items);
-      }
-      const state = await api("party");
-      announce(state.notices);
-      if (isOpen()) {
-        render(state);
-        if (state.notices.length) {
-          await api("party/seen", "POST", {ids: state.notices.map(notice => notice.id)});
-          badge.hidden = true;
-        }
-      }
-    } catch (error) {
-      if (foreground && isOpen()) status.textContent = error.message;
-    }
+  function showLoadState(message, canRetry = false) {
+    loadMessage.textContent = message;
+    loadState.hidden = !message;
+    retry.hidden = !canRetry;
   }
 
-  async function refresh(foreground = false) {
-    if (writing || (document.hidden && !foreground)) return;
-    if (pending) {
-      if (foreground) {
-        await pending;
-        return refresh();
+  async function load(foreground) {
+    let items;
+    try {
+      const state = await api("party");
+      render(state);
+      loaded = true;
+      showLoadState("");
+      items = state.notices;
+    } catch (error) {
+      if (foreground || !loaded) {
+        showLoadState(error.name === "TimeoutError" ? "Лобби долго отвечают." : "Не удалось загрузить лобби.", true);
       }
       return;
     }
-    pending = load(foreground);
-    try {
-      await pending;
-    } finally {
-      pending = null;
+    announce(items);
+    if (isOpen() && items.length) {
+      void api("party/seen", "POST", {ids: items.map(notice => notice.id)})
+        .then(() => { badge.hidden = true; }, () => {});
     }
   }
 
+  function refresh(foreground = false) {
+    if (writing || (document.hidden && !foreground)) return;
+    if (!isOpen()) {
+      if (!noticePending && !pending) {
+        noticePending = api("party/notices").then(({notices: items}) => {
+          if (!isOpen()) announce(items);
+        }, () => {}).finally(() => { noticePending = undefined; });
+      }
+      return noticePending;
+    }
+    if (pending) return pending;
+    if (!loaded || (foreground && !loadState.hidden)) showLoadState("Загружаем лобби…");
+    pending = load(foreground).finally(() => { pending = undefined; });
+    return pending;
+  }
+
+  retry.onclick = () => refresh(true);
 
   async function change(path, data, message = status) {
     if (writing) return;

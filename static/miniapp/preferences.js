@@ -5,7 +5,7 @@ const themeControls = [...document.querySelectorAll("[data-theme-choice]")];
 const themeRoot = document.documentElement;
 const validThemeColor = value => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
 let themeTelegram;
-let themeChoice = "auto";
+let themeChoice = "soft-pink";
 let themeRevision = 0;
 
 function themeStorageKey() {
@@ -59,10 +59,15 @@ function syncThemeBackground(background) {
 function bindThemeTelegram(telegram) {
   themeTelegram?.offEvent?.("themeChanged", updateTheme);
   themeTelegram = telegram;
+  const hasTelegramTheme = telegram?.initData && (
+    validThemeColor(telegram.themeParams?.bg_color) || ["light", "dark"].includes(telegram.colorScheme)
+  );
+  const fallback = hasTelegramTheme ? "auto" : "soft-pink";
+  bindSceneSettings(themeStorageKey() + ".scene");
   try {
     const stored = localStorage.getItem(themeStorageKey());
-    themeChoice = paletteChoices.has(stored) ? stored : "auto";
-  } catch { themeChoice = "auto"; }
+    themeChoice = paletteChoices.has(stored) ? stored : fallback;
+  } catch { themeChoice = fallback; }
   updateTheme();
   themeTelegram?.onEvent?.("themeChanged", updateTheme);
   const revision = ++themeRevision;
