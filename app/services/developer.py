@@ -7,6 +7,7 @@ from app.domain.errors import DomainError
 from app.domain.matching import VERSION, compatible, score
 from app.domain.profiles import ProfileInput
 from app.persistence.models import DeveloperAudit, Event, Game, Match, Reaction, Report, User, UserGame
+from .game_labels import read_game_labels
 
 
 class DeveloperAccessDenied(DomainError):
@@ -30,30 +31,30 @@ class DeveloperService:
             )
         )
 
-    def stats(self, actor):
+    async def stats(self, actor):
         self.require(actor)
-        with self.db.session() as session:
-
-            def total(model, *conditions):
-                return session.scalar(select(func.count()).select_from(model).where(*conditions))
-
+        async with self.db.session() as session:
+            count = func.count()
+            counts = (await session.execute(select(
+                count.label("profiles"),
+                count.filter(User.is_test.is_(False)).label("real"),
+                count.filter(User.is_test.is_(True)).label("test"),
+                count.filter(User.active.is_(True), User.banned.is_(False)).label("active"),
+                count.filter(User.active.is_(False)).label("paused"),
+                count.filter(User.banned.is_(True)).label("banned"),
+                select(func.count(Match.id)).scalar_subquery().label("matches"),
+                select(func.count(Reaction.actor_id)).scalar_subquery().label("reactions"),
+                select(func.count(Report.id)).where(Report.resolved.is_(False)).scalar_subquery().label("reports"),
+                select(func.count(Game.app_id)).scalar_subquery().label("games"),
+            ).select_from(User))).mappings().one()
             return {
-                "profiles": total(User),
-                "real": total(User, User.is_test.is_(False)),
-                "test": total(User, User.is_test.is_(True)),
-                "active": total(User, User.active.is_(True), User.banned.is_(False)),
-                "paused": total(User, User.active.is_(False)),
-                "banned": total(User, User.banned.is_(True)),
-                "matches": total(Match),
-                "reactions": total(Reaction),
-                "reports": total(Report, Report.resolved.is_(False)),
-                "games": total(Game),
+                **counts,
                 "model": VERSION,
                 "database": self.db.engine.dialect.name,
                 "steam_api_configured": bool(self.settings.steam_api_key),
             }
 
-    def list_profiles(self, actor, offset=0, scope="all", limit=5):
+    async def list_profiles(self, actor, offset=0, scope="all", limit=5):
         self.require(actor)
         if scope not in {"all", "real", "test", "paused", "banned"}:
             raise DomainError("Неизвестный фильтр списка анкет")
@@ -68,27 +69,29 @@ class DeveloperService:
             conditions.append(User.active.is_(False))
         if scope == "banned":
             conditions.append(User.banned.is_(True))
-        with self.db.session() as session:
-            count = session.scalar(select(func.count()).select_from(User).where(*conditions))
+        async with self.db.session() as session:
+            count = await session.scalar(select(func.count()).select_from(User).where(*conditions))
             rows = list(
-                session.scalars(select(User).where(*conditions).order_by(User.id).offset(offset).limit(limit))
+                await session.scalars(select(User).where(*conditions).order_by(User.id).offset(offset).limit(limit))
             )
+            labels = await read_game_labels(session, rows)
             return {
                 "total": count,
                 "offset": offset,
                 "scope": scope,
                 "profiles": [
-                    self.services.profiles.public_profile(row) | {"banned": row.banned} for row in rows
+                    await self.services.profiles.public_profile(row, linked_games=labels[row.id]) | {"banned": row.banned}
+                    for row in rows
                 ],
             }
 
-    def read_profile(self, actor, target):
+    async def read_profile(self, actor, target):
         self.require(actor)
-        with self.db.session() as session:
-            user = session.get(User, target)
+        async with self.db.session() as session:
+            user = await session.get(User, target)
             if not user:
                 raise DomainError("Анкета не найдена")
-            return self.services.profiles.public_profile(user) | {
+            return await self.services.profiles.public_profile(user) | {
                 "telegram_id": user.telegram_id,
                 "username": user.username,
                 "banned": user.banned,
@@ -97,7 +100,7 @@ class DeveloperService:
                 "last_active": user.last_active,
             }
 
-    def update_profile(self, actor, target, changes):
+    async def update_profile(self, actor, target, changes):
         self.require(actor)
         allowed = set(ProfileInput.model_fields) - {"game_ids"}
         if not changes or set(changes) - allowed - {"active", "banned"}:
@@ -105,11 +108,11 @@ class DeveloperService:
         for field in {"active", "banned"} & set(changes):
             if type(changes[field]) is not bool:
                 raise DomainError("Статус должен быть true или false")
-        with self.services.lock, self.db.session.begin() as session:
-            user = session.get(User, target)
+        async with self.db.session.begin() as session:
+            user = await session.get(User, target, with_for_update=True)
             if not user:
                 raise DomainError("Анкета не найдена")
-            values = self.services.profiles.public_profile(user)
+            values = await self.services.profiles.public_profile(user)
             values.update({key: value for key, value in changes.items() if key in allowed})
             try:
                 validated = ProfileInput.model_validate(values, context={"allow_empty_games": True})
@@ -122,18 +125,18 @@ class DeveloperService:
             if {"start_hour", "end_hour"} & changes.keys():
                 user.schedule_set = True
             self.audit(session, actor, target, "profile_update", {"fields": sorted(changes)})
-        return self.read_profile(actor, target)
+        return await self.read_profile(actor, target)
 
-    def set_games(self, actor, target, game_ids):
+    async def set_games(self, actor, target, game_ids):
         self.require(actor)
         game_ids = list(dict.fromkeys(game_ids))
         if not 1 <= len(game_ids) <= 10:
             raise DomainError("Выбери от 1 до 10 игр")
-        with self.services.lock, self.db.session.begin() as session:
-            user = session.get(User, target)
+        async with self.db.session.begin() as session:
+            user = await session.get(User, target, with_for_update=True)
             if not user:
                 raise DomainError("Анкета не найдена")
-            found = set(session.scalars(select(Game.app_id).where(Game.app_id.in_(game_ids))))
+            found = set(await session.scalars(select(Game.app_id).where(Game.app_id.in_(game_ids))))
             if found != set(game_ids):
                 raise DomainError("Игра отсутствует в каталоге")
             for entry in user.games:
@@ -144,11 +147,11 @@ class DeveloperService:
                     user.games.append(UserGame(app_id=app_id, selected=True))
             self.audit(session, actor, target, "games_update", {"selected_count": len(game_ids)})
 
-    def set_photo(self, actor, target, file_id):
+    async def set_photo(self, actor, target, file_id):
         self.require(actor)
         self.services.profiles.validate_photo(file_id)
-        with self.services.lock, self.db.session.begin() as session:
-            user = session.get(User, target)
+        async with self.db.session.begin() as session:
+            user = await session.get(User, target, with_for_update=True)
             if not user:
                 raise DomainError("Анкета не найдена")
             user.photo_file_id = file_id
@@ -157,14 +160,14 @@ class DeveloperService:
                 user.test_photo_override = True
             self.audit(session, actor, target, "photo_update", {"present": file_id is not None})
 
-    def preview(self, actor, target):
+    async def preview(self, actor, target):
         self.require(actor)
-        self.read_profile(actor, target)
-        return self.services.discovery.feed(target, limit=5, record_impressions=False)
+        await self.read_profile(actor, target)
+        return await self.services.discovery.feed(target, limit=5, record_impressions=False)
 
-    def compare(self, actor, left, right):
+    async def compare(self, actor, left, right):
         self.require(actor)
-        a, b = self.services.profiles.user(left), self.services.profiles.user(right)
+        a, b = await self.services.profiles.user(left), await self.services.profiles.user(right)
         if not a or not b:
             raise DomainError("Одна из анкет не найдена")
         return {
@@ -174,23 +177,23 @@ class DeveloperService:
             **score(a, b),
         }
 
-    def reset_tests(self, actor):
+    async def reset_tests(self, actor):
         self.require(actor)
-        user = self.services.profiles.user_by_telegram(actor)
+        user = await self.services.profiles.user_by_telegram(actor)
         if not user:
             raise DomainError("Сначала создай свою анкету через /start")
-        with self.services.lock, self.db.session.begin() as session:
+        async with self.db.session.begin() as session:
             # Only the developer's own test reactions; actual matches are untouched.
             target_ids = select(User.id).where(User.is_test.is_(True))
-            session.execute(
+            await session.execute(
                 delete(Reaction).where(Reaction.actor_id == user.id, Reaction.target_id.in_(target_ids))
             )
-            session.execute(delete(Event).where(Event.actor_id == user.id, Event.kind.like("test_%")))
+            await session.execute(delete(Event).where(Event.actor_id == user.id, Event.kind.like("test_%")))
             self.audit(session, actor, user.id, "test_reset")
 
-    def history(self, actor, limit=12):
+    async def history(self, actor, limit=12):
         self.require(actor)
-        with self.db.session() as session:
+        async with self.db.session() as session:
             return list(
-                session.scalars(select(DeveloperAudit).order_by(DeveloperAudit.id.desc()).limit(limit))
+                await session.scalars(select(DeveloperAudit).order_by(DeveloperAudit.id.desc()).limit(limit))
             )

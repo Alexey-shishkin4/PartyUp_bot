@@ -55,6 +55,64 @@ async def test_startup_flower_stays_visible_when_animation_cannot_load():
             await browser.close()
 
 
+async def test_polling_backs_off_and_write_failure_is_not_retried(service, users):
+    player = await users(715)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        try:
+            page = await browser.new_page()
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.goto(str(server.make_url("/miniapp")))
+            assert await page.evaluate("""() => {
+              const realNow = Date.now;
+              const realRandom = Math.random;
+              try {
+                let now = 1_000_000;
+                Date.now = () => now;
+                Math.random = () => .5;
+                const backoff = pollingBackoff(8000);
+                backoff.failure({status: 503, retryAfter: 20});
+                now += 19_999;
+                if (backoff.ready() || backoff.ready(true)) return false;
+                now += 1;
+                if (!backoff.ready()) return false;
+                backoff.failure({status: 429});
+                now += 31_999;
+                if (backoff.ready() || !backoff.ready(true)) return false;
+                now += 1;
+                if (!backoff.ready()) return false;
+                for (let i = 0; i < 8; i++) backoff.failure({network: true});
+                now += 60_000;
+                if (!backoff.ready()) return false;
+                backoff.success();
+                backoff.failure({status: 400});
+                return backoff.ready();
+              } finally {
+                Date.now = realNow;
+                Math.random = realRandom;
+              }
+            }""")
+            writes = []
+
+            async def fail_write(route):
+                writes.append(route.request.method)
+                await route.fulfill(status=503, headers={"Retry-After": "1", "X-AltTab-Outcome": "unknown"})
+
+            await page.route("**/miniapp/api/party/stop/12", fail_write)
+            outcome = await page.evaluate("""async () => {
+              try { await api('party/stop/12', 'POST', {}); }
+              catch (error) { return [error.outcome, error.retryAfter]; }
+            }""")
+            assert outcome == ["unknown", 1] and writes == ["POST"]
+        finally:
+            await browser.close()
+
+
 async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens():
     async with TestServer(create_web_app()) as server, async_playwright() as p:
         browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
@@ -251,7 +309,7 @@ async def test_tower_heart_only_lights_on_a_mutual_like():
 
 
 async def test_game_accounts_is_opened_from_profile_and_updates_linked_logos(service, users):
-    player = users(714)
+    player = await users(714)
     calls = []
 
     async def xbox(name, *, xuid, previous):
@@ -297,16 +355,16 @@ async def test_game_accounts_is_opened_from_profile_and_updates_linked_logos(ser
             await screen.get_by_role("button", name="Отключить Xbox").click()
             await dialog.get_by_role("button", name="Отключить").click()
             await expect(screen.get_by_role("button", name="Подключить Xbox")).to_be_visible()
-            assert service.xbox.get(player.id) is None
+            assert await service.xbox.get(player.id) is None
             assert calls == ["Player#1234"]
         finally:
             await browser.close()
 
 
 async def test_epic_account_errors_are_visible_without_closing_the_form(service, users):
-    player = users(715)
+    player = await users(715)
     epic = EpicAccount("a" * 32, "ИГРОК ПРОФИЛЯ")
-    service.fortnite.save(player.id, FortniteSnapshot(epic, utcnow()))
+    await service.fortnite.save(player.id, FortniteSnapshot(epic, utcnow()))
     calls = []
 
     async def fortnite(nickname, *, account_id):
@@ -346,21 +404,133 @@ async def test_epic_account_errors_are_visible_without_closing_the_form(service,
             await expect(status).to_have_attribute("data-error", "")
             await expect(nickname).to_have_value("Другой игрок")
             assert calls == [("Другой игрок", None)]
-            assert service.fortnite.get(player.id).account.display_name == epic.display_name
+            assert (await service.fortnite.get(player.id)).account.display_name == epic.display_name
+        finally:
+            await browser.close()
+
+
+async def test_party_filter_discards_stale_responses_and_keeps_catalog(service, users):
+    viewer, a, b = [await users(i) for i in range(696, 699)]
+    for offset in range(19):
+        host = await users(1100 + offset)
+        await service.party.create(host.id, 730, 1, 1, f"Другое лобби {offset}", True)
+    await service.party.create(a.id, 730, 1, 1, "Матч CS2", True)
+    await service.party.create(b.id, 570, 1, 1, "Матч Dota", True)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, viewer.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        cs2, dota, release_cs2, release_dota = Event(), Event(), Event(), Event()
+        requests = []
+
+        async def hold(route):
+            requests.append(route.request.url)
+            if "game=730" in route.request.url:
+                cs2.set()
+                await release_cs2.wait()
+            elif "game=570" in route.request.url:
+                dota.set()
+                await release_dota.wait()
+            await route.continue_()
+
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.route(re.compile(r"/miniapp/api/party(?:\?.*)?$"), hold)
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=party]").click()
+            listings = page.locator("#party-lobbies")
+            await expect(listings.get_by_text("Матч CS2")).to_be_visible()
+            picker = page.get_by_role("button", name="Фильтр по игре")
+            await picker.click()
+            await page.get_by_role("option", name="Counter-Strike 2").click()
+            await wait_for(cs2.wait(), timeout=6)
+            await picker.click()
+            await page.get_by_role("option", name="Dota 2").click()
+            release_cs2.set()
+            await wait_for(dota.wait(), timeout=6)
+            await expect(listings).to_have_text("Загружаем лобби…")
+            release_dota.set()
+            await expect(listings.get_by_text("Матч Dota")).to_be_visible()
+            await expect(listings.get_by_text("Матч CS2")).to_have_count(0)
+            assert all("catalog=0" in url for url in requests if "game=" in url)
+            await picker.click()
+            await page.get_by_role("option", name="Все игры").click()
+            await expect(page.locator("#party-pagination")).to_contain_text("1 / 2")
+            await expect(listings.locator(".party-lobby")).to_have_count(20)
+            await page.get_by_role("button", name="Дальше →").click()
+            await expect(page.locator("#party-pagination")).to_contain_text("2 / 2")
+            await expect(listings.locator(".party-lobby")).to_have_count(1)
+            await expect(listings.get_by_text("Другое лобби 0")).to_be_visible()
+        finally:
+            release_cs2.set()
+            release_dota.set()
+            await browser.close()
+
+
+async def test_manual_party_filter_skips_polling_delay_but_respects_retry_after(service, users):
+    player, host = await users(9071), await users(9072)
+    await service.party.create(host.id, 730, 1, 1, "Контрольное лобби", True)
+    harness = Harness(service)
+    auth = signed(harness.bot.token, player.telegram_id)["Authorization"].removeprefix("tma ")
+    sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
+      ready() {}, expand() {}, isVersionAtLeast() {return false;}, onEvent() {}
+    }};"""
+    async with TestServer(create_web_app(service, harness.bot)) as server, async_playwright() as p:
+        browser = await p.chromium.launch(executable_path=os.environ.get("PARTYUP_TEST_CHROME") or None)
+        calls = []
+
+        async def respond(route):
+            url = route.request.url
+            calls.append(url)
+            if "game=730" in url:
+                await route.fulfill(status=503, body="Busy")
+            elif "game=570" in url:
+                await route.fulfill(status=429, headers={"Retry-After": "2"}, body="Слишком много запросов.")
+            else:
+                await route.continue_()
+
+        try:
+            page = await browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            await page.route("https://telegram.org/**", lambda route: route.fulfill(body=sdk, content_type="text/javascript"))
+            await page.route(re.compile(r"/miniapp/api/party(?:\?.*)?$"), respond)
+            await page.goto(str(server.make_url("/miniapp")))
+            await page.locator("[data-tab=party]").click()
+            listing = page.locator("#party-lobbies").get_by_text("Контрольное лобби")
+            await expect(listing).to_be_visible()
+            picker = page.get_by_role("button", name="Фильтр по игре")
+            status = page.locator("#party-status")
+            await picker.click()
+            await page.get_by_role("option", name="Counter-Strike 2").click()
+            await expect(status).to_contain_text("временно недоступен")
+            await picker.click()
+            await page.get_by_role("option", name="Dota 2").click()
+            await expect(status).to_have_text("Слишком много запросов.", timeout=1500)
+            seen = len(calls)
+            await picker.click()
+            await page.get_by_role("option", name="Все игры").click()
+            await expect(status).to_contain_text("Сервер попросил подождать")
+            assert len(calls) == seen
+            await expect(listing).to_be_visible(timeout=5000)
+            await expect(status).to_be_empty()
+            assert len(calls) == seen + 1
         finally:
             await browser.close()
 
 
 async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, users, steam_library):
-    a, b, c = users(701), users(702), users(703)
-    steam_library(a.id, [{"appid": 730, "playtime_forever": 133}])
-    service.faceit.save(a.id, FaceitStats(
+    a, b, c = await users(701), await users(702), await users(703)
+    await steam_library(a.id, [{"appid": 730, "playtime_forever": 133}])
+    await service.faceit.save(a.id, FaceitStats(
         "1efd000a-30e6-408b-8aaa-dd8219860b4b", "AltTabPlayer", 7, 1600, 100, 55, 55,
     ), expected_checked_at=None)
-    service.faceit.save(b.id, FaceitStats(
+    await service.faceit.save(b.id, FaceitStats(
         "2efd000a-30e6-408b-8aaa-dd8219860b4b", "Teammate", 4, 900, 100, 55, 55,
     ), expected_checked_at=None)
-    service.party.create(c.id, 570, 3, 2, "Дота вечером", True)
+    await service.party.create(c.id, 570, 3, 2, "Дота вечером", True)
     harness = Harness(service)
     auth = signed(harness.bot.token, a.telegram_id)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
@@ -491,9 +661,9 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
             await page.emulate_media(reduced_motion="no-preference")
             await expect(radar).to_have_css("animation-name", "party-radar")
             await page.locator("[data-tab=profile]").click()
-            own = service.party.state(a.id)["mine"]
+            own = (await service.party.state(a.id))["mine"]
             assert own["game_id"] == 730
-            service.party.propose(b.id, own["id"], seats=2, consent=True, username="teammate702")
+            await service.party.propose(b.id, own["id"], seats=2, consent=True, username="teammate702")
             toast = page.get_by_role("button", name="Новая заявка на вступление · Counter-Strike 2")
             await expect(toast).to_be_visible(timeout=12000)
             await expect(page.locator("[data-tab=profile]")).to_have_attribute("aria-current", "page")
@@ -519,10 +689,10 @@ async def test_party_tab_browses_creates_and_accepts_lobby_requests(service, use
 
 
 async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users):
-    a, b, viewer = users(711), users(712), users(713)
+    a, b, viewer = await users(711), await users(712), await users(713)
     party = service.party
-    source = party.create(a.id, 730, 1, 2, "", True, username="source711")
-    target = party.create(b.id, 730, 2, 3, "Играем вечером", True, username="target712")
+    source = await party.create(a.id, 730, 1, 2, "", True, username="source711")
+    target = await party.create(b.id, 730, 2, 3, "Играем вечером", True, username="target712")
     harness = Harness(service)
     auth = signed(harness.bot.token, a.telegram_id)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
@@ -554,11 +724,11 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             await dialog.get_by_role("checkbox").check()
             await dialog.get_by_role("button", name="Предложить объединение").click()
             await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
-            offer = party.state(b.id)["incoming"][0]
+            offer = (await party.state(b.id))["incoming"][0]
             assert (offer["used"], offer["capacity"]) == (4, 4)
-            assert party.state(a.id)["mine"]["id"] == source
-            assert party.respond(b.id, offer["id"], "accept")
-            assert not party.state(viewer.id)["lobbies"]
+            assert (await party.state(a.id))["mine"]["id"] == source
+            assert await party.respond(b.id, offer["id"], "accept")
+            assert not (await party.state(viewer.id))["lobbies"]
             await page.reload()
             await page.locator("[data-tab=party]").click()
             await expect(page.get_by_role("link", name="@target712")).to_be_visible()
@@ -579,11 +749,11 @@ async def test_party_tab_selects_sizes_for_resize_merge_and_join(service, users)
             await dialog.get_by_role("checkbox", name="Согласен поделиться контактами").check()
             await dialog.get_by_role("button", name="Отправить заявку").click()
             await expect(page.get_by_role("heading", name="Отправленные предложения")).to_be_visible()
-            offer = party.state(b.id)["incoming"][0]
+            offer = (await party.state(b.id))["incoming"][0]
             assert offer["target_id"] == target
             assert offer["size"] == 2
-            assert party.respond(b.id, offer["id"], "accept")
-            player = next(member for member in party.state(b.id)["mine"]["members"] if member["id"] == a.id)
+            assert await party.respond(b.id, offer["id"], "accept")
+            player = next(member for member in (await party.state(b.id))["mine"]["members"] if member["id"] == a.id)
             assert player["contact"]["discord"] is None
         finally:
             await browser.close()
@@ -854,10 +1024,10 @@ async def touch_swipe(page, session, distance, *, dy=0, release=True):
 
 
 async def test_next_card_photo_is_prefetched_before_reaction(service, users):
-    users(701)
-    first = users(702)
-    following = users(703)
-    service.profiles.set_photo(following.id, "prefetched-photo")
+    await users(701)
+    first = await users(702)
+    following = await users(703)
+    await service.profiles.set_photo(following.id, "prefetched-photo")
     harness = Harness(service)
     auth = signed(harness.bot.token, 701)["Authorization"].removeprefix("tma ")
     sdk = "window.Telegram = {WebApp: {initData: " + json.dumps(auth) + """,
@@ -921,12 +1091,12 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
 
 
 async def test_mobile_and_desktop_miniapp(service, users):
-    a, b = users(501, game_ids=[730]), users(502)
+    a, b = await users(501, game_ids=[730]), await users(502)
     harness = Harness(service)
-    service.profiles.set_photo(a.id, "own-photo")
-    service.profiles.set_photo(b.id, None, use_default_avatar=True)
+    await service.profiles.set_photo(a.id, "own-photo")
+    await service.profiles.set_photo(b.id, None, use_default_avatar=True)
     harness.session.usernames = {501: "current501", 502: "current502"}
-    service.profiles.update_telegram_account(502, "old502", share_username=True)
+    await service.profiles.update_telegram_account(502, "old502", share_username=True)
     await harness.update(502, "/find")
     await harness.update(502, callback=f"react:like:{a.id}", username="current502")
     auth = signed(harness.bot.token, 501)["Authorization"].removeprefix("tma ")
@@ -1222,7 +1392,7 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await page.locator("#consent").check()
             await page.locator("#save-profile").click()
             await expect(page.locator("#own-games")).to_contain_text("ELDEN RING")
-            new_user = service.profiles.user_by_telegram(503)
+            new_user = await service.profiles.user_by_telegram(503)
             assert new_user.age == 24
             assert (new_user.games[0].reported_hours, new_user.games[0].playtime_level) == (250, "high")
             await page.set_viewport_size({"width": 1280, "height": 860})

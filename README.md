@@ -154,6 +154,8 @@ provider=faceit operation=cs2_stats method=GET status=429 elapsed_ms=210 retry_a
 
 ## Архитектура
 
+Карта транзакций, блокировок и локальные измерения приведены в [отчёте по async-рефакторингу](docs/async-backend.md).
+
 ```text
 app/
   main.py          Запуск приложения и сборка зависимостей
@@ -211,6 +213,12 @@ LoL и Valorant используют один Riot-аккаунт и два сн
 
 Бот использует PSNAWP для получения Account ID и запрашивает историю через `gamelist/v2` страницами по 200 игр с переходом по `nextOffset`. При обновлении используется сохранённый Account ID. В PostgreSQL хранятся Title ID, название, категория платформы, последняя активность и наигрыш в секундах. Недоступный наигрыш хранится как `NULL`. Если PSN пропустил уже известный наигрыш при обновлении, сохраняется последнее значение. В анкете показываются до пяти недавних игр PlayStation.
 
+HTTP и Telegram делят один слот PSN с отдельной очередью `ADMISSION_PSN_QUEUE`. Дедлайн `PSN_OPERATION_TIMEOUT` по умолчанию завершает ожидание результата через 90 секунд. Синхронный поток SDK может продолжать текущий вызов после дедлайна или отмены корутины. Резерв executor сохраняется до фактического завершения задачи, поэтому следующий импорт ждёт освобождения воркера или получает отказ. Остальные игровые провайдеры используют свой бюджет. [Отмена задач в `ThreadPoolExecutor`](https://docs.python.org/3/library/concurrent.futures.html#concurrent.futures.Executor.shutdown)
+
+При включённом PSN в `runtime metrics` каждые 30 секунд появляются `psn_worker_busy` (0 или 1), `psn_operation_timeout_total` (число таймаутов с запуска процесса) и `psn_worker_active_seconds` (секунды текущего резервирования, 0 в простое). Два показателя воркера продолжают отражать его активность после таймаута корутины, пока поток завершает работу.
+
+Общий HTTP-лимит игровых API — 4 МиБ на ответ. Для истории Xbox лимит составляет 12 МиБ, для обмена токенами Xbox — 256 КиБ. PSN ограничен 6 МиБ на ответ и 32 МиБ на импорт. Steam Community использует собственный лимит 4 000 000 байт. Ограничения проверяются при чтении входящих байтов и при распаковке gzip. [Чтение сырых байтов HTTPX](https://www.python-httpx.org/async/#streaming-responses)
+
 ### Миграции
 
 На пустой базе Alembic создаёт схему с нуля. Если том содержит PostgreSQL из версии PartyUp до Alembic, первый запуск на этом же томе обновляет схему и переносит игровой импорт, привязки и статистику. Анкеты, каталог, реакции и история сохраняются. Перед обновлением сделай резервную копию базы.
@@ -224,6 +232,144 @@ docker compose run --rm --no-deps partyup /app/.venv/bin/alembic upgrade head
 ```
 
 При изменении ORM-моделей создай и проверь новую ревизию (`alembic revision --autogenerate -m "описание"`). Команда `alembic check` проверяет соответствие моделей применённой схеме.
+
+## Телеметрия
+
+Приложение пишет по одному JSON-объекту на строку в stdout. Для входящих запросов Mini App и Telegram-апдейтов оно генерирует `correlation_id`. У HTTP-ответов этот же идентификатор приходит в `X-Request-ID`. По нему можно связать итоговый лог запроса с логами его обработчиков. Телеметрия входящих запросов использует шаблон маршрута и служебные категории. Параметры URL, тела запросов, Telegram ID и секреты в неё не записываются.
+
+Вызовы синхронного SDK PlayStation наследуют `correlation_id` запроса. Для известных сообщений сторонних библиотек лог сохраняет безопасное описание события. Диагностика исключений включает тип и кадры стека с модулем, функцией и номером строки. Текст исключения, аргументы, локальные переменные, исходный код строк и абсолютные пути в стек не попадают.
+
+Для Prometheus добавь `METRICS_PORT=9464` в `.env` и пересоздай контейнер `partyup`. Значение `0` или отсутствие переменной отключает HTTP-экспорт. Сервер метрик слушает `127.0.0.1` внутри процесса приложения на отдельном порту. Снять метрики можно из контейнера:
+
+```bash
+docker compose exec -T partyup python -c 'from urllib.request import urlopen; print(urlopen("http://127.0.0.1:9464/metrics").read().decode())'
+```
+
+Подключение Prometheus из отдельного контейнера описано в разделе [Стек мониторинга](#стек-мониторинга).
+
+`alttab_http_requests_total` учитывает HTTP-статусы и отмены, `alttab_telegram_updates_total` — результаты обработки апдейтов. Гистограммы `alttab_http_request_duration_seconds` и `alttab_telegram_update_duration_seconds` измеряют время обработки от входа в middleware или диспетчер до завершения, включая ожидание допуска. Также экспортируются активные и ожидающие задачи, отказы, длительность допуска и выполнения, размер хранилища квот, состояние пула PostgreSQL, задержка event loop и показатели включённого PSN-воркера. Счётчики относятся к текущему процессу и обнуляются при перезапуске.
+
+Telegram `outcome=handled` означает, что диспетчер обработал апдейт. Сюда входят ответы об ошибке валидации или отказе по бизнес-правилу, поэтому по этому показателю нельзя судить об успешности самой операции.
+
+### Готовность и фоновые задачи
+
+На том же приватном порту `GET /health/live` подтверждает, что процесс отвечает, без обращений к PostgreSQL и Telegram. `GET /health/ready` возвращает `200` после запуска и при наличии свежего результата проверки БД, успешного `GetUpdates` и heartbeat всех включённых воркеров. Во время запуска, остановки, сбоя или зависания обязательного компонента он возвращает `503`. Сбой игрового провайдера на готовность не влияет. Проверки доступны и в режиме без Mini App.
+
+```bash
+docker compose exec -T partyup python -c 'from urllib.request import urlopen; print(urlopen("http://127.0.0.1:9464/health/ready").read().decode())'
+```
+
+PostgreSQL проверяется через `SELECT 1` с паузой в 5 секунд между пробами и дедлайном в 1 секунду. Проба открывает одно отдельное соединение и освобождает его до следующего запуска. Результат с возрастом от 15 секунд считается устаревшим. Чтение health endpoints и Prometheus scrape используют этот кэш. Временный сбой PostgreSQL оставляет процесс живым. Во время старта подключение повторяется с задержкой до 15 секунд.
+
+Под надзором работают Telegram polling, уведомления о новых анкетах и лобби, монитор ресурсов и проба PostgreSQL. Heartbeat показывает, что задача выполняется и продвигается. Готовность также учитывает результат работы: три подряд неудачные итерации обязательного воркера дают `503`, а следующая успешная сбрасывает счётчик. Для PostgreSQL `503` действует сразу после неудачной пробы. Для Telegram требуется хотя бы один успешный `GetUpdates`, в том числе пустой. Неожиданный выход или необработанное исключение обязательной задачи инициирует остановку процесса. При зависании пропадает готовность, а экземпляр задачи остаётся один.
+
+При старте временные сетевые ошибки Telegram, таймауты и ответы `5xx` допускают до 8 попыток отдельно для `GetMe`, команд и меню. Паузы растут от 1 до 15 секунд. Ошибки авторизации и некорректных запросов завершают настройку сразу. Во время ожидания `/health/live` возвращает `200`, а `/health/ready` — `503`.
+
+Общий бюджет остановки CLI составляет 100 секунд. Супервизор ждёт воркеров до 35 секунд, включая прежние 25 секунд aiogram для активных обработчиков. Если штатный запрос остановки polling завершился ошибкой или время ожидания вышло, супервизор подаёт сигнал aiogram и дожидается выхода polling до закрытия ресурсов. Имена задач, оставшихся к контрольному сроку, попадают в лог. Mini App продолжает защищать уже начатые записи при очистке HTTP-сервера. Когда исчерпан общий бюджет, сторожевой таймер завершает процесс с кодом `1`. Это аварийный сценарий, при котором результат ещё выполнявшейся записи может остаться неизвестным клиенту.
+
+`alttab_ready` и `alttab_db_up` отражают готовность приложения и БД. Метрики `alttab_worker_*` показывают свежесть heartbeat, время последней успешной итерации, длительность итераций и два счётчика ошибок: накопительный и последовательный. `alttab_worker_consecutive_failures` обнуляется при успехе. Метрики используют только метку `worker` с именем штатной задачи.
+
+Compose проверяет `/health/ready` через стандартную библиотеку Python и даёт 60 секунд на запуск. С `METRICS_PORT=0` приватный сервер отключён и Docker пропускает HTTP-проверку. Статус `unhealthy` сам по себе не перезапускает контейнер. Политика `unless-stopped` действует при выходе процесса.
+
+### Метрики провайдеров и PostgreSQL
+
+| Метрики | Границы измерения |
+| --- | --- |
+| `alttab_provider_requests_total`, `alttab_provider_request_duration_seconds` | Одно наблюдение на попытку HTTP, включая чтение и декомпрессию тела. На путях, где приложение использует только статус и заголовки, измеряется закрытие ответа без чтения тела. Метки `provider`, `operation`, `status`, `outcome`. Статусы сгруппированы по классу с отдельным `429` и `none`, когда статус неизвестен. |
+| `alttab_provider_issues_total`, `alttab_provider_skipped_total` | Ошибки разбора и SDK, а также пропуски из-за cooldown, исчерпанного бюджета и других фиксированных причин. Метки `provider`, `operation`, `reason`. |
+| `alttab_provider_imports_total`, `alttab_provider_import_duration_seconds` | Получение и разбор данных с учётом fallback и пагинации до передачи снимка в слой сохранения. Метки `provider`, `operation`, `outcome`. `ok` означает, что запрошенный набор данных получен, `partial` — что получена часть, `error` — что импорт завершился ошибкой или провайдер не вернул запрошенных данных. |
+| `alttab_db_queries_total`, `alttab_db_query_duration_seconds` | Один вызов DBAPI-курсора с метками `operation`, `mode`, `outcome`. `executemany` учитывается как один вызов на батч. При потоковом SQL измеряется выполнение курсора и начальная выборка. Последующее чтение стрима и ожидание пула имеют отдельные границы. |
+| `alttab_db_transactions_total`, `alttab_db_transaction_duration_seconds` | Корневая транзакция от `begin` до результата драйвера на `commit` или `rollback`. Метки `operation`, `outcome`. Замер включает время между запросами. Savepoint и сброс соединения пулом не считаются отдельной транзакцией. |
+| `alttab_db_transaction_retries_total` | `retry` учитывает фактически начатую повторную попытку после `40001` или `40P01`. `success`, `error`, `cancelled` и `exhausted` фиксируют результат всей операции после обнаружения конфликта. Метки `reason`, `outcome`. |
+
+Для Fortnite полнота означает общий наигрыш, свежую активность и ответ по рангам. Для PUBG учитываются только запрошенные секции обновления. Полный наигрыш PUBG включает все шесть режимов. Явные нули, пустая активность и подтверждённое отсутствие ранга считаются полученными данными. Частичный результат также виден при неполной библиотеке Steam, недостающей истории матчей Deadlock или счётчике FACEIT, неполной статистике Riot и пропусках Xbox, отложенных для повторной проверки.
+
+`GetUpdates` выделен в `provider="telegram_polling"`. Для Telegram используются категории, доступные через aiogram. PSNAWP 3.1.0 из `uv.lock` выполняет начальную HTTP-авторизацию при первом вызове SDK, уже после установки `PsnAdapter`. Метрика импорта отражает завершение ожидания, а метрика HTTP в потоке появляется при фактическом завершении запроса. Поток различает остановку по отмене и истечение дедлайна.
+
+Проба PostgreSQL использует отдельный engine и исключена из рабочих SQL-метрик. Метрики пула показывают время получения соединения отдельно от выполнения SQL. События `commit` и `rollback` SQLAlchemy срабатывают перед вызовом драйвера, поэтому телеметрия использует обёртки `do_commit` и `do_rollback` диалекта конкретного engine. При обновлении SQLAlchemy обязательно прогоняйте регрессии `test_sql_queries_and_real_commit_rollback_are_scoped_to_work_engine` и `test_sql_cancellation_finishes_timer_without_leaking_into_next_query` на PostgreSQL.
+
+Логи провайдеров содержат `correlation_id` и только фиксированные категории. SQL, параметры, URL, идентификаторы, тела ответов и секреты исключены из меток.
+
+### Стек мониторинга
+
+Обычный `docker compose up -d --build` запускает PostgreSQL и AltTab. Для мониторинга подключи `compose.monitoring.yaml` и профиль `monitoring`. Он добавляет Prometheus, Grafana и PostgreSQL Exporter. На Linux третий файл `compose.monitoring.linux.yaml` добавляет Node Exporter для хоста. Все сервисы ротируют Docker-логи по 10 МБ с хранением трёх файлов.
+
+#### Первый запуск
+
+В Bash из корня проекта создай локальные секреты и настрой роль на существующем томе PostgreSQL. Скрипту нужен `openssl`. Повторный запуск сохраняет созданные секреты. [Рекомендации PostgreSQL Exporter по правам](https://github.com/prometheus-community/postgres_exporter/blob/v0.21.1/docs/database-permissions.md)
+
+```bash
+# Только для Git Bash на Windows. Оставляет пути внутри контейнеров в формате Linux.
+export MSYS_NO_PATHCONV=1
+bash monitoring/prepare-secrets.sh
+docker compose up -d --wait db
+docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < monitoring/postgres/exporter-role.sql
+cat monitoring/secrets/postgres_exporter_password monitoring/secrets/postgres_exporter_password \
+  | docker compose exec -T db sh -c 'exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password alttab_monitoring_exporter"'
+```
+
+Роль `alttab_monitoring_exporter` получает `pg_monitor` и `CONNECT`. Команды применяются к существующей БД, включая базы, которые были инициализированы до добавления мониторинга. Экспортер читает свой пароль из отдельного файла.
+
+```bash
+monitoring=(docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring)
+"${monitoring[@]}" config --quiet
+"${monitoring[@]}" up -d --build --wait
+```
+
+Для production на нативном Linux используй следующий вариант массива команд. Node Exporter связывается с Prometheus через адрес внутреннего Docker-моста `172.30.44.1`. Если подсеть `172.30.44.0/29` уже занята, согласованно поменяй адреса в Linux-оверлее. На Docker Desktop используй первый вариант, а панели хоста будут пустыми. [Руководство Node Exporter](https://github.com/prometheus/node_exporter/tree/v1.13.1#docker)
+
+```bash
+monitoring=(docker compose -f compose.yaml -f compose.monitoring.yaml -f compose.monitoring.linux.yaml --profile monitoring)
+"${monitoring[@]}" up -d --build --wait
+```
+
+`METRICS_HOST` принимает IPv4-адрес. По умолчанию это `127.0.0.1`. Оверлей включает `0.0.0.0` внутри контейнера AltTab и сохраняет метрики на внутреннем порту. С `METRICS_PORT=0` Prometheus завершит запуск с явной ошибкой. Порты AltTab для Mini App и для метрик должны различаться. Cloudflare Tunnel продолжает указывать на локальный порт Mini App, по умолчанию `http://127.0.0.1:8766`.
+
+Grafana открывается на `http://127.0.0.1:3000`. Пользователь `admin`, начальный пароль в `monitoring/secrets/grafana_admin_password`. На production используй Docker Engine 28 или новее и SSH-туннель. Для Prometheus, PostgreSQL, экспортёров и метрик приложения публикация портов отсутствует. [Ограничения loopback-публикации Docker](https://docs.docker.com/engine/network/port-publishing/)
+
+```bash
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 user@server
+```
+
+#### Панели и уведомления
+
+Grafana автоматически загружает datasource `AltTab Prometheus`, шесть панелей в папку **AltTab** и правила в **AltTab Alerts**. Изменения в JSON панелей и YAML provisioning вносятся в репозиторий и применяются при пересоздании Grafana. Для инфраструктурных графиков Linux нужны данные Node Exporter. Для CPU и памяти процессов AltTab и Prometheus доступны их собственные метрики. [Provisioning Grafana](https://grafana.com/docs/grafana/latest/administration/provisioning/)
+
+Чтобы включить уведомления, создай отдельного бота, добавь его в нужный чат и запиши токен и числовой chat ID в `monitoring/secrets/telegram_bot_token` и `monitoring/secrets/telegram_chat_id`. Пересоздай Grafana командой `"${monitoring[@]}" up -d --force-recreate grafana` и проверь контакт через **Alerting → Contact points → Test**. Оба пустых файла оставляют маршрут уведомлений заглушённым. Контакт и политика принадлежат provisioning этого экземпляра Grafana. [Настройка Telegram в Grafana](https://grafana.com/docs/grafana/latest/alerting/configure-notifications/manage-contact-points/integrations/configure-telegram/)
+
+Правила ждут устойчивого нарушения, группируются по папке и серьёзности и сообщают о восстановлении. Повтор одного уведомления ограничен четырьмя часами. Для HTTP 5xx требуется минимум 30 ответов за пять минут, для алерта провайдера — минимум 10 запросов. Отказ backend и БД проверяют отдельные правила доступности. Дашборд **PostgreSQL** показывает `pg_locks_count` по базам и режимам блокировок.
+
+Алерт **Prometheus datasource unavailable** срабатывает после минуты ошибок запроса к Prometheus. Остальные правила сохраняют последнее состояние при ошибке datasource. Алерт **Node Exporter scrape unavailable** проверяет настроенную цель `node`. Без Linux-оверлея такой цели нет, и на Docker Desktop это штатный режим. Отсутствие данных об отключённом провайдере также считается нормой. [Обработка ошибок datasource в Grafana](https://grafana.com/docs/grafana/latest/alerting/fundamentals/alert-rule-evaluation/nodata-and-error-states/)
+
+При остановке Prometheus работающая Grafana всё ещё может отправить алерт о datasource. При остановке Grafana или отказе всего хоста локальный стек теряет возможность отправить уведомление об этом отказе. Внешний uptime monitoring остаётся в техническом долге.
+
+#### Остановка и резервное копирование
+
+`"${monitoring[@]}" down` останавливает стек и сохраняет именованные тома. Чтобы остановить только мониторинг, выполни `"${monitoring[@]}" stop grafana prometheus postgres-exporter` и добавь `node-exporter`, если подключён Linux-оверлей.
+
+Останови Grafana и Prometheus перед копированием их томов. Конфигурация панелей и правил хранится в Git. Том Grafana нужен для пользователей и её базы, а `grafana_secret_key` — для расшифровки сохранённых секретов. Храни резервные копии томов и секретов в закрытом хранилище. Для PostgreSQL используй отдельный дамп рабочей БД.
+
+```bash
+"${monitoring[@]}" stop grafana prometheus
+"${monitoring[@]}" run --rm --no-deps --entrypoint tar grafana -czf - -C /var/lib/grafana . > monitoring/secrets/grafana-data.tar.gz
+"${monitoring[@]}" run --rm --no-deps --entrypoint tar prometheus -czf - -C /prometheus . > monitoring/secrets/prometheus-data.tar.gz
+"${monitoring[@]}" up -d prometheus grafana
+```
+
+Prometheus опрашивает цели каждые 15 секунд с таймаутом 5 секунд. Хранение ограничено 7 днями или 2 ГиБ блоков, в зависимости от того, какой предел наступит раньше. Для WAL и компакции оставь запас сверх этого лимита. Для небольшого односерверного стенда начальный ориентир — 0,5–1 ГиБ дополнительной RAM и от 3 ГиБ диска для мониторинга. Уточняй оценку по **Infrastructure** и `docker stats` на реальном трафике. [Модель хранения Prometheus](https://prometheus.io/docs/prometheus/latest/storage/)
+
+```bash
+"${monitoring[@]}" exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+"${monitoring[@]}" exec -T prometheus promtool check rules /etc/prometheus/rules/alttab.yml
+"${monitoring[@]}" exec -T prometheus promtool test rules /etc/prometheus/tests/alttab.test.yml
+```
+
+#### Smoke-тест мониторинга
+
+Workflow **Monitoring smoke** запускает обычную и Linux-конфигурации на отдельных CI-стендах. Локально из корня проекта в Bash запусти `python scripts/smoke_monitoring.py`. На нативном Linux добавь `--linux`, чтобы проверить также Node Exporter. Нужен Docker Compose с поддержкой `!override` (2.24.4 или новее).
+
+Тест создаёт отдельный Compose-проект с настоящей PostgreSQL, тестовыми секретами и заглушкой backend. Он проверяет `promtool`, scrape, provisioning Grafana, временные отказы и восстановление, изоляцию портов и сохранение данных после рестарта. Реальные Telegram-ключи и локальный `.env` не используются. По завершении тест удаляет свои контейнеры, сети и тома. [Compose `!override`](https://docs.docker.com/reference/compose-file/merge/#replace-value)
 
 ## Проверки
 

@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.domain.profiles import ProfileInput
 from app.persistence.models import DeveloperAudit, User
@@ -6,26 +6,18 @@ from app.persistence.models import DeveloperAudit, User
 from .fixture_catalog import fixture_definitions, fixture_photo
 
 
-def seed_test_profiles(services):
+async def seed_test_profiles(services):
     # Retire removed examples without touching real profiles or deleting history.
-    with services.db.session.begin() as session:
-        for user in session.scalars(
-            select(User).where(User.is_test.is_(True), User.telegram_id.not_in(fixture_definitions()))
-        ):
-            manually_edited = session.scalar(
-                select(DeveloperAudit.id)
-                .where(
-                    DeveloperAudit.target_user_id == user.id,
-                    DeveloperAudit.action.in_(["profile_update", "photo_update", "games_update"]),
-                )
-                .limit(1)
-            )
-            if manually_edited:
-                continue
-            user.active = False
-            user.photo_file_id = None
+    manually_edited = select(DeveloperAudit.id).where(
+        DeveloperAudit.target_user_id == User.id,
+        DeveloperAudit.action.in_(["profile_update", "photo_update", "games_update"]),
+    ).exists()
+    async with services.db.session.begin() as session:
+        await session.execute(update(User).where(
+            User.is_test.is_(True), User.telegram_id.not_in(fixture_definitions()), ~manually_edited,
+        ).values(active=False, photo_file_id=None))
     for telegram_id, row in fixture_definitions().items():
-        existing = services.profiles.user_by_telegram(telegram_id)
+        existing = await services.profiles.user_by_telegram(telegram_id)
         if existing and existing.banned:
             continue
         if fixture_photo(telegram_id) is None:
@@ -57,10 +49,10 @@ def seed_test_profiles(services):
                 },
                 context={"allow_empty_games": bool(games)},
             )
-            user_id = services.profiles.save_profile(
+            user_id = await services.profiles.save_profile(
                 telegram_id, profile, test_profile=True, test_library=games
             )
         # Fixture assets may have been replaced; re-upload their current bytes on
         # first display instead of reusing a Telegram file_id for the old portrait.
         if not existing or not existing.test_photo_override:
-            services.profiles.set_photo(user_id, None)
+            await services.profiles.set_photo(user_id, None)

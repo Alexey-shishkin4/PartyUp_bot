@@ -4,29 +4,28 @@ from app.persistence.game_stats import find_stats, replace_account, save_stats, 
 from app.persistence.models import utcnow
 
 class RiotProfiles:
-    def __init__(self, db, lock):
+    def __init__(self, db):
         self.db = db
-        self.lock = lock
 
-    def get(self, user_id, game):
-        with self.db.session() as session:
-            return find_stats(session, user_id, "riot", RIOT_GAME_IDS[game])
+    async def get(self, user_id, game):
+        async with self.db.session() as session:
+            return await find_stats(session, user_id, "riot", RIOT_GAME_IDS[game])
 
-    def save_account(self, user_id, identity, snapshots, expected):
-        with self.lock, self.db.session.begin() as session:
-            user = writable_user(session, user_id)
+    async def save_account(self, user_id, identity, snapshots, expected):
+        async with self.db.session.begin() as session:
+            user = await writable_user(session, user_id)
             current = {
-                game: find_stats(session, user_id, "riot", game_id) for game, game_id in RIOT_GAME_IDS.items()
+                game: await find_stats(session, user_id, "riot", game_id) for game, game_id in RIOT_GAME_IDS.items()
             }
             for game, checked_at in expected.items():
                 row = current[game]
                 if (row.checked_at if row else None) != checked_at:
                     raise DomainError("Профиль Riot уже изменился. Открой «Добавить игры» ещё раз.")
-            self.store(session, user, identity, snapshots, checked_at=utcnow(), current=current)
+            await self.store(session, user, identity, snapshots, checked_at=utcnow(), current=current)
 
     @staticmethod
-    def store(session, user, identity, snapshots, *, checked_at, current=None):
-        account = replace_account(session, user, "riot", "#".join(identity.normalized))
+    async def store(session, user, identity, snapshots, *, checked_at, current=None):
+        account = await replace_account(session, user, "riot", "#".join(identity.normalized))
         account.display_name = f"{identity.name}#{identity.tag}"
         account.checked_at = checked_at
         for game, stats in snapshots.items():
@@ -38,9 +37,9 @@ class RiotProfiles:
             row.checked_at = checked_at
             row.details = {"region": stats.region}
 
-    def disconnect(self, user_id):
-        with self.lock, self.db.session.begin() as session:
-            user = writable_user(session, user_id)
+    async def disconnect(self, user_id):
+        async with self.db.session.begin() as session:
+            user = await writable_user(session, user_id)
             account = user.game_account("riot")
             if account:
                 user.accounts.remove(account)

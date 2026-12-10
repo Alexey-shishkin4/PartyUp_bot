@@ -8,6 +8,12 @@ from .integrations.discord import CALLBACK_PATH
 
 
 def register_discord_routes(app, oauth, contacts, viewer, body, bot_username):
+    confirming = set()
+
+    def require_idle(telegram_id):
+        if telegram_id in confirming:
+            raise DomainError("Дождись завершения привязки Discord.")
+
     def settings(user, telegram_id):
         mode, identity = (contacts.mode(user), contacts.identity(user)) if user else oauth.draft(telegram_id)
         attempt = oauth.attempt(telegram_id)
@@ -20,11 +26,12 @@ def register_discord_routes(app, oauth, contacts, viewer, body, bot_username):
         })
 
     async def get_settings(request):
-        user, account = viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True)
         return settings(user, account.id)
 
     async def start(request):
-        _, account = viewer(request, allow_new=True)
+        _, account = await viewer(request, allow_new=True)
+        require_idle(account.id)
         return web.json_response({"url": oauth.start(account.id)})
 
     async def callback(request):
@@ -42,33 +49,39 @@ def register_discord_routes(app, oauth, contacts, viewer, body, bot_username):
         ))
 
     async def confirm(request):
-        user, account = viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True)
         data = await body(request)
+        require_idle(account.id)
         attempt = oauth.attempt(account.id)
         if not attempt or attempt.status != "ready" or data.get("id") != attempt.state:
             raise DomainError("Подтверждение Discord устарело. Начни авторизацию заново.")
-        if user:
-            user = contacts.update(account.id, identity=attempt.identity)
-        else:
-            mode, _ = oauth.draft(account.id)
-            with contacts.db.session() as session:
-                contacts.check_available(session, account.id, attempt.identity)
-            oauth.save_draft(account.id, mode, attempt.identity)
-        oauth.attempts.pop(account.id, None)
+        confirming.add(account.id)
+        try:
+            if user:
+                user = await contacts.update(account.id, identity=attempt.identity)
+            else:
+                async with contacts.db.session() as session:
+                    await contacts.check_available(session, account.id, attempt.identity)
+                mode, _ = oauth.draft(account.id)
+                oauth.save_draft(account.id, mode, attempt.identity)
+            oauth.attempts.pop(account.id, None)
+        finally:
+            confirming.remove(account.id)
         return settings(user, account.id)
 
     async def cancel(request):
-        user, account = viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True)
+        require_idle(account.id)
         oauth.attempts.pop(account.id, None)
         return settings(user, account.id)
 
     async def change_mode(request):
-        user, account = viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True)
         mode = (await body(request)).get("mode")
         # A null mode is only valid for a server-side bind that preserves preferences.
         if user:
             contacts.validate_mode(mode, contacts.identity(user))
-            user = contacts.update(account.id, mode=mode)
+            user = await contacts.update(account.id, mode=mode)
         else:
             _, identity = oauth.draft(account.id)
             contacts.validate_mode(mode, identity)
@@ -76,9 +89,10 @@ def register_discord_routes(app, oauth, contacts, viewer, body, bot_username):
         return settings(user, account.id)
 
     async def unlink(request):
-        user, account = viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True)
+        require_idle(account.id)
         if user:
-            user = contacts.update(account.id, unlink=True)
+            user = await contacts.update(account.id, unlink=True)
         elif oauth.draft(account.id)[0] == "discord":
             raise DomainError("Сначала выбери Telegram в способах связи.")
         oauth.clear(account.id)

@@ -9,3 +9,5 @@ __pycache__/
 *.log
 /xbox-test/
 /xbox-auth/
+benchmarks/
+/monitoring/secrets/

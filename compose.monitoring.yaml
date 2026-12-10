@@ -1,0 +1,113 @@
+x-monitoring-service: &monitoring-service
+  profiles: [monitoring]
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  partyup:
+    environment:
+      METRICS_HOST: 0.0.0.0
+      METRICS_PORT: ${METRICS_PORT:-9464}
+    networks: [default, monitoring]
+
+  db:
+    networks: [default, monitoring-db]
+
+  prometheus:
+    <<: *monitoring-service
+    image: prom/prometheus:v3.13.4
+    entrypoint: [/bin/sh, /etc/prometheus/start.sh]
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus]
+    environment:
+      ALTTAB_METRICS_PORT: ${METRICS_PORT:-9464}
+      ALTTAB_MINIAPP_PORT: ${MINIAPP_PORT:-8766}
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks: [monitoring]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 15s
+
+  grafana:
+    <<: *monitoring-service
+    image: grafana/grafana:13.3.2
+    entrypoint: [/bin/sh, /etc/alttab/start.sh]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_PATHS_PROVISIONING: /tmp/alttab-provisioning
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SECURITY_SECRET_KEY__FILE: /run/secrets/grafana_secret_key
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana:/etc/alttab:ro
+      - grafana-data:/var/lib/grafana
+    secrets: [grafana_admin_password, grafana_secret_key, telegram_bot_token, telegram_chat_id]
+    networks: [monitoring, monitoring-egress]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:3000/api/health]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 30s
+
+  postgres-exporter:
+    <<: *monitoring-service
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    command:
+      - --datasource.uri=db:5432/${POSTGRES_DB:-partyup}?sslmode=disable
+      - --datasource.pass-file=/run/secrets/postgres_exporter_password
+    environment:
+      DATA_SOURCE_USER: alttab_monitoring_exporter
+    depends_on:
+      db:
+        condition: service_healthy
+    secrets: [postgres_exporter_password]
+    networks: [monitoring, monitoring-db]
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9187/]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 15s
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  monitoring:
+    internal: true
+  monitoring-db:
+    internal: true
+  monitoring-egress:
+
+secrets:
+  grafana_admin_password:
+    file: ./monitoring/secrets/grafana_admin_password
+  grafana_secret_key:
+    file: ./monitoring/secrets/grafana_secret_key
+  postgres_exporter_password:
+    file: ./monitoring/secrets/postgres_exporter_password
+  telegram_bot_token:
+    file: ./monitoring/secrets/telegram_bot_token
+  telegram_chat_id:
+    file: ./monitoring/secrets/telegram_chat_id

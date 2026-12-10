@@ -10,3 +10,4 @@ tests
 xbox-test
 psn-test
 xbox-auth
+monitoring/secrets

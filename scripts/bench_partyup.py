@@ -125,27 +125,27 @@ async def telegram_api(samples, token, rounds):
 async def isolated_db(url):
     root = Database(url).engine
     schema = f"partyup_bench_{uuid4().hex}"
-    with root.begin() as connection:
-        connection.execute(CreateSchema(schema))
-    db = Database(root.url.update_query_dict({"options": f"-csearch_path={schema}"}))
+    async with root.begin() as connection:
+        await connection.execute(CreateSchema(schema))
+    db = Database(root.url.update_query_dict({"search_path": schema}))
     try:
-        db.initialize()
+        await db.initialize()
         yield db
     finally:
-        db.engine.dispose()
-        with root.begin() as connection:
-            connection.execute(DropSchema(schema, cascade=True))
-        root.dispose()
+        await db.engine.dispose()
+        async with root.begin() as connection:
+            await connection.execute(DropSchema(schema, cascade=True))
+        await root.dispose()
 
 
-def seed(db, count):
-    with db.session.begin() as session:
-        ids = session.scalars(insert(User).returning(User.id), [{
+async def seed(db, count):
+    async with db.session.begin() as session:
+        ids = (await session.scalars(insert(User).returning(User.id), [{
             "telegram_id": TEST_USER + i, "name": f"Bench {i}", "age": 25, "username": f"bench{i}",
             "bio": "Синтетическая анкета для измерения времени ответа.", "use_default_avatar": True,
             "photo_file_id": "bench-photo" if i == 0 else None,
-        } for i in range(count)]).all()
-        session.execute(insert(UserGame), [
+        } for i in range(count)])).all()
+        await session.execute(insert(UserGame), [
             {"user_id": user_id, "app_id": game, "selected": True}
             for user_id in ids for game in (105600, 548430)
         ])
@@ -206,8 +206,8 @@ async def lab(samples, args, count, *, through_tunnel):
     from tests.telegram.harness import Harness
     from tests.test_miniapp import signed
 
-    async with isolated_db(os.environ["PARTYUP_BENCH_DATABASE_URL"]) as db:
-        seed(db, count)
+    async with await isolated_db(os.environ["PARTYUP_BENCH_DATABASE_URL"]) as db:
+        await seed(db, count)
         service = Services(db)
         harness = Harness(service)
         await dispatcher_rounds(samples, harness, args.rounds, count)

@@ -3,7 +3,8 @@ from hashlib import sha256
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import object_session
+from sqlalchemy.ext.asyncio import async_object_session
+from sqlalchemy.orm import raiseload, selectinload
 
 from app.domain.dota import DOTA_APP_ID
 from app.domain.errors import DomainError
@@ -14,6 +15,7 @@ from app.domain.profiles import PHOTO_UNCHANGED, PURPOSES, ProfileInput
 from app.domain.registration_games import CONSOLE_GAME_ID_BASE, ReportedPlaytime, registration_games
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID
 from app.persistence.models import FSMRecord, Game, User, UserGame, utcnow
+from app.persistence.transactions import lock_key, retry_transaction
 
 from .deadlock import DeadlockProfiles
 from .faceit import FaceitProfiles
@@ -27,24 +29,25 @@ from .xbox import XboxProfiles
 
 
 class ProfileService:
-    def __init__(self, db, lock, steam, contacts=None):
+    def __init__(self, db, steam, contacts=None):
         self.db = db
-        self.lock = lock
         self.steam = steam
         self.contacts = contacts
 
-    def catalog(self):
-        return self.db.catalog()
+    async def catalog(self):
+        return await self.db.catalog()
 
-    def user_by_telegram(self, telegram_id: int):
-        with self.db.session() as session:
-            return session.scalar(select(User).where(User.telegram_id == telegram_id))
+    async def user_by_telegram(self, telegram_id: int, *, include_games=True):
+        async with self.db.session() as session:
+            query = select(User).where(User.telegram_id == telegram_id)
+            return await session.scalar(query if include_games else query.options(raiseload("*")))
 
-    def user(self, user_id: int):
-        with self.db.session() as session:
-            return session.get(User, user_id)
+    async def user(self, user_id: int):
+        async with self.db.session() as session:
+            return await session.get(User, user_id)
 
-    def save_profile(
+    @retry_transaction
+    async def save_profile(
         self,
         telegram_id: int,
         profile: ProfileInput | None,
@@ -67,8 +70,16 @@ class ProfileService:
     ):
         if photo_file_id is not PHOTO_UNCHANGED:
             self.validate_photo(photo_file_id)
-        with self.lock, self.db.session.begin() as session:
-            user = session.scalar(select(User).where(User.telegram_id == telegram_id))
+        edit_games = changes is None or "game_ids" in changes or steam_profile is not None or reported_playtime is not None
+        async with self.db.session.begin() as session:
+            if changes is None:
+                await lock_key(session, "registration", telegram_id)
+            query = select(User).where(User.telegram_id == telegram_id).with_for_update(of=User)
+            if not edit_games:
+                query = query.options(raiseload("*"))
+            elif changes is not None and steam_profile is None:
+                query = query.options(selectinload(User.games).raiseload(UserGame.game))
+            user = await session.scalar(query)
             if create_only and user:
                 raise DomainError("Анкета уже существует. Открой её заново.")
             if user and user.banned:
@@ -84,39 +95,43 @@ class ProfileService:
                     or not any(entry.selected for entry in user.games)
                     or any(entry.effective_minutes or entry.recent_minutes for entry in user.games)
                 )
-                profile = ProfileInput.model_validate(
-                    {**self.public_profile(user, linked_games={}), **changes},
-                    context={"allow_empty_games": allow_empty},
-                )
+                draft = {field: getattr(user, field) for field in ProfileInput.model_fields if field != "game_ids"}
+                if "game_ids" not in changes:
+                    draft["game_ids"] = sorted(entry.app_id for entry in user.games if entry.selected) if edit_games else list(
+                        await session.scalars(select(UserGame.app_id).where(
+                            UserGame.user_id == user.id, UserGame.selected.is_(True),
+                        ).order_by(UserGame.app_id))
+                    )
+                profile = ProfileInput.model_validate({**draft, **changes}, context={"allow_empty_games": allow_empty})
             if profile is None:
                 raise DomainError("Нет данных анкеты")
             values = profile.model_dump(exclude={"game_ids"})
             creating = user is None
             if creating:
-                user = User(telegram_id=telegram_id, is_test=test_profile, **values)
+                user = User(telegram_id=telegram_id, is_test=test_profile, games=[], accounts=[], **values)
                 session.add(user)
-                session.flush()
+                await session.flush()
             else:
                 for key, value in values.items():
                     setattr(user, key, value)
             if steam_profile is not None:
-                self.steam.store(session, user, steam_profile)
+                await self.steam.store(session, user, steam_profile)
             if creating and game_links_draft is not None:
                 if game_links_draft.xbox is not None:
-                    XboxProfiles.store(session, user, game_links_draft.xbox)
+                    await XboxProfiles.store(session, user, game_links_draft.xbox)
                 if game_links_draft.psn is not None:
-                    PsnProfiles.store(session, user, game_links_draft.psn)
+                    await PsnProfiles.store(session, user, game_links_draft.psn)
                 if game_links_draft.riot is not None:
                     riot = game_links_draft.riot
-                    RiotProfiles.store(session, user, riot.identity, riot.snapshots, checked_at=riot.checked_at)
+                    await RiotProfiles.store(session, user, riot.identity, riot.snapshots, checked_at=riot.checked_at)
                 if game_links_draft.fortnite is not None:
-                    FortniteProfiles.store(session, user, game_links_draft.fortnite)
+                    await FortniteProfiles.store(session, user, game_links_draft.fortnite)
                 if game_links_draft.pubg is not None:
                     pubg = game_links_draft.pubg
-                    PubgProfiles.store(session, user, pubg.data, checked_at=pubg.checked_at)
+                    await PubgProfiles.store(session, user, pubg.data, checked_at=pubg.checked_at)
                 if game_links_draft.faceit is not None:
                     faceit = game_links_draft.faceit
-                    FaceitProfiles.store(session, user, faceit.data, checked_at=faceit.checked_at)
+                    await FaceitProfiles.store(session, user, faceit.data, checked_at=faceit.checked_at)
                 if game_links_draft.deadlock is not None:
                     steam = user.game_account("steam")
                     if steam is None:
@@ -124,7 +139,7 @@ class ProfileService:
                     deadlock = game_links_draft.deadlock
                     DeadlockProfiles.store(session, steam, deadlock.data, checked_at=deadlock.checked_at)
             if creating and test_profile and test_library:
-                self.steam.store_games(session, user, test_library, complete=True)
+                await self.steam.store_games(session, user, test_library, complete=True)
             if (
                 creating
                 and not allow_empty_games
@@ -134,7 +149,7 @@ class ProfileService:
             ):
                 raise DomainError("Выбери хотя бы одну игру или загрузи наигранные часы из Steam")
             if creating and game_links_draft and (game_links_draft.xbox or game_links_draft.psn):
-                catalog = list(session.scalars(select(Game)))
+                catalog = list(await session.scalars(select(Game)))
                 found = registration_games(catalog, asdict(steam_profile) if steam_profile else {}, game_links_draft)
                 console_games = [
                     {"app_id": row["id"], "slug": f"console-{abs(row['id'])}", "name": row["name"],
@@ -142,15 +157,16 @@ class ProfileService:
                     for row in found if row["id"] <= -CONSOLE_GAME_ID_BASE and row["id"] in profile.game_ids
                 ]
                 if console_games:
-                    session.execute(insert(Game).values(console_games).on_conflict_do_nothing())
-            games = list(session.scalars(select(Game.app_id).where(Game.app_id.in_(profile.game_ids))))
-            if len(games) != len(profile.game_ids):
-                raise DomainError("Одна из выбранных игр отсутствует в каталоге")
+                    await session.execute(insert(Game).values(console_games).on_conflict_do_nothing())
+            if edit_games:
+                games = list(await session.scalars(select(Game.app_id).where(Game.app_id.in_(profile.game_ids))))
+                if len(games) != len(profile.game_ids):
+                    raise DomainError("Одна из выбранных игр отсутствует в каталоге")
             user.username = username
             if share_username is not None:
                 user.share_username = share_username
             if creating and contact_mode is not None:
-                self.contacts.apply(session, user, mode=contact_mode, identity=discord_identity)
+                await self.contacts.apply(session, user, mode=contact_mode, identity=discord_identity)
             if photo_file_id is not PHOTO_UNCHANGED:
                 user.photo_file_id = photo_file_id
                 user.use_default_avatar = use_default_avatar and photo_file_id is None
@@ -159,6 +175,8 @@ class ProfileService:
             elif changes and {"start_hour", "end_hour"} & changes.keys():
                 user.schedule_set = True
             user.last_active = utcnow()
+            if not edit_games:
+                return user.id
             for entry in user.games:
                 entry.selected = entry.app_id in profile.game_ids
             existing = {entry.app_id: entry for entry in user.games}
@@ -173,12 +191,12 @@ class ProfileService:
                     entry.playtime_level = playtime.level
             return user.id
 
-    def registration_games(self, steam, links=None):
-        return registration_games(self.catalog(), steam or {}, links or GameLinksDraft())
+    async def registration_games(self, steam, links=None):
+        return registration_games(await self.catalog(), steam or {}, links or GameLinksDraft())
 
-    def update_telegram_account(self, telegram_id, username, *, share_username=None):
-        with self.db.session.begin() as session:
-            user = session.scalar(select(User).where(User.telegram_id == telegram_id))
+    async def update_telegram_account(self, telegram_id, username, *, share_username=None):
+        async with self.db.session.begin() as session:
+            user = await session.scalar(select(User).where(User.telegram_id == telegram_id).with_for_update(of=User))
             if user and not user.banned and not user.is_test:
                 user.username = username
                 if share_username is not None:
@@ -194,44 +212,44 @@ class ProfileService:
         ):
             raise DomainError("Некорректная фотография. Отправьте её заново через Telegram")
 
-    def set_photo(self, user_id: int, file_id: str | None, *, use_default_avatar=False):
+    async def set_photo(self, user_id: int, file_id: str | None, *, use_default_avatar=False):
         self.validate_photo(file_id)
-        with self.lock, self.db.session.begin() as session:
-            user = session.get(User, user_id)
+        async with self.db.session.begin() as session:
+            user = await session.get(User, user_id, with_for_update=True)
             if not user or user.banned:
                 raise DomainError("Анкета недоступна")
             user.photo_file_id = file_id
             user.use_default_avatar = use_default_avatar and file_id is None
             user.last_active = utcnow()
 
-    def photo_file(self, user_id: int):
-        with self.db.session() as session:
-            return session.scalar(select(User.photo_file_id).where(User.id == user_id))
+    async def photo_file(self, user_id: int):
+        async with self.db.session() as session:
+            return await session.scalar(select(User.photo_file_id).where(User.id == user_id))
 
-    def test_photo_file(self, user_id: int):
-        with self.db.session() as session:
-            row = session.get(User, user_id)
+    async def test_photo_file(self, user_id: int):
+        async with self.db.session() as session:
+            row = await session.get(User, user_id)
             return (
                 fixture_photo(row.telegram_id)
                 if row and row.is_test and not row.test_photo_override
                 else None
             )
 
-    def cache_test_photo(self, user_id, file_id):
+    async def cache_test_photo(self, user_id, file_id):
         self.validate_photo(file_id)
-        with self.lock, self.db.session.begin() as session:
-            user = session.get(User, user_id)
+        async with self.db.session.begin() as session:
+            user = await session.get(User, user_id, with_for_update=True)
             if user and user.is_test and not user.test_photo_override:
                 user.photo_file_id = file_id
 
-    def public_profile(self, user: User, *, linked_games=None):
+    async def public_profile(self, user: User, *, linked_games=None):
         if linked_games is None:
-            session = object_session(user)
+            session = async_object_session(user)
             if session is not None:
-                linked_games = read_game_labels(session, [user.id])[user.id]
+                linked_games = (await read_game_labels(session, refresh_ids=(user.id,)))[user.id]
             else:
-                with self.db.session() as session:
-                    linked_games = read_game_labels(session, [user.id])[user.id]
+                async with self.db.session() as session:
+                    linked_games = (await read_game_labels(session, refresh_ids=(user.id,)))[user.id]
         selected = sorted((entry for entry in user.games if entry.selected), key=lambda entry: entry.app_id)
         imported = [entry for entry in user.games if entry.imported]
         automatic = [entry for entry in user.games if entry.imported or entry.dota_match_minutes]
@@ -290,18 +308,19 @@ class ProfileService:
             "games_count": len(visible),
         }
 
-    def toggle_active(self, user_id: int):
-        with self.db.session.begin() as session:
-            user = session.get(User, user_id)
+    async def toggle_active(self, user_id: int):
+        async with self.db.session.begin() as session:
+            user = await session.get(User, user_id, with_for_update=True)
             if not user or user.banned:
                 raise DomainError("Анкета недоступна")
             user.active = not user.active
             user.last_active = utcnow()
             return user.active
 
-    def delete_user(self, telegram_id: int):
-        with self.lock, self.db.session.begin() as session:
-            user = session.scalar(select(User).where(User.telegram_id == telegram_id))
+    async def delete_user(self, telegram_id: int):
+        async with self.db.session.begin() as session:
+            await lock_key(session, "registration", telegram_id)
+            user = await session.scalar(select(User).where(User.telegram_id == telegram_id).with_for_update(of=User))
             if user:
-                session.delete(user)
-            session.execute(delete(FSMRecord).where(FSMRecord.telegram_id == telegram_id))
+                await session.delete(user)
+            await session.execute(delete(FSMRecord).where(FSMRecord.telegram_id == telegram_id))

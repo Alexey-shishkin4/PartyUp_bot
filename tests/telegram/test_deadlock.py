@@ -10,7 +10,7 @@ STEAM_ID = "76561198000000000"
 
 @pytest.mark.parametrize("steam_minutes", [None, 125])
 async def test_deadlock_card_displays_rank_and_match_time_stays_in_database(service, users, steam_minutes):
-    user = users(1001)
+    user = await users(1001)
     calls = []
 
     async def fetch(steam_id):
@@ -40,7 +40,7 @@ async def test_deadlock_card_displays_rank_and_match_time_stays_in_database(serv
 
     await harness.update(1001, callback="accounts:refresh:deadlock")
     assert calls == [STEAM_ID]
-    row = service.deadlock.get(user.id, STEAM_ID)
+    row = await service.deadlock.get(user.id, STEAM_ID)
     assert (row.details["rank_badge"], row.matches_count, row.details["match_seconds"]) == (93, 5, 6060)
     await harness.update(1001, callback="steam:disconnect")
-    assert service.deadlock.get(user.id, STEAM_ID) is None
+    assert await service.deadlock.get(user.id, STEAM_ID) is None

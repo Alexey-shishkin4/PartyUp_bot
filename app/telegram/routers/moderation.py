@@ -11,7 +11,7 @@ def build_moderation_router(moderation, settings):
     async def reports(message):
         if message.from_user.id not in settings.admins:
             return
-        rows = moderation.pending_reports()
+        rows = await moderation.pending_reports()
         await message.answer(
             "Нет новых жалоб."
             if not rows
@@ -27,7 +27,7 @@ def build_moderation_router(moderation, settings):
         if not value.isascii() or not value.isdecimal() or len(value) > 19 or not 0 < int(value) < 2**63:
             await message.answer("Формат: /ban ID или /unban ID")
             return
-        changed = moderation.set_banned(int(value), banned=command.command == "ban")
+        changed = await moderation.set_banned(int(value), banned=command.command == "ban")
         await message.answer("Статус обновлён." if changed else "Анкета не найдена.")
 
     return router

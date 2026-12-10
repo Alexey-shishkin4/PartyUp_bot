@@ -19,9 +19,9 @@ class FeedView:
         self.cards = cards
 
     async def show(self, message, user, *, replace=False, preferred_id=None, allow_undo=False):
-        rows = self.discovery.feed(user.id, limit=1, preferred_id=preferred_id)
+        rows = await self.discovery.feed(user.id, limit=1, preferred_id=preferred_id)
         focus = self.discovery.current_game(user)
-        focus_game = self.discovery.current_game_name(focus) if focus else None
+        focus_game = await self.discovery.current_game_name(focus) if focus else None
         focus_text = f"🎮 Хочу сыграть в {escape(focus_game)}\n\n" if focus_game else ""
         undo = [("↩ Вернуть предыдущую", "feed:undo")]
         if not rows:

@@ -10,6 +10,7 @@ let current;
 let busy = false;
 const trail = [];
 let profileMode = "card";
+let editorStart;
 let registrationStep = 0;
 const accountLabels = {
   steam: ["Steam", "Ссылка на профиль Steam"], xbox: ["Xbox", "Gamertag"],
@@ -40,23 +41,83 @@ function node(tag, text, cls) {
   return out;
 }
 
-async function api(path, method = "GET", data) {
+function transportError(writing, cause) {
+  const timeout = cause.name === "TimeoutError";
+  const error = new Error(writing ? "Результат операции неизвестен. Обнови данные перед повтором."
+    : timeout ? "Запрос занял слишком много времени. Попробуй чуть позже."
+      : "Сервис временно недоступен. Попробуй чуть позже.");
+  error.outcome = writing ? "unknown" : timeout ? "timeout" : "unavailable";
+  error.network = true;
+  return error;
+}
+
+async function api(path, method = "GET", data, conditional = null, signal = null) {
   const file = data instanceof Blob;
+  const writing = !["GET", "HEAD", "OPTIONS"].includes(method);
   const identity = localDebug ? { "X-PartyUp-Debug": "1" } : { Authorization: "tma " + tg.initData };
+  const psn = (method === "POST" || method === "PUT") && /^(registration|accounts)\/psn(?:\/refresh)?$/.test(path);
   const photo = path.startsWith("photo/");
-  const timeout = photo ? (/[?&]size=/.test(path) ? 18_000 : 120_000)
-    : path === "bootstrap" ? 30_000 : path.startsWith("contact/") ? 8000 : 15000;
-  const response = await fetch("/miniapp/api/" + path, {
-    method, headers: { ...identity, "Content-Type": file ? data.type : "application/json" },
-    body: file ? data : (data === undefined ? undefined : JSON.stringify(data)),
-    signal: method === "GET" ? AbortSignal.timeout?.(timeout) : undefined
-  });
+  const deadline = psn ? Number(document.body.dataset.psnTimeoutMs) || 30000
+    : writing || path === "bootstrap" ? 30_000
+      : photo ? (/[?&]size=/.test(path) ? 18_000 : 120_000) : path.startsWith("contact/") ? 8000 : 15000;
+  let response;
+  try {
+    response = await fetch("/miniapp/api/" + path, {
+      method, headers: { ...identity, "Content-Type": file ? data.type : "application/json",
+        ...(conditional?.etag ? {"If-None-Match": conditional.etag} : {}) },
+      body: file ? data : (data === undefined ? undefined : JSON.stringify(data)),
+      signal: signal || window.AbortSignal?.timeout?.(deadline)
+    });
+  } catch (cause) {
+    throw transportError(writing, cause);
+  }
+  if (conditional && response.status === 304) return {state: null, etag: conditional.etag};
   if (!response.ok) {
-    throw new Error(response.status >= 500 ? "Сервис временно недоступен. Попробуй ещё раз."
-      : (await response.text()) || "Не удалось выполнить запрос.");
+    const outcome = response.headers.get("X-AltTab-Outcome") || (writing && response.status >= 500 ? "unknown" : "");
+    const reason = response.headers.get("X-AltTab-Reason");
+    const messages = {
+      unknown: "Результат операции неизвестен. Обнови данные перед повтором.",
+      queue_full: "Сервис занят. Запрос не начался, попробуй чуть позже.",
+      admission_timeout: "Не удалось дождаться запуска запроса. Попробуй чуть позже.",
+      body_timeout: "Отправка данных заняла слишком много времени. Действие не началось.",
+      execution_timeout: "Запрос занял слишком много времени. Попробуй чуть позже.",
+    };
+    const error = new Error(messages[outcome] || messages[reason] ||
+      (response.status >= 500 ? "Сервис временно недоступен. Попробуй чуть позже."
+        : (await response.text()) || "Не удалось выполнить запрос."));
+    error.status = response.status;
+    error.reason = reason;
+    error.outcome = outcome;
+    const retryAfter = response.headers.get("Retry-After");
+    error.retryAfter = (Number(retryAfter) || Math.max(0, (Date.parse(retryAfter) - Date.now()) / 1000)) || 0;
+    throw error;
   }
   if (path === "feed") el("undo-button").hidden = response.headers.get("X-Can-Undo") !== "1";
-  return photo ? response.blob() : response.json();
+  try {
+    if (conditional) return {state: await response.json(), etag: response.headers.get("ETag")};
+    return photo ? await response.blob() : await response.json();
+  } catch (cause) {
+    throw transportError(writing, cause);
+  }
+}
+
+function pollingBackoff(baseMs) {
+  let failures = 0;
+  let next = 0;
+  let retryUntil = 0;
+  return {
+    ready: (manual = false) => Date.now() >= (manual ? retryUntil : Math.max(next, retryUntil)),
+    waitForServer: () => Math.max(0, retryUntil - Date.now()),
+    success() { failures = 0; next = 0; },
+    failure(error) {
+      if (!error.network && error.status !== 429 && !(error.status >= 500)) return;
+      failures = Math.min(failures + 1, 6);
+      const delay = Math.min(60000, baseMs * 2 ** failures * (.75 + Math.random() * .5));
+      const now = Date.now();
+      next = now + delay;
+      retryUntil = Math.max(retryUntil, now + (error.retryAfter || 0) * 1000);
+    },
+  };
 }
 
 function backButton() {
@@ -443,6 +504,14 @@ function reportedPlaytime() {
   return result;
 }
 
+function profileFields() {
+  return {
+    name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
+    timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value,
+    game_ids: selectedGames().map(input => Number(input.value)),
+  };
+}
+
 function editor(profile) {
   profileMode = profile.registered ? "edit" : "create";
   el("own-card").hidden = true;
@@ -482,6 +551,7 @@ function editor(profile) {
   el("editor").querySelectorAll("details").forEach(group => {
     group.open = !profile.registered && ["about-group", "games-group", "zone-group"].includes(group.id);
   });
+  editorStart = profile.registered ? profileFields() : null;
   updateEditorSummaries();
   backButton();
 }
@@ -533,7 +603,7 @@ function navigate(next, remember = true) {
     el("game-accounts-title").focus({preventScroll: true});
     void gameAccounts.open();
   }
-  if (tab === "party") partySearch.refresh(true);
+  if (tab === "party") partySearch.enter();
   else partySearch.closePicker();
   backButton();
   scrollMainToTop();
@@ -791,19 +861,21 @@ el("editor").onsubmit = event => {
   }
   action(async () => {
     const creating = profileMode === "create";
-    const ids = selectedGames().map(input => Number(input.value));
-    if (ids.length > 10) {
+    const fields = profileFields();
+    if (fields.game_ids.length > 10) {
       el("games-group").open = true;
       el("game-search").focus();
       throw new Error("Выбери до 10 игр.");
     }
     const file = draftPhoto;
-    await api("me", creating ? "POST" : "PUT", {
-      name: el("nickname").value.trim(), bio: el("about").value.trim(), age: Number(el("age").value),
-      timezone: el("zone").value.trim(), purpose: el("purpose").querySelector(":checked").value, game_ids: ids,
-      ...(creating ? {consent: el("consent").checked, linked: ownProfile.linked || [],
-        reported_playtime: reportedPlaytime(), contact_mode: contactSettings.mode()} : {})
-    });
+    if (creating) {
+      await api("me", "POST", {...fields, consent: el("consent").checked, linked: ownProfile.linked || [],
+        reported_playtime: reportedPlaytime(), contact_mode: contactSettings.mode()});
+    } else {
+      const changes = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(editorStart[key])));
+      if (Object.keys(changes).length) await api("me", "PATCH", changes);
+    }
     let message = creating ? "Анкета опубликована." : "Анкета сохранена.";
     if (file) {
       try { await api("me/photo", "PUT", file); }

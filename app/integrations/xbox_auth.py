@@ -1,11 +1,13 @@
 import asyncio
 import os
 from getpass import getpass
+from json import JSONDecodeError
 from secrets import token_urlsafe
 from tempfile import NamedTemporaryFile
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from pydantic import ValidationError
 from xbox.webapi.authentication.manager import AuthenticationManager
 from xbox.webapi.authentication.models import OAuth2TokenResponse
 from xbox.webapi.common.exceptions import AuthenticationException
@@ -13,7 +15,15 @@ from xbox.webapi.common.exceptions import AuthenticationException
 from app.config import Settings
 from app.domain.errors import DomainError
 
-from .http import api_issue
+from .http import api_issue, request_api
+
+
+class XboxAuthHTTP:
+    def __init__(self, client):
+        self.client = client
+
+    async def post(self, url, **kwargs):
+        return await request_api(self.client, "xbox", "oauth", "POST", url, **kwargs)
 
 
 class XboxAuth:
@@ -22,6 +32,8 @@ class XboxAuth:
         self.manager = AuthenticationManager(
             http, settings.xbox_client_id, settings.xbox_client_secret.get_secret_value(), settings.xbox_redirect_uri,
         )
+        # The SDK's token exchanges use session.post. Keep the existing shared client and bound those reads too.
+        self.manager.session = XboxAuthHTTP(http)
 
     def save_oauth(self):
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -54,7 +66,10 @@ class XboxAuth:
             auth.xsts_token = await auth.request_xsts_token()
             return auth.xsts_token.authorization_header_value
         except (httpx.HTTPError, AuthenticationException, ValueError, OSError, KeyError, IndexError) as error:
-            api_issue("xbox", "authorization", type(error).__name__)
+            reason = "invalid_json" if isinstance(error, JSONDecodeError) else (
+                "unexpected_payload" if isinstance(error, (ValidationError, KeyError, IndexError)) else "sdk_error"
+            )
+            api_issue("xbox", "authorization", reason)
             raise DomainError("Серверная авторизация Xbox недоступна. Сообщи администратору бота.") from None
 
     def invalidate(self):

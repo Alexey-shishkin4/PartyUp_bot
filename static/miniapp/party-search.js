@@ -20,19 +20,30 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const dialogFields = el("party-action-fields");
   const dialogStatus = el("party-action-status");
   const dialogSubmit = el("party-action-submit");
-  const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => render(payload));
+  const lobbyPicker = bindPartyPicker(el("party-lobby-picker"), () => {
+    navigatePage(0);
+  });
+  const listings = el("party-lobbies");
+  const pagination = el("party-pagination");
   const chooseGame = "Выберите игру.";
   const announced = new Set();
   const expanded = new Set();
   const urls = new Set();
+  const lobbyBackoff = pollingBackoff(8000);
+  const noticeBackoff = pollingBackoff(8000);
   let payload;
   let pending;
-  let noticePending;
   let loaded = false;
+  let manualRetry;
+  let refreshError;
   let writing = false;
   let running = false;
   let drafting = false;
   let signature;
+  let page = 0;
+  let revision = 0;
+  let catalogNeeded = true;
+  let cached;
   let end = 0;
   let previewStats;
   let dialogAction;
@@ -302,11 +313,13 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     el("party-public").hidden = !payload.registered;
     newLobby.hidden = !payload.registered || Boolean(payload.mine);
     el("party-capacity-hint").textContent = "Максимум мест в лобби — " + payload.max_capacity + ".";
-    lobbyPicker.update([{id: "", name: "Все игры"}, ...payload.games]);
+    if (payload.games) lobbyPicker.update([{id: "", name: "Все игры"}, ...payload.games]);
     const game = selectedGame()?.id;
     if (game && status.textContent === chooseGame) status.textContent = "";
     syncForm();
-    const nextSignature = JSON.stringify([payload.mine, payload.lobbies, payload.incoming, payload.outgoing, game]);
+    const nextSignature = JSON.stringify([
+      payload.mine, payload.lobbies, payload.incoming, payload.outgoing, payload.pagination, game,
+    ]);
     if (nextSignature === signature) return;
     signature = nextSignature;
     for (const id of expanded) if (!payload.lobbies.some(lobby => lobby.id === id)) expanded.delete(id);
@@ -321,9 +334,28 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     ]) {
       if (list.length) offers.append(node("h2", label), ...list.map(offer => offerRow(offer, incoming)));
     }
-    const lobbies = payload.lobbies.filter(lobby => !game || lobby.game_id === game);
-    el("party-lobbies").replaceChildren(...(lobbies.length
+    const lobbies = payload.lobbies;
+    listings.replaceChildren(...(lobbies.length
       ? lobbies.map(publicLobby) : [node("p", "Свободных лобби пока нет.", "hint")]));
+    const {size, total, has_next: more} = payload.pagination;
+    page = payload.pagination.page;
+    pagination.hidden = !page && !more;
+    const previous = button("← Назад", () => navigatePage(page - 1));
+    previous.disabled = page === 0;
+    const nextPage = button("Дальше →", () => navigatePage(page + 1));
+    nextPage.disabled = !more;
+    pagination.replaceChildren(previous, node("span", (page + 1) + " / " + Math.max(1, Math.ceil(total / size))), nextPage);
+  }
+
+  function navigatePage(next) {
+    page = next;
+    revision++;
+    cached = null;
+    signature = undefined;
+    listings.replaceChildren(node("p", "Загружаем лобби…", "hint"));
+    pagination.hidden = true;
+    syncForm();
+    void refresh(true);
   }
 
   function countChoices(title, {first, last, min, max, selected}) {
@@ -457,41 +489,80 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     retry.hidden = !canRetry;
   }
 
-  async function load(foreground) {
-    let items;
+  async function load(foreground, open, backoff, signal) {
+    const requestRevision = revision;
     try {
-      const state = await api("party");
-      render(state);
-      loaded = true;
-      showLoadState("");
-      items = state.notices;
-    } catch (error) {
-      if (foreground || !loaded) {
-        showLoadState(error.name === "TimeoutError" ? "Лобби долго отвечают." : "Не удалось загрузить лобби.", true);
+      if (!open) {
+        const {notices: items} = await api("party/notices", "GET", undefined, null, signal);
+        backoff.success();
+        return announce(items);
       }
-      return;
-    }
-    announce(items);
-    if (isOpen() && items.length) {
-      void api("party/seen", "POST", {ids: items.map(notice => notice.id)})
-        .then(() => { badge.hidden = true; }, () => {});
+      const query = new URLSearchParams();
+      if (page) query.set("page", page);
+      if (selectedGame()) query.set("game", selectedGame().id);
+      if (!catalogNeeded) query.set("catalog", "0");
+      const path = query.size ? "party?" + query : "party";
+      const {state, etag} = await api(path, "GET", undefined, {etag: cached?.path === path ? cached.etag : null}, signal);
+      if (!isOpen() || requestRevision !== revision || writing) return;
+      if (state) {
+        cached = {path, etag};
+        if (state.games) catalogNeeded = false;
+        announce(state.notices);
+        render(state);
+        loaded = true;
+      }
+      showLoadState("");
+      const items = state?.notices || payload?.notices || [];
+      if (items.length) {
+        // The server only marks unread IDs, so sending the same IDs from the next poll is safe.
+        await api("party/seen", "POST", {ids: items.map(notice => notice.id)});
+        badge.hidden = true;
+      }
+      backoff.success();
+      if (refreshError && status.textContent === refreshError) status.textContent = "";
+      refreshError = null;
+    } catch (error) {
+      if (signal.aborted && signal.reason?.name !== "TimeoutError") return;
+      if (requestRevision !== revision) {
+        if (error.retryAfter) backoff.failure(error);
+        return;
+      }
+      backoff.failure(error);
+      if (isOpen() && !loaded) {
+        showLoadState(error.outcome === "timeout" ? "Лобби долго отвечают." : "Не удалось загрузить лобби.", true);
+      } else if (foreground && isOpen()) status.textContent = refreshError = error.message;
     }
   }
 
-  function refresh(foreground = false) {
-    if (writing || (document.hidden && !foreground)) return;
-    if (!isOpen()) {
-      if (!noticePending && !pending) {
-        noticePending = api("party/notices").then(({notices: items}) => {
-          if (!isOpen()) announce(items);
-        }, () => {}).finally(() => { noticePending = undefined; });
+  async function refresh(foreground = false) {
+    const open = isOpen();
+    const backoff = open ? lobbyBackoff : noticeBackoff;
+    if (writing || (!foreground && (document.hidden || pending))) return;
+    if (foreground) window.clearTimeout(manualRetry);
+    if (!backoff.ready(foreground)) {
+      if (foreground && open) {
+        const requested = revision;
+        const delay = backoff.waitForServer();
+        const message = `Сервер попросил подождать ${Math.ceil(delay / 1000)} с.`;
+        if (loaded) status.textContent = refreshError = message;
+        else showLoadState(message);
+        manualRetry = window.setTimeout(() => {
+          if (isOpen() && requested === revision) void refresh(true);
+        }, Math.max(1, delay));
       }
-      return noticePending;
+      return;
     }
-    if (pending) return pending;
-    if (!loaded || (foreground && !loadState.hidden)) showLoadState("Загружаем лобби…");
-    pending = load(foreground).finally(() => { pending = undefined; });
-    return pending;
+    if (open && (!loaded || (foreground && !loadState.hidden))) showLoadState("Загружаем лобби…");
+    pending?.abort();
+    const controller = new AbortController();
+    pending = controller;
+    const deadline = window.setTimeout(() => controller.abort(new DOMException("Deadline", "TimeoutError")), 15000);
+    try {
+      await load(foreground, open, backoff, controller.signal);
+    } finally {
+      window.clearTimeout(deadline);
+      if (pending === controller) pending = null;
+    }
   }
 
   retry.onclick = () => refresh(true);
@@ -499,13 +570,15 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   async function change(path, data, message = status) {
     if (writing) return;
     writing = true;
+    revision++;
     updateDraft();
     dialogSubmit.disabled = true;
     message.textContent = "";
     try {
-      await pending;
+      pending?.abort();
       const result = await api(path, "POST", data);
       if (result.ok === false) throw new Error("Действие больше недоступно или данные изменились.");
+      lobbyBackoff.success();
       if (path === "party") {
         drafting = false;
         form.reset();
@@ -558,5 +631,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     return lobbyPicker.close(focus);
   }
 
-  return {start, refresh, closePicker};
+  function enter() {
+    revision++;
+    catalogNeeded = true;
+    cached = null;
+    void refresh(true);
+  }
+
+  return {start, enter, closePicker};
 }

@@ -1,3 +1,9 @@
+x-log-rotation: &log-rotation
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:18
@@ -14,6 +20,7 @@ services:
       retries: 12
       start_period: 10s
     restart: unless-stopped
+    logging: *log-rotation
 
   partyup:
     build: .
@@ -29,7 +36,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os
+          from urllib.request import ProxyHandler, build_opener
+          port = int(os.environ.get('METRICS_PORT', '0'))
+          host = os.environ.get('METRICS_HOST', '127.0.0.1')
+          if host == '0.0.0.0':
+              host = '127.0.0.1'
+          if port:
+              with build_opener(ProxyHandler({})).open(f'http://{host}:{port}/health/ready', timeout=2) as response:
+                  raise SystemExit(response.status != 200)
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 120s
     restart: unless-stopped
+    logging: *log-rotation
 volumes:
   postgres-data:
   xbox-auth:

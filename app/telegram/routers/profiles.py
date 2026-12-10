@@ -40,7 +40,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
 
     @router.message(CommandStart())
     async def start(message, state: FSMContext):
-        user = profiles.update_telegram_account(message.from_user.id, message.from_user.username)
+        user = await profiles.update_telegram_account(message.from_user.id, message.from_user.username)
         if user:
             await state.clear()
             await message.answer("Твои люди где-то рядом. Посмотрим, во что играют?", reply_markup=menu())
@@ -108,7 +108,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
     @router.callback_query(F.data.startswith("edit:"))
     async def edit_action(callback, state: FSMContext):
         await callback.answer()
-        user = profiles.user_by_telegram(callback.from_user.id)
+        user = await profiles.user_by_telegram(callback.from_user.id)
         if not user or user.banned:
             return
         await state.clear()
@@ -167,7 +167,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
             try:
                 links = GameLinksDraft.from_state(data)
                 draft, _ = workflow.draft_profile(data, links)
-                user_id = profiles.save_profile(
+                user_id = await profiles.save_profile(
                     telegram_id,
                     draft,
                     callback.from_user.username,
@@ -192,11 +192,11 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
             await state.clear()
             extra = (
                 ""
-                if profiles.contacts.can_like(profiles.user(user_id), callback.from_user.username)
+                if profiles.contacts.can_like(await profiles.user(user_id), callback.from_user.username)
                 else "\nЧтобы собеседники могли написать тебе, добавь @username в настройках Telegram."
             )
             await message.answer("Анкета опубликована 💜" + extra, reply_markup=menu())
-            await game_flow.begin(message, state, profiles.user(user_id))
+            await game_flow.begin(message, state, await profiles.user(user_id))
 
     @router.callback_query(
         StateFilter(Form.game_source, Form.review),
@@ -303,7 +303,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
                 user = await require_profile(profiles, message)
                 if not user:
                     return
-                profiles.set_photo(user.id, photo.file_id)
+                await profiles.set_photo(user.id, photo.file_id)
             await workflow.finish_photo(message, state, photo.file_id)
         except DomainError as error:
             await message.answer(escape(str(error)))
@@ -326,11 +326,11 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
         if removed and flow in {"registration", "review"}:
             return
         if flow not in {"registration", "review"}:
-            user = profiles.user_by_telegram(callback.from_user.id)
+            user = await profiles.user_by_telegram(callback.from_user.id)
             if not user or user.banned:
                 await callback.message.answer("Анкета недоступна.")
                 return
-            profiles.set_photo(user.id, None, use_default_avatar=standard)
+            await profiles.set_photo(user.id, None, use_default_avatar=standard)
         await clear_buttons(callback.message)
         await workflow.finish_photo(callback.message, state, None, use_default_avatar=standard)
 
@@ -338,7 +338,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
     async def pause(message):
         user = await require_profile(profiles, message)
         if user:
-            active = profiles.toggle_active(user.id)
+            active = await profiles.toggle_active(user.id)
             await message.answer(
                 "Анкета снова в поиске." if active else "Анкета на паузе. Возобновить: /pause"
             )
@@ -479,7 +479,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
         selected = list(data.get("selected", []))
         value = callback.data.split(":")[1]
         if value == "save":
-            registration = data.get("new_registration") and not profiles.user_by_telegram(
+            registration = data.get("new_registration") and not await profiles.user_by_telegram(
                 callback.from_user.id
             )
             if registration:
@@ -488,7 +488,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
                 await workflow.show_playtime(callback.message, state)
                 return
             try:
-                profiles.save_profile(
+                await profiles.save_profile(
                     callback.from_user.id, None, callback.from_user.username, changes={"game_ids": selected}
                 )
             except (ValidationError, DomainError) as error:
@@ -503,7 +503,7 @@ def build_profile_router(profiles, cards, fetch_steam_profile, game_flow, *, dis
         if not value.removeprefix("-").isascii() or not value.removeprefix("-").isdecimal():
             return
         app_id = int(value)
-        if app_id not in workflow.registration_catalog(data):
+        if app_id not in await workflow.registration_catalog(data):
             return
         ignored = set(data.get("ignored_suggestions", []))
         if app_id in selected:

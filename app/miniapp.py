@@ -1,7 +1,7 @@
 """HTTP entry points for the Telegram Mini App and its separate fixture preview."""
 import json
 import time
-from asyncio import to_thread, wait_for
+from asyncio import gather, to_thread, wait_for
 from collections import OrderedDict
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
@@ -17,6 +17,7 @@ from aiohttp import web
 from PIL import Image, ImageOps
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from .config import RESOURCES, ROOT
 from .domain.errors import DomainError
@@ -28,10 +29,14 @@ from .domain.registration_games import ReportedPlaytime
 from .domain.matching import steam_card_game_ids
 from .miniapp_avatar import pixel_avatar
 from .miniapp_discord import register_discord_routes
+from .miniapp_limits import WEBAPP_USER, http_admission, photo_lane, photo_upload_request, temporary_failure
+from .overload import bound_provider, optional_admission
+from .provider_telemetry import observed_fetch
+from .persistence.game_stats import account_version
 from .persistence.models import Event
 from .services.achievements import achievements_for
 from .services.fixture_catalog import fixture_definitions, fixture_photo
-from .services.game_accounts import GameAccounts, REFRESH_INTERVAL
+from .services.game_accounts import GameAccounts, REFRESH_INTERVAL, classify_steam
 from .telegram.contacts import ContactUnavailable, format_channels, like_contact_error, match_contacts
 from .telegram.ui import MAX_PHOTO_SIZE
 
@@ -135,12 +140,12 @@ async def portrait(request):
 def authenticate(request, bot):
     scheme, _, raw = request.headers.get("Authorization", "").partition(" ")
     try:
-        if scheme != "tma" or not raw:
+        if scheme != "tma" or not raw or len(raw) > 8192:
             raise ValueError
         data = safe_parse_webapp_init_data(bot.token, raw)
         if not data.user or data.user.id <= 0 or not -30 <= time.time() - data.auth_date.timestamp() <= 3600:
             raise ValueError
-        return data.user
+        return data
     except (ValueError, KeyError, OverflowError, OSError):
         raise web.HTTPUnauthorized(text="Открой Mini App заново через Telegram.") from None
 
@@ -154,7 +159,10 @@ async def headers(request, handler):
     except ValidationError:
         response = web.Response(status=400, text="Проверь имя (2–40 символов), возраст (18–99), часовой пояс и игры (до 10).")
     except web.HTTPException as error:
-        response = web.Response(status=error.status, text=error.text)
+        response = web.Response(status=error.status, reason=error.reason, body=error.body, headers=error.headers)
+    except PoolTimeout:
+        error = temporary_failure("pool_timeout", uncertain=request.method not in {"GET", "HEAD", "OPTIONS"})
+        response = web.Response(status=error.status, body=error.body, headers=error.headers)
     response.headers.update({
         "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'self'; script-src 'self' https://telegram.org; "
@@ -162,12 +170,14 @@ async def headers(request, handler):
         "frame-ancestors https://web.telegram.org https://*.web.telegram.org",
     })
     response.headers.setdefault("Cache-Control", "no-store")
+    if response.status in {429, 503}:
+        response.headers.setdefault("Retry-After", "1")
     return response
 
 
 def create_web_app(
     services=None, bot=None, *, debug=None, test_feed_telegram_id=None, fetch_steam_profile=None, accounts=None,
-    discord_oauth=None, bot_username=None,
+    discord_oauth=None, bot_username=None, telemetry=None,
 ):
     @web.middleware
     async def local_only(request, handler):
@@ -182,20 +192,34 @@ def create_web_app(
         response.headers["X-Frame-Options"] = "DENY"
         return response
 
-    app = web.Application(middlewares=[headers, local_only] if debug else [headers], client_max_size=16 * 1024)
+    middlewares = [headers, local_only] if debug else [headers]
+    app = web.Application(middlewares=middlewares, client_max_size=16 * 1024)
+    if telemetry is not None:
+        telemetry.install_http(app)
+    if services and services.protection:
+        writes = set()
+        app.middlewares.append(http_admission(services.protection, authenticate, bot, debug, writes=writes))
+
+        async def drain_writes(_app):
+            await gather(*writes, return_exceptions=True)
+
+        app.on_cleanup.append(drain_writes)
 
     async def page(request):
         demo = request.path == "/miniapp/demo"
-        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        html = await to_thread((STATIC / "index.html").read_text, encoding="utf-8")
         sdk = '' if demo or debug else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>'
         mode = "Демо · 18+" if demo else "Debug · 18+" if debug else "18+"
+        protection = services.protection if services else None
+        psn_timeout_ms = int((protection.settings.psn_operation_timeout + 10) * 1000) if protection else 30000
         html = (html.replace("<!-- SDK -->", sdk)
                 .replace("{{local_debug}}", "true" if debug and not demo else "false")
+                .replace("{{psn_timeout_ms}}", str(psn_timeout_ms))
                 .replace("{{mode}}", mode))
         for marker, name in (("styles", "styles.css"), ("shared", "shared.js"), ("features", "features.js"),
                              ("scripts", "app.js" if demo else "live.js"),
                              ("intro", "rose-ascii.bin")):
-            revision, _, _ = miniapp_asset(name)
+            revision, _, _ = await to_thread(miniapp_asset, name)
             html = html.replace("{{" + marker + "}}", f"/miniapp/assets/{revision}/{name}")
         return compress_response(web.Response(text=html, content_type="text/html"))
 
@@ -203,7 +227,7 @@ def create_web_app(
         name = request.match_info["asset"]
         if name not in MINIAPP_ASSETS:
             raise web.HTTPNotFound()
-        revision, data, content_type = miniapp_asset(name)
+        revision, data, content_type = await to_thread(miniapp_asset, name)
         if request.match_info["revision"] != revision:
             raise web.HTTPNotFound()
         response = web.Response(body=data, content_type=content_type,
@@ -211,7 +235,7 @@ def create_web_app(
         return response if name.endswith(".bin") else compress_response(response)
 
     async def demo_deck(request):
-        return web.json_response(deck())
+        return web.json_response(await to_thread(deck))
 
     async def demo_catalog(request):
         return web.FileResponse(RESOURCES / "catalog.json")
@@ -251,6 +275,10 @@ def create_web_app(
     app.router.add_static("/static/miniapp", STATIC)
     if services is None:
         return app
+    if services.protection:
+        fetch_steam_profile = bound_provider(fetch_steam_profile, services.protection.settings.provider_timeout)
+    if fetch_steam_profile is not None:
+        fetch_steam_profile = observed_fetch("steam", fetch_steam_profile, classify=classify_steam)
 
     profiles, discovery = services.profiles, services.discovery
     contacts = services.contacts
@@ -266,27 +294,27 @@ def create_web_app(
     if fetch_steam_profile:
         providers = ("steam", *providers)
 
-    def registration_payload(telegram_id):
+    async def registration_payload(telegram_id):
         created_at, steam, links = registration_imports.get(telegram_id, (0, None, None))
         if time.monotonic() - created_at >= 3600:
             steam, links = None, None
-        games = profiles.registration_games(asdict(steam) if steam else None, links) if steam or links else []
+        games = await profiles.registration_games(asdict(steam) if steam else None, links) if steam or links else []
         for game in games:
             game["rank_info"] = rank_entry(game["id"], game["rank"])
         linked = [name for name in providers if (steam if name == "steam" else links and getattr(links, name))]
         return {"providers": providers, "found": games, "linked": linked}, steam, links
 
-    def viewer(request, *, allow_new=False):
+    async def viewer(request, *, allow_new=False, include_games=True):
         if debug:
             if request.headers.get("X-PartyUp-Debug") != "1":
                 raise web.HTTPUnauthorized()
             telegram_id = debug.miniapp_debug_telegram_id
-            user = profiles.user_by_telegram(telegram_id)
+            user = await profiles.user_by_telegram(telegram_id, include_games=include_games)
             account = WebAppUser(id=telegram_id, first_name=user.name if user else "Игрок",
                                  username=user.username if user else None)
         else:
-            account = authenticate(request, bot)
-            user = profiles.user_by_telegram(account.id)
+            account = request.get(WEBAPP_USER) or authenticate(request, bot).user
+            user = await profiles.user_by_telegram(account.id, include_games=include_games)
         if not user and not allow_new:
             raise web.HTTPForbidden(text="Сначала создай анкету командой /start в боте.")
         if user and (user.banned or user.is_test):
@@ -311,22 +339,22 @@ def create_web_app(
         return {provider: row for provider, platform in ACCOUNT_PLATFORMS.items()
                 if (row := user.game_account(platform)) is not None}
 
-    def registered_profile(user):
-        own = profiles.public_profile(user)
+    async def registered_profile(user, *, linked_games=None):
+        own = await profiles.public_profile(user, linked_games=linked_games)
         return {**card(own), "registered": True, "purpose": user.purpose, "purpose_label": own["purpose_label"],
                 "game_ids": own["game_ids"], "active": user.active,
                 "use_default_avatar": own["use_default_avatar"], "steam_connected": own["steam_connected"],
                 "linked": list(linked_game_accounts(user))}
 
-    def profile_payload(user, account):
-        catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in profiles.catalog()]
+    async def profile_payload(user, account, *, linked_games=None):
+        catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in await profiles.catalog()]
         if user is None:
-            registration, _, _ = registration_payload(account.id)
+            registration, _, _ = await registration_payload(account.id)
             return {"registered": False, "name": account.first_name, "catalog": catalog, **registration}
-        return {**registered_profile(user), "catalog": catalog}
+        return {**await registered_profile(user, linked_games=linked_games), "catalog": catalog}
 
     async def me(request):
-        return web.json_response(profile_payload(*viewer(request, allow_new=True)))
+        return web.json_response(await profile_payload(*await viewer(request, allow_new=True)))
 
     async def account_identity(request):
         identity = (await body(request)).get("identity")
@@ -353,13 +381,13 @@ def create_web_app(
                     account_attempts.popitem(last=False)
 
     async def import_registration_account(request):
-        user, account = viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True)
         provider = request.match_info["provider"]
         if user or provider not in providers:
             raise web.HTTPNotFound()
         identity = await account_identity(request)
         with account_operation(account.id, provider):
-            _, steam, prior_links = registration_payload(account.id)
+            _, steam, prior_links = await registration_payload(account.id)
             links = prior_links.model_copy(deep=True) if prior_links else GameLinksDraft()
             if provider == "steam":
                 previous = steam
@@ -373,7 +401,7 @@ def create_web_app(
             registration_imports.move_to_end(account.id)
             if len(registration_imports) > 256:
                 registration_imports.popitem(last=False)
-            registration, _, _ = registration_payload(account.id)
+            registration, _, _ = await registration_payload(account.id)
             return web.json_response({**registration, "missing": missing})
 
     def game_accounts_payload(user):
@@ -385,7 +413,7 @@ def create_web_app(
         return {"connected": connected, "available": [name for name in providers if name not in linked]}
 
     async def game_accounts(request):
-        user, _ = viewer(request)
+        user, _ = await viewer(request)
         return web.json_response(game_accounts_payload(user))
 
     async def sync_steam_account(user, identity, *, refresh):
@@ -393,11 +421,14 @@ def create_web_app(
         if refresh and accounts.fresh(user.steam_checked_at, interval=interval):
             raise DomainError("Данные Steam недавно проверялись. Попробуй позже.")
         snapshot = await fetch_steam_profile(identity)
-        services.steam.save_public_steam(user.id, snapshot, expected_steam_id=user.steam_id if refresh else None)
-        return await accounts.sync_steam(profiles.user(user.id))
+        await services.steam.save_public_steam(
+            user.id, snapshot, expected_steam_id=user.steam_id if refresh else None,
+            expected=account_version(user.game_account("steam")),
+        )
+        return await accounts.sync_steam(await profiles.user(user.id))
 
     async def manage_game_account(request):
-        user, account = viewer(request)
+        user, account = await viewer(request)
         provider = request.match_info["provider"]
         deleting = request.method == "DELETE"
         refresh = request.method == "POST"
@@ -415,15 +446,15 @@ def create_web_app(
             missing = []
             if deleting:
                 if provider == "steam":
-                    services.steam.disconnect_steam(user.id)
+                    await services.steam.disconnect_steam(user.id)
                 else:
-                    accounts.disconnect(user, provider)
+                    await accounts.disconnect(user, provider)
                 message = "Аккаунт отключён."
             elif provider == "steam":
                 url = f"https://steamcommunity.com/profiles/{user.steam_id}" if refresh else identity
                 missing = await sync_steam_account(user, url, refresh=refresh)
             elif refresh:
-                row = accounts.connected(user).get(provider)
+                row = (await accounts.connected(user)).get(provider)
                 if row is None:
                     raise DomainError("Статистика отсутствует. Попробуй переподключить аккаунт.")
                 missing = await accounts.refresh(user, provider, row)
@@ -431,51 +462,52 @@ def create_web_app(
                 missing = await accounts.link(user, provider, accounts.parse_identity(provider, identity))
             if not deleting:
                 message = "Статистика проверена." if refresh else "Аккаунт изменён." if linked else "Аккаунт подключён."
-            updated = profiles.user(user.id)
+            updated = await profiles.user(user.id)
             if updated is None or updated.banned:
                 raise web.HTTPForbidden(text="Анкета недоступна.")
-            return web.json_response({**game_accounts_payload(updated), "profile": registered_profile(updated),
+            return web.json_response({**game_accounts_payload(updated), "profile": await registered_profile(updated),
                                       "message": message, "missing": missing})
 
     def test_feed(user):
         return user.telegram_id == test_feed_telegram_id
 
-    def discover(user, **options):
+    async def discover(user, **options):
         gallery = test_feed(user)
-        return discovery.feed(user.id, test_only=gallery, allow_test_profiles=gallery, **options)
+        return await discovery.feed(user.id, test_only=gallery, allow_test_profiles=gallery, **options)
 
-    def feed_cards(user, **options):
+    async def feed_cards(user, **options):
         return [{**card(r["profile"]), "common_games": r["common_games"],
                  "common_game_entries": [game_entry(ident, name) for ident, name in
                                          zip(r["common_game_ids"], r["common_games"])]}
-                for r in discover(user, limit=2, impression_limit=1, **options)]
+                for r in await discover(user, limit=2, impression_limit=1, **options)]
 
-    def match_cards(user_id):
-        return [{"id": m["id"], "profile": card(m["profile"])} for m in discovery.matches(user_id)]
+    async def match_cards(user_id):
+        return [{"id": m["id"], "profile": card(m["profile"])} for m in await discovery.matches(user_id)]
 
-    def liked_cards(user_id):
-        return [card(row) for row in discovery.outgoing_likes(user_id)]
+    async def liked_cards(user_id):
+        return [card(row) for row in await discovery.outgoing_likes(user_id)]
 
-    def can_undo(user):
-        return discovery.can_undo_skip(user.id, test_only=test_feed(user))
+    async def can_undo(user):
+        return await discovery.can_undo_skip(user.id, test_only=test_feed(user))
 
     async def bootstrap(request):
-        user, account = viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True)
+        labels, matches, likes = await discovery.bootstrap_profiles(user) if user else (None, [], [])
         return compress_response(web.json_response({
-            "profile": profile_payload(user, account),
-            "feed": feed_cards(user) if user else [],
-            "matches": match_cards(user.id) if user else [],
-            "likes": liked_cards(user.id) if user else [],
-            "can_undo": can_undo(user) if user else False,
+            "profile": await profile_payload(user, account, linked_games=labels),
+            "feed": await feed_cards(user) if user else [],
+            "matches": [{"id": match["id"], "profile": card(match["profile"])} for match in matches],
+            "likes": [card(row) for row in likes],
+            "can_undo": await can_undo(user) if user else False,
             "features": {"discord": discord_enabled},
         }))
 
     async def edit(request):
         creating = request.method == "POST"
-        user, account = viewer(request, allow_new=creating)
+        user, account = await viewer(request, allow_new=creating, include_games=False)
         data = await body(request)
         base = {"name", "bio", "game_ids"}
-        if not base <= data.keys():
+        if request.method != "PATCH" and not base <= data.keys():
             raise web.HTTPBadRequest(text="Проверь поля анкеты.")
         if data.pop("share_username", True) is not True:
             raise web.HTTPBadRequest(text="Открой Mini App заново. Условия обмена контактами обновились.")
@@ -497,7 +529,7 @@ def create_web_app(
                 raise web.HTTPBadRequest(text="Проверь часы выбранных игр.")
             for value in reported_playtime.values():
                 ReportedPlaytime.model_validate(value)
-            registration, steam, links = registration_payload(account.id)
+            registration, steam, links = await registration_payload(account.id)
             if linked and linked != registration["linked"]:
                 raise web.HTTPConflict(text="Данные импорта изменились. Обнови анкету и проверь аккаунты.")
             discord_identity = None
@@ -507,7 +539,7 @@ def create_web_app(
                 contacts.validate_mode(contact_mode, discord_identity)
             else:
                 contact_mode = None
-            profiles.save_profile(account.id, profile, username=account.username, share_username=True,
+            await profiles.save_profile(account.id, profile, username=account.username, share_username=True,
                                   photo_file_id=None, use_default_avatar=True, schedule_set=False, create_only=True,
                                   allow_empty_games=True, steam_profile=steam, game_links_draft=links,
                                   reported_playtime=reported_playtime, contact_mode=contact_mode,
@@ -516,17 +548,17 @@ def create_web_app(
             if discord_enabled:
                 discord_oauth.clear(account.id)
         else:
-            profiles.save_profile(user.telegram_id, None, username=account.username, changes=data)
+            await profiles.save_profile(user.telegram_id, None, username=account.username, changes=data)
         return web.json_response({"saved": True})
 
     async def update_photo(request):
-        user, _ = viewer(request)
+        user, _ = await viewer(request)
         if request.method == "DELETE":
-            profiles.set_photo(user.id, None, use_default_avatar=True)
+            await profiles.set_photo(user.id, None, use_default_avatar=True)
         else:
             if request.content_type not in {"image/jpeg", "image/png"}:
                 raise web.HTTPBadRequest(text="Выбери фотографию JPEG или PNG.")
-            upload = await request.clone(client_max_size=MAX_PHOTO_SIZE + 1).read()
+            upload = await photo_upload_request(request).read()
             if not upload or len(upload) > MAX_PHOTO_SIZE:
                 raise web.HTTPBadRequest(text="Можно загрузить фото до 10 МБ.")
             try:
@@ -534,24 +566,24 @@ def create_web_app(
                                            caption="Фото для твоей анкеты AltTab")
             except (TelegramAPIError, TimeoutError):
                 raise web.HTTPBadRequest(text="Telegram не принял фото. Проверь доступ бота к чату и формат файла.") from None
-            profiles.set_photo(user.id, msg.photo[-1].file_id)
+            await profiles.set_photo(user.id, msg.photo[-1].file_id)
         return web.json_response({"saved": True})
 
     async def feed(request):
-        user, _ = viewer(request)
-        return web.json_response(feed_cards(user), headers={"X-Can-Undo": "1" if can_undo(user) else "0"})
+        user, _ = await viewer(request, include_games=False)
+        return web.json_response(await feed_cards(user), headers={"X-Can-Undo": "1" if await can_undo(user) else "0"})
 
     async def react(request):
-        user, account = viewer(request)
+        user, account = await viewer(request)
         data = await body(request)
         if type(data.get("target")) is not int or not 0 < data["target"] < 2**31 or data.get("kind") not in ("like", "skip"):
             raise web.HTTPBadRequest(text="Некорректная реакция.")
         if data["kind"] == "like":
-            peer = profiles.user(data["target"])
+            peer = await profiles.user(data["target"])
             if peer and not peer.is_test and not contacts.can_like(user, account.username):
                 raise DomainError(like_contact_error(contacts))
         gallery = test_feed(user)
-        result = discovery.react(user.id, data["target"], data["kind"], fresh=True,
+        result = await discovery.react(user.id, data["target"], data["kind"], fresh=True,
                                  gallery=gallery, allow_test_profiles=gallery)
         if result["new"]:
             message = "💜 У тебя новая взаимность! Открой /matches."
@@ -562,44 +594,51 @@ def create_web_app(
             except DomainError:
                 pass
             try:
-                peer = discovery.match_peer(user.id, result["match_id"])
+                peer = await discovery.match_peer(user.id, result["match_id"])
                 await bot.send_message(peer.telegram_id, message, request_timeout=5)
             except (DomainError, TelegramAPIError, TimeoutError):
                 pass  # The committed match is still available to both users.
-        return web.json_response({"matched": result["matched"], "feed": feed_cards(user), "can_undo": can_undo(user),
+        return web.json_response({"matched": result["matched"], "feed": await feed_cards(user), "can_undo": await can_undo(user),
                                   **({"match_id": result["match_id"]} if result["matched"] else {})})
 
     async def undo(request):
-        user, _ = viewer(request)
-        target = discovery.undo_skip(user.id, test_only=test_feed(user))
-        rows = feed_cards(user, preferred_id=target) if target else []
+        user, _ = await viewer(request, include_games=False)
+        target = await discovery.undo_skip(user.id, test_only=test_feed(user))
+        rows = await feed_cards(user, preferred_id=target) if target else []
         if rows:
-            rows += [r for r in feed_cards(user, record_impressions=False) if r["id"] != target][:1]
+            rows += [r for r in await feed_cards(user, record_impressions=False) if r["id"] != target][:1]
         return web.json_response({"undone": target is not None, "card": rows[0] if rows else None, "feed": rows})
 
     async def matches(request):
-        user, _ = viewer(request)
-        return web.json_response(match_cards(user.id))
+        user, _ = await viewer(request, include_games=False)
+        return web.json_response(await match_cards(user.id))
 
     async def likes(request):
-        user, _ = viewer(request)
-        return web.json_response(liked_cards(user.id))
+        user, _ = await viewer(request, include_games=False)
+        return web.json_response(await liked_cards(user.id))
 
     async def achievements(request):
-        user, _ = viewer(request, allow_new=True)
-        return web.json_response(achievements_for(services.db, user.id if user else None))
+        user, _ = await viewer(request, allow_new=True)
+        return web.json_response(await achievements_for(services.db, user.id if user else None))
 
     async def party_state(request):
-        user, _ = viewer(request, allow_new=True)
+        user, _ = await viewer(request, allow_new=True, include_games=False)
         raw_game = request.query.get("game", "")
         game = int(raw_game) if raw_game.isascii() and raw_game.isdecimal() and len(raw_game) <= 10 else None
-        state = services.party.state(user.id, game) if user else {
-            "lobbies": [], "mine": None, "incoming": [], "outgoing": [],
+        raw_page = request.query.get("page", "0")
+        if not (raw_page.isascii() and raw_page.isdecimal() and len(raw_page) <= 9):
+            raise web.HTTPBadRequest(text="Некорректная страница лобби.")
+        include_catalog = request.query.get("catalog") != "0"
+        state = await services.party.state(
+            user.id, game, page=int(raw_page), catalog=include_catalog, notices=True,
+        ) if user else {
+            "lobbies": [], "mine": None, "incoming": [], "outgoing": [], "notices": [],
+            "pagination": {"page": 0, "size": 20, "total": 0, "has_next": False},
         }
-        games = services.party.games(user.id) if user else []
-        for item in games:
-            if stats := item["stats"]:
-                stats["rank_entries"] = [rank_entry(item["id"], label) for label in stats["ranks"]]
+        if include_catalog:
+            for item in state.setdefault("games", []):
+                if stats := item["stats"]:
+                    stats["rank_entries"] = [rank_entry(item["id"], label) for label in stats["ranks"]]
         for lobby in [*state["lobbies"], state["mine"]]:
             if lobby:
                 for member in lobby["members"]:
@@ -607,31 +646,34 @@ def create_web_app(
                     stats["rank_entries"] = [rank_entry(lobby["game_id"], label) for label in stats["ranks"]]
         for offer in state["incoming"]:
             offer["rank_entries"] = [rank_entry(offer["game_id"], label) for label in offer["ranks"]]
-        return web.json_response({
+        response = web.json_response({
             "registered": user is not None, "viewer_id": user.id if user else None, **state,
             "max_capacity": MAX_CAPACITY,
-            "games": games,
-            "notices": services.party.notices(user.id) if user else [],
         })
+        tag = sha256(response.body).hexdigest()
+        if any(match.value == tag or match.value == "*" for match in request.if_none_match or ()):
+            response = web.Response(status=304)
+        response.etag = tag
+        return response
 
     async def party_unread(request):
-        user, _ = viewer(request, allow_new=True)
-        notices = services.party.notices(user.id) if user else []
+        user, _ = await viewer(request, allow_new=True, include_games=False)
+        notices = await services.party.notices(user.id) if user else []
         return web.json_response({"unread": len(notices), "notices": notices})
 
     async def party_start(request):
-        user, account = viewer(request)
+        user, account = await viewer(request)
         data = await body(request)
         if {"discord", "share_discord"} & data.keys():
             raise web.HTTPBadRequest(text="Способы связи задаются в настройках анкеты.")
-        lobby_id = services.party.create(
+        lobby_id = await services.party.create(
             user.id, data.get("game_id"), data.get("seats"), data.get("wanted"), data.get("description", ""),
             data.get("consent"), account.username,
         )
         return web.json_response({"id": lobby_id}, status=201)
 
     async def party_change(request):
-        user, account = viewer(request)
+        user, account = await viewer(request)
         ident = int(request.match_info["id"])
         action = request.match_info["action"]
         if action in {"join", "merge", "resize", "kick"}:
@@ -641,7 +683,7 @@ def create_web_app(
                 raise web.HTTPBadRequest(text="Способы связи задаются в настройках анкеты.")
             if action == "merge" and type(data.get("capacity")) is not int:
                 raise web.HTTPBadRequest(text="Укажи итоговый размер лобби.")
-            offer_id = services.party.propose(
+            offer_id = await services.party.propose(
                 user.id, ident, seats=data.get("seats"),
                 capacity=data.get("capacity") if action == "merge" else None,
                 consent=data.get("consent"), username=account.username,
@@ -649,27 +691,27 @@ def create_web_app(
             return web.json_response({"id": offer_id}, status=201)
         if action in {"accept", "reject", "withdraw"}:
             expected = None
-            if action == "accept" and request.can_read_body:
+            if action == "accept" and await request.read():
                 data = await body(request)
                 expected = tuple(data.get(field) for field in ("size", "used", "capacity"))
                 if any(type(value) is not int or value <= 0 for value in expected):
                     raise web.HTTPBadRequest(text="Проверь состав и число мест предложения.")
-            ok = services.party.respond(user.id, ident, action, expected=expected)
+            ok = await services.party.respond(user.id, ident, action, expected=expected)
         else:
             if action == "kick" and (type(data.get("peer_id")) is not int or not 0 < data["peer_id"] < 2**31):
                 raise web.HTTPBadRequest(text="Укажи участника лобби.")
-            ok = services.party.manage(user.id, ident, action, seats=data.get("seats") if action == "resize" else None,
+            ok = await services.party.manage(user.id, ident, action, seats=data.get("seats") if action == "resize" else None,
                                        peer_id=data["peer_id"] if action == "kick" else None)
         return web.json_response({"ok": ok})
 
     async def party_seen(request):
-        user, _ = viewer(request)
+        user, _ = await viewer(request)
         data = await body(request)
-        services.party.seen(user.id, data.get("ids"))
+        await services.party.seen(user.id, data.get("ids"))
         return web.json_response({"ok": True})
 
     async def contact(request):
-        user, _ = viewer(request)
+        user, _ = await viewer(request)
         match_id = int(request.match_info["id"])
         try:
             channels = await match_contacts(bot, contacts, discovery, user.id, match_id)
@@ -680,17 +722,13 @@ def create_web_app(
         return web.json_response({**payload, **channels} if discord_enabled else payload)
 
     async def photo(request):
-        user, _ = viewer(request)
         target_id = int(request.match_info["id"])
         size = request.query.get("size")
         small, preview = size == "thumb", size == "preview"
         match = request.query.get("match")
         party = request.query.get("party")
-        if match is not None and (len(match) > 10 or not match.isascii() or not match.isdecimal()):
-            raise web.HTTPNotFound()
-        if party is not None and (len(party) > 10 or not party.isascii() or not party.isdecimal()):
-            raise web.HTTPNotFound()
         cache = avatar_cache if small else preview_cache if preview else photo_cache
+        visibility_lane = photo_lane(request)
 
         def remember(key, image):
             if len(image) <= 256 * 1024:
@@ -699,67 +737,73 @@ def create_web_app(
                 if len(cache) > (128 if small else 32):
                     cache.popitem(last=False)
 
-        def allowed():
+        async def allowed():
             if target_id == user.id:
                 return True
             if party is not None:
-                return services.party.can_view_photo(user.id, int(party), target_id)
+                return await services.party.can_view_photo(user.id, int(party), target_id)
             if match is not None:
                 try:
-                    return discovery.match_peer(user.id, int(match)).id == target_id
+                    return (await discovery.match_peer(user.id, int(match))).id == target_id
                 except DomainError:
                     return False
             if request.query.get("liked") == "1":
-                return discovery.can_view_liked_profile(user.id, target_id)
+                return await discovery.can_view_liked_profile(user.id, target_id)
             if request.query.get("prefetch") == "1":
-                return any(r["id"] == target_id for r in feed_cards(user, record_impressions=False))
+                return any(r["id"] == target_id for r in await feed_cards(user, record_impressions=False))
             # Serve only previously shown cards that are still eligible for this viewer.
-            with services.db.session() as session:
-                shown = session.scalar(select(Event.id).where(
+            async with services.db.session() as session:
+                shown = await session.scalar(select(Event.id).where(
                     Event.actor_id == user.id, Event.target_id == target_id,
                     Event.kind.in_(("impression", "test_impression")),
                 ).limit(1))
-            return shown is not None and discover(
+            return shown is not None and await discover(
                 user, preferred_id=target_id, availability_only=True, record_impressions=False)
 
-        if not allowed():
-            raise web.HTTPNotFound()
-        fixture = profiles.test_photo_file(target_id)
-        if fixture:
-            key = (fixture, fixture.stat().st_mtime_ns)
-            if key not in cache:
+        async with optional_admission(services.protection, "http", visibility_lane):
+            user, _ = await viewer(request)
+            if any(value is not None and (len(value) > 10 or not value.isascii() or not value.isdecimal())
+                   for value in (match, party)) or not await allowed():
+                raise web.HTTPNotFound()
+            fixture = await profiles.test_photo_file(target_id)
+            file_id = None if fixture else await profiles.photo_file(target_id)
+            key = (fixture, fixture.stat().st_mtime_ns) if fixture else file_id
+            if key in cache:
+                cache.move_to_end(key)
+                return web.Response(body=cache[key], content_type="image/webp")
+
+        async with optional_admission(services.protection, "http", "external"):
+            if fixture:
                 image = await to_thread(lambda: thumbnail(fixture.read_bytes(), square=small, preview=preview))
-                if not allowed():
-                    raise web.HTTPNotFound()
-                remember(key, image)
-                return web.Response(body=image, content_type="image/webp")
-            cache.move_to_end(key)
-            return web.Response(body=cache[key], content_type="image/webp")
-        file_id = profiles.photo_file(target_id)
-        if file_id:
-            if file_id in cache:
-                cache.move_to_end(file_id)
-                return web.Response(body=cache[file_id], content_type="image/webp")
-            try:
-                source = photo_cache.get(file_id) if small or preview else None
-                if source is None:
-                    result = await wait_for(bot.download(file_id, timeout=8), timeout=8)
-                    source = result.read() if result is not None else None
-                if source:
+            elif file_id:
+                try:
+                    source = photo_cache.get(file_id) if small or preview else None
+                    if source is None:
+                        result = await wait_for(bot.download(file_id, timeout=8), timeout=8)
+                        source = result.read() if result is not None else None
+                    if not source:
+                        raise ValueError("Empty photo")
                     image = await to_thread(thumbnail, source, square=small, preview=preview)
-                    if not allowed() or profiles.photo_file(target_id) != file_id:
-                        raise web.HTTPNotFound()
-                    remember(file_id, image)
-                    return web.Response(body=image, content_type="image/webp")
-            except (TelegramAPIError, TimeoutError, Image.DecompressionBombError, OSError, ValueError):
-                pass
-            raise web.HTTPServiceUnavailable(text="Фото пока недоступно.")
-        image = await to_thread(pixel_avatar, target_id, small=small)
-        return web.Response(body=image, content_type="image/png")
+                except TimeoutError:
+                    if services.protection:
+                        services.protection.reject("http", "external", "execution_timeout")
+                    raise temporary_failure("execution_timeout", performed=True) from None
+                except (TelegramAPIError, Image.DecompressionBombError, OSError, ValueError):
+                    raise web.HTTPServiceUnavailable(text="Фото пока недоступно.") from None
+            else:
+                image = await to_thread(pixel_avatar, target_id, small=small)
+                return web.Response(body=image, content_type="image/png")
+
+        async with optional_admission(services.protection, "http", visibility_lane):
+            if not await allowed() or (file_id and await profiles.photo_file(target_id) != file_id):
+                raise web.HTTPNotFound()
+            remember(key, image)
+            return web.Response(body=image, content_type="image/webp")
 
     app.add_routes([
         web.get("/miniapp/api/bootstrap", bootstrap),
-        web.get("/miniapp/api/me", me), web.put("/miniapp/api/me", edit), web.post("/miniapp/api/me", edit),
+        web.get("/miniapp/api/me", me), web.put("/miniapp/api/me", edit),
+        web.patch("/miniapp/api/me", edit), web.post("/miniapp/api/me", edit),
         web.post("/miniapp/api/registration/{provider}", import_registration_account),
         web.get("/miniapp/api/accounts", game_accounts),
         web.put("/miniapp/api/accounts/{provider}", manage_game_account),
@@ -785,7 +829,7 @@ def create_web_app(
 
 @asynccontextmanager
 async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, accounts=None,
-                         discord_oauth=None, bot_username=None):
+                         discord_oauth=None, bot_username=None, telemetry=None):
     if not settings.miniapp_url and not settings.miniapp_debug:
         yield
         return
@@ -796,8 +840,9 @@ async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, a
             services, bot, debug=debug, test_feed_telegram_id=test_id if test_id in settings.developers else None,
             fetch_steam_profile=fetch_steam_profile, accounts=accounts,
             discord_oauth=discord_oauth, bot_username=bot_username,
+            telemetry=telemetry,
         ),
-        access_log=None,
+        access_log=None, handler_cancellation=True,
     )
     await runner.setup()
     try:

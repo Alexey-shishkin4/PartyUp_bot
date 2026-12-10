@@ -19,7 +19,7 @@ import httpx
 from app.domain.errors import DomainError
 from app.domain.steam import PublicProfile
 
-from .http import api_issue, api_skipped, stream_api
+from .http import api_issue, api_skipped, read_api_body, stream_api
 
 MAX_BYTES = 4_000_000
 ID_PATTERN = re.compile(r"7656119\d{10}")
@@ -205,14 +205,13 @@ class PublicSteamParser:
                         if response.status_code in {401, 403, 429}:
                             return None
                         response.raise_for_status()
-                        chunks, size = [], 0
-                        async for chunk in response.aiter_bytes():
-                            size += len(chunk)
-                            if size > MAX_BYTES:
-                                api_issue("steam_community", operation, "response_too_large")
-                                raise DomainError("Ответ Steam слишком большой")
-                            chunks.append(chunk)
-                        return b"".join(chunks).decode("utf-8", "replace")
+                        try:
+                            content = await read_api_body(response, MAX_BYTES)
+                        except httpx.DecodingError as error:
+                            if str(error) == "response_too_large":
+                                raise DomainError("Ответ Steam слишком большой") from None
+                            raise
+                        return content.decode("utf-8", "replace")
                 except (httpx.HTTPError, httpx.InvalidURL):
                     raise DomainError(
                         "Steam временно недоступен. Сохранённые интересы остаются доступны"
