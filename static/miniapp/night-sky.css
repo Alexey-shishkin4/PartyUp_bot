@@ -76,8 +76,10 @@ body {
   --pixel-border: linear-gradient(135deg, var(--frame-light), var(--quiet-line) 55%, var(--frame));
 }
 .panel, dialog { background: var(--surface); }
+:is(.player-card, #own-card) { background: transparent; }
+/* The next card is visible around the top card while both are in the stack. */
+.card-stack[data-swiping] > .card-underlay:not([hidden]) + #player { background-color: var(--surface); }
 :is(.player-card, #own-card, #liked-card) {
-  background: transparent;
   border-radius: 0;
   clip-path: polygon(
     5px 0, calc(100% - 5px) 0, calc(100% - 5px) 2px, calc(100% - 2px) 2px,
@@ -97,7 +99,7 @@ body {
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--frame-light) 18%, transparent),
     inset 0 -3px 4px color-mix(in srgb, var(--panel-dark) 38%, transparent);
 }
-:is(.player-card, #own-card, #liked-card) .card-footer {
+:is(.player-card, #own-card) .card-footer {
   background-image: linear-gradient(165deg, color-mix(in srgb, var(--raised) 42%, transparent), transparent 70%);
 }
 :is(.player-card, #own-card, #liked-card) > .portrait {
@@ -216,7 +218,7 @@ body {
 #mutual-contact:empty { display: none; }
 
 nav { background: var(--nav); border-top: 0; }
-.city-distant { fill: color-mix(in srgb, var(--bg) 58%, var(--arcade-signal)); }
+.city-distant { fill: color-mix(in srgb, var(--bg) 75%, var(--arcade-signal)); }
 .city-walls { fill: color-mix(in srgb, var(--nav) 43%, var(--arcade-signal)); }
 .city-windows { fill: color-mix(in srgb, var(--detail-light, var(--ink)) 74%, var(--arcade-signal)); }
 nav button { font: 650 .73rem/1.2 var(--display); border-radius: 8px; }
@@ -231,15 +233,20 @@ nav button[aria-current] :is(.icon, .party-tab-icon) { color: var(--mint); }
 }
 .startup-sky { z-index: -1; opacity: .76; }
 .startup-brand {
+  --startup-sun-size: clamp(56px, min(22vw, 20svh), 164px);
   position: absolute;
+  z-index: 1;
   top: max(10%, calc(var(--tg-content-safe-area-inset-top, 0px) + 8px));
   inset-inline: 0;
   display: grid;
+  grid-template-rows: calc(var(--startup-sun-size) * .78) auto;
   justify-items: center;
-  gap: 9px;
-  font: 900 clamp(1.35rem, min(6vw, 5vh), 2.5rem)/1 ui-monospace, Consolas, monospace;
+  font: 900 clamp(1.7rem, min(7vw, 7svh), 3.35rem)/1 ui-monospace, Consolas, monospace;
   letter-spacing: -.08em;
+  pointer-events: none;
 }
+.startup-sun { width: var(--startup-sun-size); height: var(--startup-sun-size); }
+.startup-brand .brand-name { z-index: 1; text-shadow: 0 2px 3px var(--bg), 0 0 8px var(--bg); }
 .startup-horizon {
   position: absolute;
   z-index: -1;

@@ -2,7 +2,7 @@
 
 {
   const panorama = document.querySelector(".city-panorama");
-  const nav = panorama.closest("nav");
+  const nav = document.querySelector("nav");
   const track = panorama.querySelector(".city-track");
   const farTrack = panorama.querySelector(".city-far-track");
   const distantShape = farTrack.firstElementChild;
@@ -11,6 +11,8 @@
   const heartShape = track.querySelector(".city-heart");
   const tabs = [...nav.querySelectorAll("[data-tab]")];
   const landmarks = [58, 68, 146, 76];
+  const bridgeIndex = 2;
+  const farParallax = .62;
   const windowGroups = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 4, -1, -1, -1, -1];
   let width = 0;
   let height = 0;
@@ -26,6 +28,10 @@
     const ground = height - 2;
     const verticalScale = height / 42;
     const aboveGround = amount => ground - Math.round(amount * verticalScale);
+    // Reserve room for the bridge at the position where the distant layer stops on +1.
+    const bridgeWidth = landmarks[bridgeIndex];
+    const bridgeStart = width >= bridgeWidth + 32 ?
+      width * bridgeIndex * farParallax + Math.round((width - bridgeWidth) / 2) : Infinity;
 
     function rect(path, x, y, w, h) {
       if (w > 0 && h > 0) path.push(`M${x} ${y}h${w}v${h}h${-w}z`);
@@ -59,7 +65,7 @@
       for (let x = left; x < right;) {
         const w = Math.min(Math.round((7 + pick(15)) * streetScale), right - x);
         const top = aboveGround(13 + pick(15));
-        rect(distant, x, top, w, ground - top);
+        if (x + w <= bridgeStart || x >= bridgeStart + bridgeWidth) rect(distant, x, top, w, ground - top);
         x += w + 1;
       }
       for (let x = left; x < right;) {
@@ -83,12 +89,11 @@
         rect(walls, x + 34, aboveGround(40), 2, aboveGround(36) - aboveGround(40));
         towerHeart(x + 29, aboveGround(23));
         building(x + 48, 18, 19, 0);
-      } else if (index === 2) {
+      } else if (index === bridgeIndex) {
         const deck = aboveGround(7);
         const pier = aboveGround(26);
         const towers = [x + 29, x + w - 29];
         rect(walls, x, deck, w, 3);
-        rect(distant, x + 7, ground - 1, w - 14, 1);
         for (const tower of towers) {
           rect(walls, tower - 3, pier, 6, ground - pier);
           rect(windows[0], tower - 1, pier + 2, 2, 2);
@@ -106,7 +111,7 @@
       } else {
         building(x + 1, 16, 18, 0);
         building(x + 18, 25, 30, 0);
-        rect(walls, x + 28, aboveGround(36), 2, 4);
+        rect(walls, x + 28, aboveGround(36), 2, aboveGround(32) - aboveGround(36));
         building(x + 44, 19, 25, 1);
         building(x + 64, 10, 14, 2);
       }
@@ -137,7 +142,7 @@
     const current = Math.max(0, tabs.findIndex(button => button.hasAttribute("aria-current")));
     document.documentElement.style.setProperty("--district", current);
     panorama.style.setProperty("--city-offset", `${-current * width}px`);
-    panorama.style.setProperty("--city-far-offset", `${-current * width * .62}px`);
+    panorama.style.setProperty("--city-far-offset", `${-current * width * farParallax}px`);
   }
 
   const selection = new MutationObserver(focusDistrict);
@@ -146,7 +151,7 @@
   let heartTimer;
   document.addEventListener("mutual-match", () => {
     const root = document.documentElement;
-    root.style.setProperty("--city-match-inset", Math.max(0, innerHeight - nav.getBoundingClientRect().top) + "px");
+    root.style.setProperty("--city-match-inset", Math.max(0, innerHeight - panorama.getBoundingClientRect().top) + "px");
     root.setAttribute("data-city-match", "");
     clearTimeout(heartTimer);
     heartTimer = setTimeout(() => root.removeAttribute("data-city-match"), 1000);
@@ -167,7 +172,6 @@
     panorama.setAttribute("data-resizing", "");
     width = nextWidth;
     height = nextHeight;
-    panorama.style.setProperty("--panorama-width", `${width}px`);
     drawCity();
     focusDistrict();
     // Apply the new bounds before restoring navigation transitions.

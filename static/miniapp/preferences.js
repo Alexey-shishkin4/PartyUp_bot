@@ -133,13 +133,21 @@ function renderAchievements(items) {
 
 function bindAppSettings(load, syncBack) {
   const dialog = document.getElementById("app-settings");
+  const body = dialog.querySelector(".settings-body");
   const autoTheme = dialog.querySelector('[data-theme-choice="auto"]');
+  let scrollTop = 0;
+  body.addEventListener("scroll", () => { if (dialog.open) scrollTop = body.scrollTop; }, {passive: true});
   setPlatformLabel(autoTheme, autoTheme.textContent, "telegram");
   document.getElementById("personal-achievements").hidden = !load;
   document.getElementById("open-settings").addEventListener("click", () => {
     dialog.showModal();
+    body.scrollTop = scrollTop;
     syncBack();
     if (load) void load();
   });
   document.getElementById("retry-achievements").onclick = () => load?.(true);
 }
+
+window.addEventListener("wheel", event => {
+  if (event.ctrlKey) event.preventDefault();
+}, {capture: true, passive: false});

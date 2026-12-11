@@ -174,9 +174,11 @@ function bindProfileSwipes(card, canReact, reactToCard) {
     const kind = direction > 0 ? "like" : "skip";
     showFeedback(direction, commit ? 1 : 0);
     if (!reducedMotion.matches) stack.dataset.swiping = "true";
-    const target = commit ? `translateX(${direction * 110}vw) rotate(${direction * 16}deg)` : "none";
+    // Include the corner's overhang so a rotated, tall card fully clears the screen.
+    const travel = innerWidth + Math.ceil(card.offsetHeight * .15);
+    const target = commit ? `translateX(${direction * travel}px) rotate(${direction * 16}deg)` : "none";
     const animation = !reducedMotion.matches && card.animate?.([
-      { transform, opacity: 1 }, { transform: target, opacity: commit ? 0 : 1 }
+      { transform }, { transform: target }
     ], { duration: commit ? 225 : 235,
       easing: commit ? "cubic-bezier(.28,.65,.4,1)" : "cubic-bezier(.17,.9,.3,1.08)", fill: "forwards" });
     try {

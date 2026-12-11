@@ -109,5 +109,7 @@ function showSocialCard(card) {
   const contact = document.getElementById("liked-contact");
   contact.hidden = true;
   contact.replaceChildren();
-  document.getElementById("liked-card").showModal();
+  const dialog = document.getElementById("liked-card");
+  dialog.showModal();
+  dialog.scrollTop = 0;
 }

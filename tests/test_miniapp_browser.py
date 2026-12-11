@@ -48,6 +48,10 @@ async def test_startup_flower_stays_visible_when_animation_cannot_load():
                 box = await flower.bounding_box()
                 assert abs(box["x"] + box["width"] / 2 - 195) <= 1
                 assert abs(box["y"] + box["height"] / 2 - 422) <= 1
+                disk = await page.locator(".startup-sun").bounding_box()
+                wordmark = await page.locator(".startup-brand .brand-name").bounding_box()
+                assert abs(disk["x"] + disk["width"] / 2 - 195) <= 1
+                assert disk["y"] < wordmark["y"] < disk["y"] + disk["height"] < box["y"]
             finally:
                 release_deck.set()
             await expect(page.locator("#loading")).to_be_hidden()
@@ -123,14 +127,37 @@ async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens()
             track = city.locator(".city-track")
             far_track = city.locator(".city-far-track")
             await expect(city).to_be_visible()
+            await expect(city).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            await expect(city).to_have_css("background-image", "none")
+            await expect(city).to_have_css("pointer-events", "none")
             await expect(track.locator(".city-walls")).to_have_attribute("d", re.compile(r".+"))
             mobile = await city.bounding_box()
             assert mobile["x"] == 0 and mobile["width"] == 390
             assert mobile["y"] + mobile["height"] < (await page.locator("nav button").first.bounding_box())["y"]
+            await page.evaluate("""() => {
+                Object.assign(document.querySelector("main").style, {
+                    position: "relative", zIndex: "1", background: "rgb(20, 40, 60)",
+                });
+                document.querySelector(".city-panorama .city-walls").style.fill = "rgb(245, 50, 90)";
+            }""")
+            strip = await page.screenshot(clip={
+                "x": 195, "y": round(mobile["y"] + mobile["height"]) - 1, "width": 1, "height": 1,
+            })
+            with Image.open(BytesIO(strip)) as sample:
+                assert sample.convert("RGB").getpixel((0, 0)) == (245, 50, 90)
             mobile_buildings = await track.locator(".city-walls").get_attribute("d")
             for index, name in enumerate(("feed", "matches", "party", "profile")):
                 await page.locator(f"[data-tab={name}]").click()
                 await expect(track).to_have_css("transform", f"matrix(1, 0, 0, 1, {-index * 390}, 0)")
+            await page.evaluate("document.documentElement.style.setProperty('--tg-viewport-height', '710px')")
+            await page.locator("[data-tab=party]").click()
+            await page.wait_for_function("""() => {
+                const nav = document.querySelector("nav").getBoundingClientRect();
+                const city = document.querySelector(".city-panorama").getBoundingClientRect();
+                return nav.bottom === 710 && Math.abs(nav.top - city.bottom) < 1;
+            }""")
+            await page.locator("[data-tab=profile]").click()
+            await page.evaluate("document.documentElement.style.removeProperty('--tg-viewport-height')")
 
             await page.set_viewport_size({"width": 1920, "height": 1080})
             await expect(track).to_have_css("transform", "matrix(1, 0, 0, 1, -5760, 0)")
@@ -157,6 +184,7 @@ async def test_city_panorama_moves_one_viewport_per_tab_and_fills_wide_screens()
                 const clip = getComputedStyle(root, "::view-transition").clipPath;
                 const inset = Math.ceil(innerHeight - document.querySelector("nav").getBoundingClientRect().top);
                 return document.getAnimations().some(animation => animation.animationName === "panel-in")
+                    && getComputedStyle(root, "::view-transition-group(tab-city)").width === `${innerWidth}px`
                     && clip === `inset(0px 0px ${inset}px)`;
             }""")
             await expect(page.locator("#profile")).to_be_visible()
@@ -190,16 +218,82 @@ async def test_sky_follows_local_time_and_scene_controls_persist():
             await expect(page.locator("#sky-stars")).to_have_css("opacity", "0")
             await expect(page.locator("#sky-stars i").first).to_be_hidden()
             await expect(page.locator(".city-windows-night")).to_have_css("opacity", "0")
-            await expect(page.locator(".city-sun")).to_have_css("opacity", "0.83")
+            sun = page.locator("#sky-sun")
+            await expect(sun).to_have_css("opacity", "0.83")
+            scatter = page.locator(".night-sky .sun-scatter")
+            await expect(scatter).to_have_css("opacity", "1")
+            await expect(page.locator(".city-panorama")).to_be_visible()
+            high_sun = await sun.bounding_box()
+            skyline = await page.locator(".city-panorama").bounding_box()
+            assert high_sun["height"] >= 72
+            assert high_sun["y"] < skyline["y"] < high_sun["y"] + high_sun["height"]
+            assert abs(high_sun["x"] + high_sun["width"] / 2 - 195) < 1
             await expect(page.locator("#scene-local-time")).to_have_text("День · 12:00")
             await expect(page.locator(".drift-cloud-far")).to_have_css("animation-duration", "125s")
             await expect(page.locator(".drift-cloud-near")).to_have_css("animation-duration", "64s")
-            await expect(page.locator(".drift-cloud-near use")).to_have_count(3)
-            await expect(page.locator(".drift-cloud-near use").last).to_have_css("animation-name", "cloud-frame")
+            layers = page.locator(".drift-cloud-near > .cloud-frame")
+            await expect(layers).to_have_count(2)
+            await expect(layers.last).to_have_css("animation-name", "cloud-frame")
+            frames = await layers.evaluate_all("""layers => {
+                const animations = layers.map(layer => layer.getAnimations()[0]);
+                const times = animations.map(animation => animation.currentTime);
+                const frames = [];
+                const delay = animations[0].effect.getTiming().delay;
+                animations.forEach(animation => animation.pause());
+                for (const phase of [1000, 9000, 6650, 7100, 7550]) {
+                    animations.forEach(animation => { animation.currentTime = 16000 + phase + delay; });
+                    frames.push(layers.map(layer => Number(getComputedStyle(layer).opacity)));
+                }
+                animations.forEach((animation, index) => {
+                    animation.currentTime = times[index];
+                    animation.play();
+                });
+                return frames;
+            }""")
+            for index, frame in enumerate(frames[:2]):
+                assert frame[index] == 1 and sum(frame) == 1
+            start, middle, end = frames[2:]
+            assert 0 < end[0] < middle[0] < start[0] < 1
+            assert 0 < start[1] < middle[1] < end[1] < 1
+            for frame in (start, middle, end):
+                assert abs(sum(frame) - 1) < .01
+            await expect(layers.first).to_have_css("mix-blend-mode", "plus-lighter")
             clouds = page.locator("#sky-clouds > svg")
             await expect(clouds).to_have_count(3)
+            assert await clouds.evaluate_all("""clouds => clouds.every(cloud => {
+                const timings = [...cloud.children].map(layer => layer.getAnimations()[0].effect.getTiming());
+                return timings.length === 2 && timings.every(timing => timing.duration === 16000) &&
+                    Math.abs(timings[0].delay - timings[1].delay - 8000) < .1;
+            })""")
+            contours = await page.locator("#sky-clouds .cloud-shade").evaluate_all(
+                "paths => paths.map(path => path.getAttribute('d'))",
+            )
+            assert all(contours) and len(set(contours)) == 6
+            all_layers = page.locator("#sky-clouds .cloud-frame")
+            await all_layers.evaluate_all("layers => layers.forEach(layer => layer.getAnimations()[0].updatePlaybackRate(10))")
+            await page.wait_for_function("""known =>
+                [...document.querySelectorAll("#sky-clouds > svg")].every(cloud =>
+                    [...cloud.querySelectorAll(".cloud-shade")].some(path => !known.includes(path.getAttribute("d"))))
+            """, arg=contours)
+            await all_layers.evaluate_all("layers => layers.forEach(layer => layer.getAnimations()[0].updatePlaybackRate(1))")
+            far_cloud = page.locator(".drift-cloud-far")
+            sky_height = await far_cloud.evaluate("""async cloud => {
+                const crossing = cloud.getAnimations().find(animation => animation.animationName === "cloud-crossing");
+                await crossing.ready;
+                const {duration, delay} = crossing.effect.getTiming();
+                const before = parseFloat(cloud.style.getPropertyValue("--cloud-y"));
+                crossing.currentTime = duration + delay - 30;
+                return before;
+            }""")
+            await page.wait_for_function("""before => {
+                const cloud = document.querySelector(".drift-cloud-far");
+                return Math.abs(parseFloat(cloud.style.getPropertyValue("--cloud-y")) - before) > .09;
+            }""", arg=sky_height)
             await page.set_viewport_size({"width": 1920, "height": 900})
             await expect(clouds).to_have_count(14)
+            wide_sun = await sun.bounding_box()
+            wide_skyline = await page.locator(".city-panorama").bounding_box()
+            assert wide_sun["y"] < wide_skyline["y"] < wide_sun["y"] + wide_sun["height"]
             await page.wait_for_function("""() => {
                 const skyline = document.querySelector(".city-panorama").getBoundingClientRect().top;
                 const clouds = [...document.querySelectorAll("#sky-clouds > svg")]
@@ -225,20 +319,89 @@ async def test_sky_follows_local_time_and_scene_controls_persist():
             await expect(page.locator("#sky-stars")).to_have_css("opacity", "1")
             await expect(page.locator("#sky-stars i").first).to_be_visible()
             await expect(page.locator(".city-windows-night")).to_have_css("opacity", "1")
-            await expect(page.locator(".city-sun")).to_have_css("opacity", "0")
+            await expect(sun).to_have_css("opacity", "0")
+            await expect(scatter).to_have_css("opacity", "0")
+            assert (await sun.bounding_box())["y"] > skyline["y"] + skyline["height"]
             await expect(page.locator("#sky-stars i").first).to_have_css("animation-name", "star-twinkle")
             await expect(page.locator("#sky-stars i").first).to_have_css("width", "5px")
 
             await page.locator("#open-settings").click()
             await page.locator("#scene-settings summary").click()
-            await page.locator("#cloud-speed").press("End")
-            await expect(page.locator(".drift-cloud-near")).to_have_css("animation-duration", "32s")
+            preview = page.locator("#sun-time")
+            preview_background = await page.locator(".scene-preview").evaluate(
+                "scene => getComputedStyle(scene).backgroundImage",
+            )
+            for minutes, phase in ((360, "dawn"), (720, "day"), (1080, "dusk")):
+                await preview.fill(str(minutes))
+                await expect(page.locator("html")).to_have_attribute("data-sky-period", phase)
+                await expect(page.locator("#sun-time-value")).to_have_text(f"{minutes // 60:02}:00")
+                if minutes == 360:
+                    sunrise = await sun.bounding_box()
+                elif minutes == 720:
+                    await expect(page.locator(".city-windows-night")).to_have_css("opacity", "0")
+                else:
+                    sunset = await sun.bounding_box()
+            assert sunrise["x"] == high_sun["x"] == sunset["x"]
+            assert high_sun["y"] < sunrise["y"]
+            assert abs(sunrise["y"] - sunset["y"]) <= 1
+            assert await page.locator(".scene-preview").evaluate(
+                "scene => getComputedStyle(scene).backgroundImage",
+            ) != preview_background
+            await preview.fill("350")
+            await expect(page.locator("#sun-time-value")).to_have_text("05:50")
+            await page.wait_for_function("""() => {
+                const sun = parseFloat(getComputedStyle(document.querySelector("#sky-sun")).opacity);
+                const scatter = parseFloat(getComputedStyle(document.querySelector(".night-sky .sun-scatter")).opacity);
+                const preview = parseFloat(getComputedStyle(document.querySelector(".scene-preview .sun-scatter")).opacity);
+                return sun > .38 && sun < .45 && Math.abs(sun - scatter * .83) < .01 && Math.abs(scatter - preview) < .01;
+            }""")
+            await page.locator("#sun-time-auto").click()
+            await expect(page.locator("#scene-local-time")).to_have_text("Ночь · 00:00")
+            await expect(page.locator(".city-windows-night")).to_have_css("opacity", "1")
+            await page.locator("#background-dots").uncheck()
+            await expect(page.locator("body")).to_have_css("background-image", "none")
+            shape_interval = page.locator("#cloud-shape-interval")
+            await expect(shape_interval).to_have_value("8")
+            await expect(page.locator('output[for="cloud-shape-interval"]')).to_have_text("8 с")
             await page.locator("#cloud-speed").press("Home")
-            await expect(page.locator(".drift-cloud-near")).to_have_css("animation-play-state", "paused")
+            await page.wait_for_function("""() =>
+                document.querySelector(".drift-cloud-near").getAnimations()[0].playbackRate === 0 &&
+                document.querySelector(".drift-cloud-near .cloud-frame").getAnimations()[0].playbackRate === 1
+            """)
+            await shape_interval.press("Home")
+            await expect(page.locator('output[for="cloud-shape-interval"]')).to_have_text("4 с")
+            await page.wait_for_function("""() =>
+                document.querySelector(".drift-cloud-near").getAnimations()[0].playbackRate === 0 &&
+                document.querySelector(".drift-cloud-near .cloud-frame").getAnimations()[0].playbackRate === 2
+            """)
+            near_cloud = page.locator(".drift-cloud-near")
+            await near_cloud.evaluate("""cloud => {
+                const crossing = cloud.getAnimations()[0];
+                const {duration, delay} = crossing.effect.getTiming();
+                crossing.currentTime = delay + duration * 1.5;
+            }""")
+            cloud_x = (await near_cloud.bounding_box())["x"]
+            await page.locator("#cloud-speed").press("End")
+            await page.wait_for_function("""() =>
+                document.querySelector(".drift-cloud-near").getAnimations()[0].playbackRate === 2 &&
+                document.querySelector(".drift-cloud-near .cloud-frame").getAnimations()[0].playbackRate === 2
+            """)
+            assert abs((await near_cloud.bounding_box())["x"] - cloud_x) < 10
+            await shape_interval.fill("16")
+            await page.wait_for_function("""() =>
+                document.querySelector(".drift-cloud-near").getAnimations()[0].playbackRate === 2 &&
+                document.querySelector(".drift-cloud-near .cloud-frame").getAnimations()[0].playbackRate === .5
+            """)
+            await shape_interval.press("Home")
+            await page.locator("#cloud-speed").press("Home")
             await page.locator("#cloud-size").press("Home")
-            await expect(page.locator(".drift-cloud-near")).to_have_css("width", "55.5px")
+            await expect(near_cloud).to_have_css("width", "55.5px")
+            small_cloud = await near_cloud.bounding_box()
             await page.locator("#cloud-size").press("End")
-            await expect(page.locator(".drift-cloud-near")).to_have_css("width", "194.25px")
+            await expect(near_cloud).to_have_css("width", "194.25px")
+            large_cloud = await near_cloud.bounding_box()
+            assert abs((small_cloud["y"] + small_cloud["height"] / 2) -
+                       (large_cloud["y"] + large_cloud["height"] / 2)) <= 1
             await expect(clouds).to_have_count(3)
             await page.locator("#cloud-density").press("Home")
             await expect(clouds).to_have_count(0)
@@ -269,9 +432,27 @@ async def test_sky_follows_local_time_and_scene_controls_persist():
             await page.locator("#scene-settings summary").click()
             await expect(page.locator("#building-width")).to_have_value("65")
             await expect(page.locator("#cloud-size")).to_have_value("175")
+            await expect(shape_interval).to_have_value("4")
             await expect(page.locator("#building-density")).to_have_value("145")
             await expect(page.locator("#twinkle-speed")).to_have_value("0")
+            await expect(page.locator("#background-dots")).not_to_be_checked()
+            await expect(page.locator("body")).to_have_css("background-image", "none")
+            scroller = page.locator("#app-settings .settings-body")
+            await scroller.evaluate("async body => { body.scrollTop = 260; await new Promise(requestAnimationFrame); }")
+            saved_scroll = await scroller.evaluate("body => body.scrollTop")
+            assert saved_scroll > 0
+            await page.get_by_role("button", name="Закрыть настройки").click()
+            await page.locator("#open-settings").click()
+            assert await scroller.evaluate("body => body.scrollTop") == saved_scroll
+            await expect(page.locator("#app-settings")).to_have_css("animation-name", "none")
+            wheel = await page.evaluate("""() => [true, false].map(ctrlKey =>
+                window.dispatchEvent(new WheelEvent("wheel", {ctrlKey, cancelable: true}))
+            )""")
+            assert wheel == [False, True]
             await page.locator("#scene-reset").click()
+            await expect(shape_interval).to_have_value("8")
+            await expect(page.locator("#background-dots")).to_be_checked()
+            await expect(page.locator("#sun-time-auto")).to_be_disabled()
             await expect(clouds).to_have_count(3)
             await expect(page.locator(".drift-cloud-near")).to_have_css("width", "111px")
             await expect(page.locator("#sky-stars i:not([hidden])")).to_have_count(24)
@@ -1059,15 +1240,32 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
             await (await warmed.value).finished()
             await expect(page.locator("#name")).to_contain_text(first.name)
             await expect(page.locator('#upcoming-player img[data-card-field="photo"]:not([hidden])')).to_have_count(1)
+            await page.locator("#player").evaluate("""card => {
+                card.addEventListener("transitionrun", function sampleFade(event) {
+                    if (event.target !== card || event.propertyName !== "background-color") return;
+                    card.removeEventListener("transitionrun", sampleFade);
+                    const fade = card.getAnimations().find(animation => animation.transitionProperty === "background-color");
+                    fade.currentTime = fade.effect.getTiming().duration / 2;
+                    card.dataset.swipeMidpoint = getComputedStyle(card).backgroundColor;
+                    card.dataset.nextTextOpacity = getComputedStyle(
+                        document.querySelector("#upcoming-player .card-footer")).opacity;
+                });
+            }""")
             await touch_swipe(page, touch, -42, release=False)
             await page.wait_for_function("""() => {
                 const opacity = Number(getComputedStyle(document.querySelector('#player .swipe-skip')).opacity);
                 return opacity > .2 && opacity < .7;
             }""")
             await expect(page.locator("#player .swipe-like")).to_have_css("opacity", "0")
+            await expect(page.locator("#player")).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            await expect(page.locator("#player")).to_have_attribute(
+                "data-swipe-midpoint", re.compile(r"rgba\(.*?, 0\.\d+\)"),
+            )
+            await expect(page.locator("#player")).to_have_attribute("data-next-text-opacity", "0")
             await touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
             await expect(page.locator("#upcoming-player")).to_be_hidden()
             await expect(page.locator("#player .swipe-skip")).to_have_css("opacity", "0")
+            await expect(page.locator("#player")).to_have_css("background-color", "rgba(0, 0, 0, 0)")
             await expect(page.locator("#name")).to_contain_text(first.name)
             assert not any(url.endswith("/miniapp/api/react") for url in requests)
 
@@ -1077,7 +1275,23 @@ async def test_next_card_photo_is_prefetched_before_reaction(service, users):
             await expect(page.locator('#upcoming-player [data-card-field="name"]')).to_be_visible()
             await expect(page.locator('#upcoming-player [data-card-field="name"]')).to_contain_text(following.name)
             await expect(page.locator("#name")).to_contain_text(first.name)
+            await page.locator("#player").evaluate("""card => {
+                const animate = card.animate.bind(card);
+                card.animate = (frames, options) => {
+                    const flight = animate(frames, options);
+                    flight.pause();
+                    flight.currentTime = options.duration / 3;
+                    return flight;
+                };
+            }""")
             await touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            player = page.locator("#player")
+            await page.wait_for_function("""() =>
+                document.querySelector("#player").getAnimations().some(animation => animation.playState === "paused")
+            """)
+            await expect(player).to_have_css("opacity", "1")
+            await expect(player).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            await player.evaluate("card => card.getAnimations().find(animation => animation.playState === 'paused').play()")
             await expect(page.locator("#name")).to_contain_text(following.name)
             await expect(page.locator("#photo")).to_be_visible()
             assert await page.locator("#photo").evaluate("img => img.naturalWidth") == 120
@@ -1255,6 +1469,27 @@ async def test_mobile_and_desktop_miniapp(service, users):
             assert portrait["top"] < name["top"] < games["bottom"] <= portrait["bottom"]
             assert abs(footer["top"] - portrait["bottom"]) <= 1
             await page.set_viewport_size({"width": 390, "height": 640})
+            await page.wait_for_function("""() => {
+                const city = document.querySelector(".city-panorama").getBoundingClientRect();
+                const nav = document.querySelector("nav").getBoundingClientRect();
+                return Math.abs(city.bottom - nav.top) < 1;
+            }""")
+            edit_position = await page.evaluate("""() => {
+                const main = document.querySelector("main");
+                const button = document.querySelector("#edit-profile");
+                const city = document.querySelector(".city-panorama").getBoundingClientRect();
+                main.scrollTop += button.getBoundingClientRect().bottom - city.bottom + 2;
+                const edit = button.getBoundingClientRect();
+                const x = (edit.left + edit.right) / 2;
+                const y = (Math.max(edit.top, city.top) + edit.bottom) / 2;
+                return {
+                    cityTop: city.top, cityBottom: city.bottom, clickY: y, editBottom: edit.bottom,
+                    clickable: button.contains(document.elementFromPoint(x, y)),
+                };
+            }""")
+            assert edit_position["cityTop"] < edit_position["clickY"] < edit_position["cityBottom"], edit_position
+            assert edit_position["editBottom"] <= edit_position["cityBottom"], edit_position
+            assert edit_position["clickable"], edit_position
             await page.locator("#manage-game-accounts").scroll_into_view_if_needed()
             assert await page.evaluate("""() => {
                 const main = document.querySelector("main");
@@ -1358,11 +1593,30 @@ async def test_mobile_and_desktop_miniapp(service, users):
             await page.locator("#view-mutual").click()
             await page.locator("#view-likes").click()
             assert sum(url.endswith(f"photo/{b.id}?liked=1&size=thumb") for url in requests) == 1
+            await page.set_viewport_size({"width": 600, "height": 700})
             await page.locator("#likes-list button").click()
             await expect(page.locator("#liked-name")).to_contain_text(b.name)
+            games, about, done = await page.evaluate("""() =>
+                ["#liked-games", "#liked-about", "#liked-card button[type=submit]"]
+                  .map(selector => document.querySelector(selector).getBoundingClientRect().toJSON())
+            """)
+            assert games["bottom"] <= about["top"] < about["bottom"] <= done["top"]
             await expect(page.locator("#liked-card").get_by_role("link")).to_have_count(0)
+            await page.set_viewport_size({"width": 320, "height": 420})
+            await page.locator("#liked-about").evaluate("""element => {
+                element.textContent = "Длинное описание анкеты. ".repeat(30);
+            }""")
+            assert await page.locator("#liked-card").evaluate("""dialog =>
+                dialog.scrollWidth === dialog.clientWidth &&
+                dialog.scrollHeight > dialog.clientHeight &&
+                dialog.getBoundingClientRect().bottom <= innerHeight
+            """)
             await page.locator("#liked-card button[type=submit]").click()
             await expect(page.locator("#liked-card")).to_be_hidden()
+            await page.locator("#likes-list button").click()
+            assert await page.locator("#liked-card").evaluate("dialog => dialog.scrollTop") == 0
+            await page.locator("#liked-card button[type=submit]").click()
+            await page.set_viewport_size({"width": 390, "height": 844})
             await page.reload()
             await page.locator("[data-tab=profile]").click()
             await expect(page.locator("#own-name")).to_contain_text("Мобильный игрок")

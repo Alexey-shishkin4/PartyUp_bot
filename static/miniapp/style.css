@@ -1,13 +1,15 @@
 :root {
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
   --city-height: 42px;
+  --miniapp-height: min(100dvh, var(--tg-viewport-height, 100dvh));
   font: 16px/1.45 "Inter", "Segoe UI", sans-serif;
   scrollbar-width: none;
 }
 :root::-webkit-scrollbar { display: none; }
 * { box-sizing: border-box; }
-[hidden], .symbols { display: none !important; }
-body { min-height: 100svh; margin: 0; background: radial-gradient(ellipse at 98% 0, var(--glow), transparent 56%), linear-gradient(0deg, var(--glow-end), transparent 46%), var(--bg); color: var(--ink); }
+[hidden] { display: none !important; }
+.symbols { position: absolute; width: 0; height: 0; pointer-events: none; }
+body { --sky-dock-gap: calc(100dvh - var(--miniapp-height)); min-height: 100svh; margin: 0; background: radial-gradient(ellipse at 98% 0, var(--glow), transparent 56%), linear-gradient(0deg, var(--glow-end), transparent 46%), var(--bg); color: var(--ink); }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; border: 1px solid var(--line); border-radius: 12px; background: var(--button); color: var(--ink); min-height: 44px; padding: 10px 16px; font-weight: 650; }
 button:hover:enabled { filter: brightness(1.12); }
@@ -27,12 +29,11 @@ h1 span { color: var(--purple); }
 #go-back:not([hidden]) + .gear-button { margin-left: 0; }
 .demo, .counter { font: 600 11px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .06em; }
 .demo { color: var(--muted); border: 1px solid var(--line); border-radius: 30px; padding: 7px 11px; }
-body:has(nav:not([hidden])) { --city-reserve: var(--city-height); }
-main { display: flow-root; padding-bottom: calc(100px + var(--safe-bottom) + var(--city-reserve, 0px)); }
+main { display: flow-root; padding-bottom: calc(100px + var(--safe-bottom)); }
 body:has(#profile:not([hidden]), #game-accounts:not([hidden])) {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  height: min(100dvh, var(--tg-viewport-height, 100dvh));
+  height: var(--miniapp-height);
   min-height: 0;
 }
 body:has(#profile:not([hidden]), #game-accounts:not([hidden])) nav { position: static; }
@@ -51,7 +52,7 @@ h1 { font-size: clamp(34px, 5vw, 54px); }
 .subtle { border: 0; background: transparent; gap: 8px; color: var(--muted); }
 .player-card, #own-card { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; }
 #feed { overflow-x: clip; }
-.card-stack { --swipe-progress: 0; position: relative; isolation: isolate; }
+.card-stack { --swipe-progress: 0; --swipe-surface-duration: .16s; position: relative; isolation: isolate; }
 #player { position: relative; z-index: 1; touch-action: pan-y; user-select: none; }
 .card-underlay { position: absolute; inset: 0; visibility: hidden; pointer-events: none; transform-origin: center top; }
 .card-stack[data-swiping] .card-underlay { visibility: visible; }
@@ -100,7 +101,7 @@ a { color: var(--link); }
 .panel h2, dialog h2 { margin-bottom: 12px; }
 .panel p + button { margin-top: 16px; }
 #loading { position: fixed; inset: 0; z-index: 4; display: grid; grid-template-rows: minmax(0, 1fr) auto; padding-block: var(--tg-content-safe-area-inset-top, env(safe-area-inset-top, 0px)) calc(16px + var(--safe-bottom)); background: var(--bg); }
-#loading:not([hidden]) ~ :is(.mast, main, nav) { display: none; }
+#loading:not([hidden]) ~ :is(.mast, main, nav, .city-panorama) { display: none; }
 .startup-status { position: relative; z-index: 1; grid-row: 2; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px; max-width: 34rem; width: 100%; margin: 0 auto; padding: 6px 16px; text-align: center; }
 #startup-animation { position: absolute; inset: 0; pointer-events: none; }
 #startup-animation .startup-flower-preview { position: absolute; inset: 0; display: grid; place-items: center; }
@@ -127,11 +128,13 @@ a { color: var(--link); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner, .portrait[aria-busy="true"]::before { animation: none; } }
 .status { min-height: 24px; font-size: 14px; margin-top: 12px; }
-nav { position: fixed; bottom: 0; width: 100%; z-index: 3; padding: 6px 8px calc(6px + var(--safe-bottom)); background: var(--nav); border-top: 1px solid var(--line); }
+nav { position: fixed; bottom: var(--sky-dock-gap); width: 100%; z-index: 3; padding: 6px 8px calc(6px + var(--safe-bottom)); background: var(--nav); border-top: 1px solid var(--line); }
 .city-panorama {
-  display: block; width: calc(100% + 16px); height: var(--city-height);
-  margin: -6px -8px 5px; overflow: hidden; pointer-events: none;
-  background: linear-gradient(var(--bg), var(--nav));
+  position: fixed;
+  inset: auto 0 calc(var(--sky-dock-height, 0px) + var(--sky-dock-gap, 0px));
+  z-index: 2;
+  width: 100%; height: var(--city-height);
+  overflow: hidden; pointer-events: none; background: transparent;
 }
 .city-distant { fill: color-mix(in srgb, var(--nav) 76%, var(--muted)); }
 .city-walls { fill: color-mix(in srgb, var(--nav) 53%, var(--arcade-signal)); }
@@ -334,14 +337,22 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 :is(.match-contact, #liked-contact) { color: var(--muted); overflow-wrap: anywhere; }
 :is(.match-contact, #liked-contact) small { display: block; }
 .match-contact button { margin-top: 4px; }
-#liked-card { width: min(420px, calc(100% - 32px)); padding: 0; text-align: left; overflow: clip; }
-#liked-card .portrait { aspect-ratio: 5 / 4; max-height: 48svh; }
+#liked-card {
+  width: min(420px, calc(100% - 32px));
+  max-height: min(90svh, calc(var(--miniapp-height) - 24px));
+  padding: 0;
+  text-align: left;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+#liked-card .portrait { aspect-ratio: 5 / 4; max-height: min(48svh, calc(var(--miniapp-height) * .48)); }
 #liked-card .identity { position: static; color: var(--ink); padding: 12px 18px 4px; }
 #liked-card .identity h2 { font-size: clamp(28px, 6vw, 42px); margin: 0; }
-.liked-details { display: grid; max-height: 42svh; overflow-y: auto; }
 .liked-details > .tags:not(:empty) { padding: 6px 18px 12px; }
-.liked-details .card-footer { padding: 14px 18px 18px; background: var(--surface); }
-.liked-details p { overflow-wrap: anywhere; }
+.liked-details .tag { max-width: 100%; }
+.liked-footer { display: grid; gap: .75rem; padding: 8px 18px 18px; }
+.liked-details :is(h2, p, .tag) { overflow-wrap: anywhere; }
 .liked-details button { margin-top: 0; }
 #liked-contact { padding-top: 10px; border-top: 1px solid var(--line); }
 
@@ -448,6 +459,7 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 
 :is(#app-settings, #contact-settings) { width: min(530px, calc(100% - 24px)); max-height: min(790px, 88svh); padding: 0; text-align: left; overflow: hidden; }
 :is(#app-settings, #contact-settings)[open] { display: flex; flex-direction: column; }
+:root:has(#app-settings[open]) { overflow: hidden; overscroll-behavior: none; }
 .contact-mode-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .contact-mode-options button[aria-pressed="true"] { border-color: var(--accent-line); background: var(--tint); }
 .contact-channel { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
@@ -456,7 +468,7 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 .settings-head { padding: 10px 15px 10px 19px; border-bottom: 1px solid var(--line); background: var(--raised); }
 .settings-head h2 { margin: 0; font-size: 1.4rem; }
 .settings-head button { min-height: 40px; color: var(--link); margin: 0; padding-inline: 8px; }
-.settings-body { display: grid; gap: 24px; padding: 18px; min-height: 0; overflow: auto; }
+.settings-body { display: grid; gap: 24px; padding: 18px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .contact-settings-body { gap: 14px; }
 .settings-body h3 { color: var(--ink); font-size: .95rem; margin-bottom: 8px; }
 .theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
@@ -489,11 +501,18 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] { animation: dialog-in .26s cubic-bezier(.18,.8,.25,1); }
   dialog[open]::backdrop { animation: fade-in .23s ease-out; }
+  #app-settings[open] { animation: fade-in .18s ease-out; }
   .portrait img:not([hidden], #own-photo) { animation: fade-in .19s ease-out; }
   .profile-group[open] .profile-fields { animation: surface-in .19s ease-out; }
   .swipe-feedback { transform: translateY(calc((1 - var(--stamp-progress)) * 7px)) rotate(var(--stamp-angle)) scale(calc(.81 + var(--stamp-progress) * .19)); transition: opacity .075s linear, transform .11s ease-out, box-shadow .13s ease-out; }
   .swipe-wash::before, .swipe-wash::after { transition: opacity .10s linear; }
+  #player { transition: background-color var(--swipe-surface-duration) ease-out; }
   .card-underlay { opacity: calc(.65 + var(--swipe-progress) * .35); transform: scale(calc(.95 + var(--swipe-progress) * .05)); transition: opacity .11s ease-out, transform .14s ease-out; }
+  .card-underlay :is(.card-summary, .card-footer, .counter) { opacity: 0; }
+  .card-stack[data-swiping] .card-underlay :is(.card-summary, .card-footer, .counter) {
+    opacity: 1;
+    transition: opacity .1s ease-out var(--swipe-surface-duration);
+  }
   nav button .icon { transition: transform .22s cubic-bezier(.2,.8,.3,1); }
   nav button[aria-current] .icon { transform: translateY(-2px) scale(1.06); }
   .segments button, .profile-group, .profile-group summary, nav button, .liked-row, .row-chevron { transition: background-color .2s ease, border-color .2s ease, color .2s ease, transform .2s ease, box-shadow .2s ease; }
@@ -502,6 +521,7 @@ dialog button { display: block; margin: 12px auto 0; width: 100%; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(9px) scale(.974); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (max-width: 650px) {
+  #app-settings[open], #app-settings[open]::backdrop { animation: none; }
   .mast-inner, main { width: calc(100% - 28px); }
   .mast-inner { height: 52px; }
   .heading { margin: 16px 0 12px; }

@@ -1,7 +1,9 @@
 :root {
   --sky-daylight: 0;
   --sky-darkness: 1;
-  --cloud-rate: 1;
+  --sky-twilight: 0;
+  --sky-tint: color-mix(in srgb, var(--arcade-signal), var(--detail-light, var(--ink)) calc(var(--sky-daylight) * 35%));
+  --sky-horizon: color-mix(in srgb, var(--detail-light, var(--ink)), var(--mint) calc(var(--sky-twilight) * 65%));
   --cloud-size: 1;
   --twinkle-rate: 1;
   --district: 0;
@@ -10,33 +12,32 @@
 }
 
 body {
-  --sky-tint: color-mix(in srgb, var(--arcade-signal), var(--mint) calc(var(--sky-daylight) * 28%));
-  background-image:
-    radial-gradient(ellipse at 60% 0, color-mix(in srgb, var(--sky-tint)
-      calc(12% + var(--sky-daylight) * 21%), transparent), transparent 520px),
-    radial-gradient(circle at 2px 3px, color-mix(in srgb, var(--ink) 2%, transparent) .65px, transparent .9px);
-  background-size: auto, 5px 7px;
+  background-image: radial-gradient(circle at 2px 3px, color-mix(in srgb, var(--ink) 2%, transparent) .65px, transparent .9px);
+  background-size: 5px 7px;
 }
+:root[data-background-plain] body { background-image: none; }
 body::before {
   content: "";
   position: fixed;
   inset: auto 0 0;
   z-index: -1;
   height: clamp(88px, 30svh, 290px);
-  background: linear-gradient(transparent, color-mix(in srgb, var(--detail-light, var(--ink))
-    calc(9% + var(--sky-daylight) * 7%), transparent));
+  background: linear-gradient(transparent, color-mix(in srgb, var(--sky-horizon)
+    calc(9% + var(--sky-daylight) * 8% + var(--sky-twilight) * 15%), transparent));
   pointer-events: none;
 }
 .night-sky {
+  --sun-skyline-height: var(--city-height);
+  --sun-size: clamp(72px, 13vw, 132px);
   position: fixed;
   inset: 0 0 auto;
-  height: max(0px, calc(min(100dvh, var(--tg-viewport-height, 100dvh)) - var(--sky-dock-height, 0px)));
+  height: max(0px, calc(100dvh - var(--sky-dock-gap, 0px) - var(--sky-dock-height, 0px)));
   z-index: -1;
   pointer-events: none;
   overflow: hidden;
 }
 #sky-stars, #sky-clouds, .drift-cloud { position: absolute; }
-#sky-clouds { inset: 0; }
+#sky-clouds { inset: 0 0 var(--city-height); }
 #sky-stars {
   --star-drift: clamp(12px, 2.1vw, 36px);
   inset: 0 calc(-3 * var(--star-drift)) auto 0;
@@ -70,49 +71,61 @@ body::before {
 #sky-stars i:nth-child(7n + 1)::after { inset: 2px 0; }
 .drift-cloud {
   --cloud-width: min(calc(var(--cloud-base-width) * var(--cloud-size)), 80vw, 75dvh);
-  top: calc((100% - var(--cloud-width) / 4) * (var(--cloud-y) + var(--cloud-offset)));
+  top: calc(100% * var(--cloud-y));
   left: 0;
   width: var(--cloud-width);
   height: auto;
   opacity: var(--cloud-opacity);
+  isolation: isolate;
+  translate: 0 -50%;
   transform: translateX(var(--cloud-rest));
 }
 .drift-cloud-far {
   --cloud-base-width: clamp(70px, 15vw, 155px);
-  --cloud-y: .21;
   --cloud-period: 125s;
   --cloud-opacity: .27;
 }
 .drift-cloud-mid {
   --cloud-base-width: clamp(84px, 21vw, 205px);
-  --cloud-y: .49;
   --cloud-period: 92s;
   --cloud-opacity: .41;
 }
 .drift-cloud-near {
   --cloud-base-width: clamp(111px, 26vw, 270px);
-  --cloud-y: .78;
   --cloud-period: 64s;
   --cloud-opacity: .51;
 }
-.cloud-frame { opacity: 0; }
+.cloud-frame + .cloud-frame { opacity: 0; }
 
-nav {
-  background: linear-gradient(transparent 0 var(--city-height), var(--nav) calc(var(--city-height) + 2px));
-  border-top: 0;
-}
-.city-panorama { background: transparent; }
 .city-track { transform: translateX(var(--city-offset, 0px)); }
 .city-far-track { transform: translateX(var(--city-far-offset, 0px)); }
-.city-sun {
-  fill: var(--mint);
-  opacity: calc(var(--sun-visibility, 0) * .83);
-  transform: translate(
-    calc((.10 + var(--sun-progress, 0) * .80 + var(--sky-daylight) * .12) * var(--panorama-width, 0px) - 15px),
-    calc(var(--city-height) - 29px - var(--sky-daylight) * 11px)
-  );
+.sun-crown { stop-color: color-mix(in srgb, var(--mint) 68%, var(--detail-light, var(--ink))); }
+.sun-center { stop-color: var(--mint); }
+.sun-base { stop-color: color-mix(in srgb, var(--mint) 36%, var(--purple)); }
+.sun-glow-core { stop-color: var(--mint); }
+.sun-glow-edge { stop-color: var(--purple); }
+:is(#horizon-sun, .sky-sun, .startup-sun) { overflow: visible; }
+.sun-scatter {
+  position: absolute;
+  inset: auto 0 0;
+  height: clamp(64px, 18vw, 138px);
+  background: radial-gradient(ellipse min(43%, 38rem) 100% at 50% 100%,
+    color-mix(in srgb, var(--purple) 46%, transparent),
+    color-mix(in srgb, var(--purple) 20%, transparent) 55%, transparent);
+  opacity: var(--sun-visibility, 0);
 }
-.city-windows { opacity: calc(.55 + var(--sky-darkness) * .41); }
+.sky-sun {
+  --sun-horizon: calc(var(--sun-skyline-height) * .18 - var(--sun-size) * .2);
+  --sun-rise: calc(var(--sun-skyline-height) * .6 + var(--sun-size) * .34);
+  position: absolute;
+  left: 50%;
+  top: calc(100% - var(--sun-horizon) - var(--sun-altitude, -1) * var(--sun-rise));
+  width: var(--sun-size);
+  height: var(--sun-size);
+  opacity: calc(var(--sun-visibility, 0) * .83);
+  transform: translate(-50%, -50%);
+}
+.city-windows { opacity: calc(.24 + var(--sky-darkness) * .68); }
 .city-windows-evening { opacity: clamp(0, calc((var(--sky-darkness) - .20) * 2), 1); }
 .city-windows-night { opacity: clamp(0, calc((var(--sky-darkness) - .59) * 2.45), 1); }
 .city-windows-live, .city-heart { opacity: 0; }
@@ -152,26 +165,48 @@ nav > div::before {
 #scene-settings summary { padding: .65rem .8rem; cursor: pointer; font-weight: 700; }
 .scene-controls { display: grid; gap: .32rem; padding: 0 .8rem .8rem; }
 .scene-controls > label { display: flex; justify-content: space-between; gap: 8px; font-size: .88rem; }
-.scene-controls input { width: 100%; min-height: 34px; margin: 0 0 .35rem; accent-color: var(--mint); }
+.scene-controls input { accent-color: var(--mint); }
+.scene-controls input[type="range"] { width: 100%; min-height: 34px; margin: 0 0 .35rem; }
+.scene-toggle { align-items: center; padding-block: .4rem; }
+.scene-toggle input { width: 18px; height: 18px; }
 .scene-controls output { color: var(--muted); font-variant-numeric: tabular-nums; }
 .scene-controls button { margin-top: .2rem; }
+.scene-preview {
+  --sun-skyline-height: 23px;
+  --sun-size: 40px;
+  position: relative;
+  height: 108px;
+  overflow: hidden;
+  border: 1px solid var(--quiet-line);
+  border-radius: 8px;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--bg), var(--sky-tint) calc(7% + var(--sky-daylight) * 5%)),
+    color-mix(in srgb, var(--bg), var(--sky-horizon) calc(10% + var(--sky-daylight) * 17% + var(--sky-twilight) * 32%)));
+}
+.scene-preview-city { position: absolute; inset: auto 0 0; width: 100%; height: 33px; }
+.scene-preview .sun-scatter { height: 48px; }
+#sun-time-auto { justify-self: start; margin: -.25rem 0 .6rem; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .sun-scatter, .sky-sun { transition: opacity .24s ease; }
   .drift-cloud {
-    animation: cloud-crossing calc(var(--cloud-period) / var(--cloud-rate)) linear infinite;
-    animation-delay: calc(-1 * var(--cloud-period) * var(--cloud-phase) / var(--cloud-rate));
+    animation: cloud-crossing var(--cloud-period) linear infinite;
+    animation-delay: calc(-1 * var(--cloud-period) * var(--cloud-phase));
   }
-  .drift-cloud-near > use { animation: cloud-frame calc(16s / var(--cloud-rate)) steps(1) infinite; }
-  .drift-cloud-near .cloud-frame { animation-delay: calc(-32s / 3 / var(--cloud-rate)); }
-  .drift-cloud-near .cloud-frame-last { animation-delay: calc(-16s / 3 / var(--cloud-rate)); }
+  .cloud-frame {
+    /* Combine the weights inside the cloud before applying the cloud's overall opacity. */
+    mix-blend-mode: plus-lighter;
+    animation: cloud-frame 16s ease-in-out infinite;
+    animation-delay: calc(-16s * var(--cloud-frame-phase) - var(--frame-offset, 0s));
+  }
+  .cloud-frame + .cloud-frame { --frame-offset: 8s; }
   #sky-stars i {
     animation: star-twinkle calc(var(--star-period) / var(--twinkle-rate)) ease-in-out infinite;
     animation-delay: var(--star-delay);
   }
-  :root[data-clouds-still] .drift-cloud, :root[data-clouds-still] .drift-cloud > use,
   :root[data-stars-still] #sky-stars i,
-  :root[data-scene-hidden] :is(.drift-cloud, .drift-cloud > use, #sky-stars i, .city-windows-live),
-  body:has(> #loading:not([hidden])) :is(.drift-cloud, .drift-cloud > use, #sky-stars i, .city-windows-live) {
+  :root[data-scene-hidden] :is(.drift-cloud, .cloud-frame, #sky-stars i, .city-windows-live),
+  body:has(> #loading:not([hidden])) :is(.drift-cloud, .cloud-frame, #sky-stars i, .city-windows-live) {
     animation-play-state: paused;
   }
   .city-windows-live { animation: city-light 19s steps(1) infinite; }
@@ -181,6 +216,7 @@ nav > div::before {
 
   :root[data-tab-motion] { view-transition-name: none; }
   :root[data-tab-motion] main { view-transition-name: tab-panel; }
+  :root[data-tab-motion] .city-panorama { view-transition-name: tab-city; }
   :root[data-tab-motion="forward"] { --panel-direction: 1; }
   :root[data-tab-motion="back"] { --panel-direction: -1; }
   :root[data-tab-motion]::view-transition {
@@ -191,14 +227,18 @@ nav > div::before {
   :root[data-tab-motion]::view-transition-group(tab-panel) { animation: none; }
   :root[data-tab-motion]::view-transition-old(tab-panel) { animation: panel-out var(--tab-duration) var(--tab-ease) both; }
   :root[data-tab-motion]::view-transition-new(tab-panel) { animation: panel-in var(--tab-duration) var(--tab-ease) both; }
+  /* Keep the live skyline above both panel snapshots while its tracks move. */
+  :root[data-tab-motion]::view-transition-group(tab-city),
+  :root[data-tab-motion]::view-transition-new(tab-city) { animation: none; }
+  :root[data-tab-motion]::view-transition-old(tab-city) { display: none; }
 }
 @keyframes cloud-crossing {
   from { transform: translateX(calc(-1 * var(--cloud-width))); }
   to { transform: translateX(100vw); }
 }
 @keyframes cloud-frame {
-  0% { opacity: 1; }
-  33.33333%, 100% { opacity: 0; }
+  0%, 38.75%, 100% { opacity: 1; }
+  50%, 88.75% { opacity: 0; }
 }
 @keyframes star-twinkle {
   0%, 100% { opacity: .53; }
@@ -206,7 +246,7 @@ nav > div::before {
 }
 @keyframes city-light {
   0%, 38%, 66% { opacity: 0; }
-  31%, 55%, 86% { opacity: clamp(.1, var(--sky-darkness), .94); }
+  31%, 55%, 86% { opacity: calc(var(--sky-darkness) * .94); }
 }
 @keyframes panel-out {
   to { opacity: 0; translate: calc(-20% * var(--panel-direction)) 0; }

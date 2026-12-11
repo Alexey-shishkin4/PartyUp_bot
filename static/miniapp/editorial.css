@@ -162,7 +162,7 @@ nav button[aria-current] { color: var(--ink); box-shadow: none; background: var(
   /* Use the WebView's available height; header, status and safe-area nav take their actual sizes. */
   body:has(#feed:not([hidden]) #card-stack:not([hidden])) {
     display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
-    height: min(100dvh, var(--tg-viewport-height, 100dvh)); min-height: 0;
+    height: var(--miniapp-height); min-height: 0;
   }
   body:has(#feed:not([hidden]) #card-stack:not([hidden])) nav { position: static; }
   #loading[hidden] ~ main:has(#feed:not([hidden]) #card-stack:not([hidden])) {

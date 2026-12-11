@@ -37,14 +37,37 @@
       <path class="cloud-shade" d="M0 22v-3h10v-4h7v-4h11V7h10V3h8V0h13v3h8v5h9v5h9v4h6v4h5v3H8v-2Z"/>
       <path class="cloud-light" d="M17 15v-4h11V7h10V3h8V0h13v3h8v5h9v5h9v4H73v-3H62v-4h-9v2H42v5H27v-2Z"/>
     </symbol>
-    <symbol id="skyline-cloud-drift" viewBox="0 0 96 24">
-      <path class="cloud-shade" d="M0 22v-3h10v-4h7v-4h13V7h10V3h9V1h12v3h8v4h9v5h7v4h6v4h5v3H8v-2Z"/>
-      <path class="cloud-light" d="M17 15v-4h13V7h10V3h9V1h12v3h8v4h9v5h7v4H73v-3H64v-4h-9v2H42v5H27v-2Z"/>
+    <symbol id="skyline-cloud-wisp" viewBox="0 0 96 24">
+      <path class="cloud-shade" d="M0 24v-3h10v-3h12v-4h17v-3h18v2h12v3h13v3h9v2h5v3Z"/>
+      <path class="cloud-light" d="M22 18v-4h17v-3h18v2h12v3h13v3H66v-2H43v1Z"/>
+    </symbol>
+    <symbol id="skyline-cloud-double" viewBox="0 0 96 24">
+      <path class="cloud-shade" d="M0 24v-4h7v-4h10v-4h8V8h11v3h9v2h6V8h9V4h13v4h8v5h7v5h8v6Z"/>
+      <path class="cloud-light" d="M17 16v-4h8V8h11v3h9v2h6V8h9V4h13v4h8v5h7v5H75v-4H65v3H53v2H40v-4H29v3Z"/>
+    </symbol>
+    <linearGradient id="horizon-sun-palette" x1="0" y1="2" x2="0" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0" class="sun-crown" stop-color="#f9e3f2"/>
+      <stop offset=".48" class="sun-center" stop-color="#f2cbe7"/>
+      <stop offset="1" class="sun-base" stop-color="#b6a8d7"/>
+    </linearGradient>
+    <radialGradient id="horizon-sun-glow">
+      <stop offset="0" class="sun-glow-core" stop-color="#f2cbe7" stop-opacity=".26"/>
+      <stop offset=".36" class="sun-glow-edge" stop-color="#aab4e5" stop-opacity=".15"/>
+      <stop offset=".69" class="sun-glow-edge" stop-color="#aab4e5" stop-opacity=".045"/>
+      <stop offset="1" class="sun-glow-edge" stop-color="#aab4e5" stop-opacity="0"/>
+    </radialGradient>
+    <symbol id="horizon-sun" viewBox="0 0 48 48">
+      <ellipse cx="24" cy="28" rx="72" ry="43" fill="url(#horizon-sun-glow)"/>
+      <path fill="url(#horizon-sun-palette) #f2cbe7"
+            d="M24 2A22 22 0 0 1 45.999 23.75H2.001A22 22 0 0 1 24 2Z
+               M2.091 26H45.909A22 22 0 0 1 45.064 30.35H2.936A22 22 0 0 1 2.091 26Z
+               M3.793 32.7H44.207A22 22 0 0 1 42.307 36.2H5.693A22 22 0 0 1 3.793 32.7Z
+               M7.455 38.5H40.545A22 22 0 0 1 35.091 43H12.909A22 22 0 0 1 7.455 38.5Z"/>
     </symbol>
     <symbol id="night-clouds" viewBox="0 0 960 176">
       <use href="#skyline-cloud" x="-14" y="43" width="188" height="47"/>
-      <use href="#skyline-cloud" x="48" y="117" width="88" height="22" opacity=".61"/>
-      <use href="#skyline-cloud" x="735" y="15" width="224" height="56"/>
+      <use href="#skyline-cloud-wisp" x="48" y="117" width="88" height="22" opacity=".61"/>
+      <use href="#skyline-cloud-double" x="735" y="15" width="224" height="56"/>
       <use href="#skyline-cloud" x="811" y="84" width="176" height="44" opacity=".75"/>
       <path class="sky-star" d="M152 19h2v4h4v2h-4v4h-2v-4h-4v-2h4zm614 37h2v4h4v2h-4v4h-2v-4h-4v-2h4zM94 111h2v2h-2zm84-66h2v2h-2zm568 47h2v2h-2zm132-77h2v2h-2z"/>
     </symbol>
@@ -62,12 +85,14 @@
     </symbol>
   </svg>
   <div class="night-sky" aria-hidden="true">
+    <div class="sun-scatter"></div>
     <div id="sky-stars"></div>
+    <svg id="sky-sun" class="sky-sun" focusable="false" viewBox="0 0 48 48"><use href="#horizon-sun"/></svg>
     <div id="sky-clouds"></div>
     <template id="sky-cloud-variants">
-      <svg class="drift-cloud drift-cloud-near" focusable="false" viewBox="0 0 96 24"><use href="#skyline-cloud"/><use class="cloud-frame" href="#skyline-cloud-drift"/><use class="cloud-frame cloud-frame-last" href="#skyline-cloud-drift" transform="translate(96) scale(-1 1)"/></svg>
-      <svg class="drift-cloud drift-cloud-far" focusable="false" viewBox="0 0 96 24"><use href="#skyline-cloud"/></svg>
-      <svg class="drift-cloud drift-cloud-mid" focusable="false" viewBox="0 0 96 24"><use href="#skyline-cloud"/></svg>
+      <svg class="drift-cloud drift-cloud-near" data-cloud-depth="1" focusable="false" viewBox="0 0 96 24"></svg>
+      <svg class="drift-cloud drift-cloud-far" data-cloud-depth=".68" focusable="false" viewBox="0 0 96 24"></svg>
+      <svg class="drift-cloud drift-cloud-mid" data-cloud-depth=".85" focusable="false" viewBox="0 0 96 24"></svg>
     </template>
   </div>
   <section id="loading" aria-label="Загрузка AltTab">
@@ -77,7 +102,10 @@
       <svg viewBox="0 0 320 60"><use href="#startup-city"/></svg>
       <svg viewBox="0 0 320 60"><use href="#startup-city"/></svg>
     </div>
-    <div class="startup-brand" aria-hidden="true"><span class="sun-mark"></span><span class="brand-name">alttab</span></div>
+    <div class="startup-brand" aria-hidden="true">
+      <svg class="startup-sun" focusable="false" viewBox="0 0 48 48"><use href="#horizon-sun"/></svg>
+      <span class="brand-name">alttab</span>
+    </div>
     <div id="startup-animation" data-duration-ms="2640" data-frames="{{intro}}" aria-hidden="true">
       <!-- Frame 10 from rose-ascii.bin, shown until the animation can paint. -->
 <div class="startup-flower-preview"><pre>
@@ -401,20 +429,19 @@
     </form>
   </dialog>
   <ul id="party-notices" class="party-notices" aria-live="polite" aria-label="Уведомления +1" hidden></ul>
+  <svg class="city-panorama" aria-hidden="true" focusable="false">
+    <g class="city-far-track"><path class="city-distant"/></g>
+    <g class="city-track">
+      <path class="city-walls"/>
+      <path class="city-windows"/>
+      <path class="city-windows city-windows-evening"/>
+      <path class="city-windows city-windows-night"/>
+      <path class="city-windows city-windows-live"/>
+      <path class="city-windows city-windows-live city-windows-live-delayed"/>
+      <path class="city-heart"/>
+    </g>
+  </svg>
   <nav aria-label="Разделы">
-    <svg class="city-panorama" aria-hidden="true" focusable="false">
-      <svg class="city-sun" width="31" height="31" viewBox="0 0 48 48"><use href="/static/miniapp/sunset-mark.svg#sunset-silhouette"/></svg>
-      <g class="city-far-track"><path class="city-distant"/></g>
-      <g class="city-track">
-        <path class="city-walls"/>
-        <path class="city-windows"/>
-        <path class="city-windows city-windows-evening"/>
-        <path class="city-windows city-windows-night"/>
-        <path class="city-windows city-windows-live"/>
-        <path class="city-windows city-windows-live city-windows-live-delayed"/>
-        <path class="city-heart"/>
-      </g>
-    </svg>
     <div>
     <button data-tab="feed" aria-current="page"><svg class="icon nav-pad"><use href="#pixel-pad"/></svg>Подбор</button>
     <button data-tab="matches"><svg class="icon"><use href="#heart"/></svg>Взаимности<span id="count" hidden></span></button>
@@ -422,7 +449,7 @@
     <button data-tab="profile"><svg class="icon"><use href="#person"/></svg>Анкета</button>
   </div></nav>
   <dialog id="app-settings" aria-labelledby="settings-title">
-    <div class="settings-head"><h2 id="settings-title"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg>Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки">Готово</button></form></div>
+    <div class="settings-head"><h2 id="settings-title"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg>Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки" autofocus>Готово</button></form></div>
     <div class="settings-body">
       <button id="open-contact-settings" type="button" hidden>Способы связи</button>
       <section aria-labelledby="themes-title"><h3 id="themes-title">Тема оформления</h3>
@@ -458,8 +485,19 @@
         <summary>Небо и город</summary>
         <div class="scene-controls">
           <p class="hint" id="scene-local-time"></p>
+          <div class="scene-preview" aria-hidden="true">
+            <div class="sun-scatter"></div>
+            <svg class="sky-sun" focusable="false" viewBox="0 0 48 48"><use href="#horizon-sun"/></svg>
+            <svg class="scene-preview-city" focusable="false" viewBox="0 0 320 60" preserveAspectRatio="none"><use href="#startup-city"/></svg>
+          </div>
+          <label for="sun-time"><span>Положение солнца</span><output id="sun-time-value" for="sun-time"></output></label>
+          <input id="sun-time" type="range" min="0" max="1439" step="1" value="720">
+          <button type="button" class="subtle" id="sun-time-auto" disabled>По местному времени</button>
+          <label class="scene-toggle"><span>Точечная сетка фона</span><input id="background-dots" type="checkbox" checked></label>
           <label for="cloud-speed"><span>Скорость облаков</span><output for="cloud-speed"></output></label>
           <input id="cloud-speed" data-scene-setting="cloudSpeed" type="range" min="0" max="200" step="10" value="100">
+          <label for="cloud-shape-interval"><span>Интервал смены формы</span><output for="cloud-shape-interval"></output></label>
+          <input id="cloud-shape-interval" data-scene-setting="cloudShapeInterval" data-unit=" с" type="range" min="4" max="24" step="1" value="8">
           <label for="cloud-density"><span>Плотность облаков</span><output for="cloud-density"></output></label>
           <input id="cloud-density" data-scene-setting="cloudDensity" type="range" min="0" max="200" step="10" value="100">
           <label for="cloud-size"><span>Размер облаков</span><output for="cloud-size"></output></label>
@@ -544,9 +582,9 @@
   <dialog id="liked-card" aria-labelledby="liked-name">
     <div class="portrait"><svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg><img id="liked-photo" alt=""><button type="button" class="retry-photo" hidden>Повторить загрузку фото</button><span id="liked-test" class="counter" hidden>Тестовая анкета</span></div>
     <div class="liked-details">
-      <div class="identity"><h2 id="liked-name"></h2></div>
+      <div class="identity"><h2 id="liked-name" tabindex="-1" autofocus></h2></div>
       <div class="tags" id="liked-games"></div>
-      <div class="card-footer">
+      <div class="liked-footer">
         <div><h3>О себе</h3><p id="liked-about"></p></div>
         <div id="liked-contact" aria-live="polite" hidden></div>
         <form method="dialog"><button type="submit">Готово</button></form>

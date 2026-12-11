@@ -13,6 +13,7 @@ const switchMainTab = (() => {
   let running;
 
   document.querySelector("main").addEventListener("pointerdown", () => running?.skipTransition(), {passive: true});
+  document.getElementById("open-settings").addEventListener("pointerdown", () => running?.skipTransition(), {passive: true});
 
   function clipAboveMenu() {
     const bottom = Math.max(0, innerHeight - nav.getBoundingClientRect().top);
