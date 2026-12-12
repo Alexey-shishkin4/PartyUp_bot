@@ -1,4 +1,5 @@
-from sqlalchemy import BigInteger, case, func, literal, null, or_, select, true, union_all
+from sqlalchemy import BigInteger, Integer, Text, and_, case, func, literal, null, or_, select, true, union_all
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
 from app.domain.ranks import MODE_RANK_GAMES
 from app.persistence.models import Block, GameAccount, GameStats, PartyLobby, PartyMember, User
@@ -17,10 +18,9 @@ def public_rooms(user_id, own_id, now, game_id=None, *, lobby_id=None):
     # A peer has at most one membership. Resolve blocked lobby IDs once for this audience.
     blocked_rooms = select(PartyMember.lobby_id).join(blocked, blocked.c.peer == PartyMember.user_id)
     query = (
-        select(PartyLobby.id, PartyLobby.game_id)
-        .join(User, User.id == PartyLobby.leader_id)
+        select(PartyLobby.id, PartyLobby.game_id, PartyLobby.leader_id)
         .join(PartyMember, PartyMember.lobby_id == PartyLobby.id)
-        .where(PartyLobby.expires_at > now, User.banned.is_(False), PartyLobby.id.not_in(blocked_rooms))
+        .where(PartyLobby.expires_at > now, PartyLobby.leader_id.is_not(None), PartyLobby.id.not_in(blocked_rooms))
         .group_by(PartyLobby.id)
         .having(func.sum(PartyMember.seats) < PartyLobby.capacity,
                 func.bool_or(PartyMember.user_id == PartyLobby.leader_id))
@@ -31,7 +31,10 @@ def public_rooms(user_id, own_id, now, game_id=None, *, lobby_id=None):
         query = query.where(PartyLobby.game_id == game_id)
     if lobby_id is not None:
         query = query.where(PartyLobby.id == lobby_id)
-    return query
+    eligible = query.subquery()
+    return select(eligible.c.id, eligible.c.game_id).join(User, User.id == eligible.c.leader_id).where(
+        User.banned.is_(False),
+    )
 
 
 def public_room_page(rooms, page, size):
@@ -55,15 +58,33 @@ def rank_rows():
     )
 
 
-def room_rank_rows(rooms, ranked_games):
-    members = (select(rooms.c.id.label("room_id"), rooms.c.game_id, PartyMember.user_id)
-               .join(PartyMember, PartyMember.lobby_id == rooms.c.id)
-               .join(User, User.id == PartyMember.user_id)
-               .where(rooms.c.game_id.in_(ranked_games), User.banned.is_(False)).subquery())
-    ranked = (rank_rows().add_columns(members.c.room_id)
-              .join(members, (members.c.user_id == GameAccount.user_id) & (members.c.game_id == GameStats.game_id))
-              .subquery())
-    return select(
-        rooms.c.id, rooms.c.game_id, ranked.c.user_id, ranked.c.rank, ranked.c.scope, ranked.c.modes,
-        ranked.c.checked_at, ranked.c.stat_id,
-    ).outerjoin(ranked, ranked.c.room_id == rooms.c.id)
+def room_rank_rows(rooms, viewer):
+    modes = GameStats.details["ranks"]
+    comparable = [(GameStats.game_id.in_(viewer.keys() - set(MODE_RANK_GAMES))) & GameStats.rank.is_not(None)]
+    for game in viewer.keys() & set(MODE_RANK_GAMES):
+        comparable.append(and_(GameStats.game_id == game, func.jsonb_typeof(modes) == "object",
+                               modes.has_any(literal(list(viewer[game]), ARRAY(Text)))))
+    return (rank_rows().add_columns(rooms.c.id.label("room_id"))
+            .join(PartyMember, PartyMember.user_id == GameAccount.user_id)
+            .join(rooms, (rooms.c.id == PartyMember.lobby_id) & (rooms.c.game_id == GameStats.game_id))
+            .join(User, User.id == PartyMember.user_id)
+            .where(or_(*comparable), User.banned.is_(False)))
+
+
+def ranked_room_page(rooms, viewer, *, first_page_size):
+    ranked = room_rank_rows(rooms, viewer)
+    newest_ids = null()
+    if first_page_size:
+        newest = select(rooms.c.id).order_by(rooms.c.id.desc()).limit(first_page_size).subquery()
+        newest_ids = select(func.array_agg(aggregate_order_by(newest.c.id, newest.c.id.desc()))).scalar_subquery()
+    # Return the count and bounded first-page fallback once, even if there are no rank rows.
+    metadata = select(*(null() for _ in ranked.selected_columns), func.count(), newest_ids).select_from(rooms)
+    return ranked.add_columns(null().label("total"), null().label("newest_ids")).union_all(metadata)
+
+
+def unranked_room_ids(rooms, ranked_ids, offset, limit):
+    query = select(rooms.c.id)
+    if ranked_ids:
+        finite = select(func.unnest(literal(list(ranked_ids), ARRAY(Integer))))
+        query = query.where(rooms.c.id.not_in(finite))
+    return query.order_by(rooms.c.id.desc()).offset(offset).limit(limit)

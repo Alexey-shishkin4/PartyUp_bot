@@ -9,7 +9,7 @@ from app.domain.games import FORTNITE_GAME_ID
 from app.persistence.models import (
     Block, GameAccount, GameStats, PartyLobby, PartyMember, PartyNotice, PartyOffer, PsnTitle, User, UserGame, XboxTitle,
 )
-from app.services.party_queries import public_rooms
+from app.services.party_queries import public_rooms, ranked_room_page, room_rank_rows
 from app.services.party_search import PartyFinder
 from app.persistence.transactions import lock_key
 
@@ -109,6 +109,62 @@ async def test_rank_page_prefers_newest_valid_mode_then_lowest_stat_id(service, 
     assert [member["id"] for member in first["lobbies"][1]["members"]] == [fallback.id]
     last = await party.state(viewer.id, game, page=10, size=2)
     assert [room["id"] for room in last["lobbies"]] == [distant_room]
+
+
+async def test_ranked_page_stream_is_sparse_and_infinite_tail_keeps_global_id_order(service, users):
+    party, game = service.party, FORTNITE_GAME_ID
+    viewer, *hosts = [await users(i) for i in range(730, 739)]
+    games = [game, game, 730, game, game, game, game, game]
+    rooms = [await party.create(host.id, lobby_game, 1, 1, "", True) for host, lobby_game in zip(hosts, games)]
+    async with service.db.session.begin() as session:
+        for user, stat_game, mode, label in (
+            (viewer, game, "reload", "Gold II"),
+            (hosts[0], game, "reload", "Gold III"),
+            (hosts[2], 730, None, "FACEIT 10"),
+            (hosts[3], game, "zero_build", "Gold II"),
+            (hosts[4], game, "reload", "Unknown"),
+            (hosts[6], game, "reload", "Gold III"),
+            (hosts[7], game, "reload", "Diamond I"),
+        ):
+            account = GameAccount(user_id=user.id, platform="epic", external_account_id=str(user.id))
+            session.add(GameStats(account=account, game_id=stat_game, rank=label,
+                                  details={"ranks": {mode: {"rank": label}}} if mode else {}))
+
+    expected = [rooms[i] for i in (6, 0, 7, 5, 4, 3, 2, 1)]
+    async with party.read_view() as (session, now):
+        own_id, ranks = await party.rank_context(session, viewer.id, None)
+        visible = public_rooms(viewer.id, own_id, now).cte()
+        rows = (await session.execute(room_rank_rows(visible, ranks))).all()
+        assert {row.room_id for row in rows} == {rooms[i] for i in (0, 4, 6, 7)}
+        assert len(rows) == 4
+        first_rows = (await session.execute(ranked_room_page(visible, ranks, first_page_size=4))).all()
+        metadata, = [row for row in first_rows if row.room_id is None]
+        assert metadata.total == 8 and metadata.newest_ids == list(reversed(rooms[-4:]))
+        assert len(first_rows) == len(rows) + 1
+
+    for page, size in ((0, 2), (0, 4), (1, 2), (2, 2), (999, 3)):
+        state = await party.state(viewer.id, page=page, size=size)
+        clamped = min(page, (len(expected) - 1) // size)
+        assert [room["id"] for room in state["lobbies"]] == expected[clamped * size:(clamped + 1) * size]
+        assert state["pagination"] == {"page": clamped, "size": size, "total": len(expected),
+                                       "has_next": (clamped + 1) * size < len(expected)}
+    filtered = await party.state(viewer.id, game, page=2, size=3)
+    assert [room["id"] for room in filtered["lobbies"]] == [rooms[1]]
+    assert filtered["pagination"]["total"] == 7
+
+
+async def test_viewer_with_rank_can_page_lobbies_without_any_comparable_stats(service, users):
+    party, game = service.party, FORTNITE_GAME_ID
+    viewer, *hosts = [await users(i) for i in range(740, 743)]
+    async with service.db.session.begin() as session:
+        account = GameAccount(user_id=viewer.id, platform="epic", external_account_id=str(viewer.id))
+        session.add(GameStats(account=account, game_id=game, details={"ranks": {"reload": "Gold II"}}))
+    assert (await party.state(viewer.id, game, page=10))["pagination"]["total"] == 0
+    first, second = [await party.create(host.id, game, 1, 1, "", True) for host in hosts]
+    for page, expected in ((0, second), (1, first), (10, first)):
+        state = await party.state(viewer.id, game, page=page, size=1)
+        assert [room["id"] for room in state["lobbies"]] == [expected]
+        assert state["pagination"] == {"page": min(page, 1), "size": 1, "total": 2, "has_next": page == 0}
 
 
 async def test_unranked_pages_count_and_clamp_with_one_query(service, users):

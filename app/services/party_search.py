@@ -20,7 +20,7 @@ from app.persistence.models import (
 from app.persistence.transactions import lock_key, retry_transaction
 
 from .contacts import ContactService
-from .party_queries import public_room_page, public_rooms, rank_rows, room_rank_rows
+from .party_queries import public_room_page, public_rooms, rank_rows, ranked_room_page, unranked_room_ids
 
 ACTIVE_OFFER_LIMIT = 5
 NEW_OFFER_LIMIT = 5
@@ -614,28 +614,37 @@ class PartyFinder:
         rooms = public_rooms(user_id, own_id, now, game_id).cte("public_party_rooms")
         if viewer:
             lobby_games, ranks = {}, defaultdict(lambda: defaultdict(dict))
-            for room_id, game, member, rank, scope, modes, checked_at, stat_id in await session.execute(
-                room_rank_rows(rooms, viewer.keys()),
+            for member, game, rank, scope, modes, checked_at, stat_id, room_id, count, newest in await session.execute(
+                ranked_room_page(rooms, viewer, first_page_size=size if page == 0 else 0),
             ):
+                if room_id is None:
+                    total, newest_ids = count, newest or []
+                    continue
                 lobby_games[room_id] = game
-                if member is not None:
-                    priority = checked_at, -stat_id
-                    for mode, position in ranked_positions(game, rank, scope, modes).items():
+                priority = checked_at, -stat_id
+                for mode, position in ranked_positions(game, rank, scope, modes).items():
+                    if mode in viewer[game]:
                         current = ranks[room_id][member].get(mode)
                         # The newest valid rank wins per mode, then the smallest stats ID.
                         if current is None or priority > current[0]:
                             ranks[room_id][member][mode] = priority, position
 
-            def order(room_id):
-                if not (ranked_members := ranks.get(room_id)):
-                    return float("inf"), -room_id
+            order = {}
+            for room_id, ranked_members in ranks.items():
                 game = lobby_games[room_id]
                 members = ({mode: entry[1] for mode, entry in modes.items()} for modes in ranked_members.values())
-                return rank_distance(game, viewer.get(game), members), -room_id
+                order[room_id] = rank_distance(game, viewer[game], members), -room_id
 
-            total = len(lobby_games)
             page = min(page, max(0, (total - 1) // size))
-            ids = nsmallest((page + 1) * size, lobby_games, key=order)[page * size:]
+            start = page * size
+            ids = nsmallest(start + size, order, key=order.__getitem__)[start:]
+            needed = min(size, total - start) - len(ids)
+            if needed > 0:
+                if newest_ids:
+                    # Top size by ID contains enough unranked rooms after removing the finite prefix.
+                    ids.extend([room_id for room_id in newest_ids if room_id not in order][:needed])
+                else:
+                    ids.extend(await session.scalars(unranked_room_ids(rooms, order, max(0, start - len(order)), needed)))
         else:
             rows = (await session.execute(public_room_page(rooms, page, size))).all()
             total = rows[0].total
@@ -770,10 +779,11 @@ class PartyFinder:
                     return False
             else:
                 base = public_rooms(user_id, own_id, now, lobby_id=lobby_id)
-            return bool(await session.scalar(select(base.where(
+            visible = base.subquery()
+            return bool(await session.scalar(select(select(visible.c.id).where(
                 select(PartyMember.user_id).join(User, User.id == PartyMember.user_id).where(
-                    PartyMember.lobby_id == PartyLobby.id, PartyMember.user_id == target_id, User.banned.is_(False),
-                ).correlate(PartyLobby).exists(),
+                    PartyMember.lobby_id == visible.c.id, PartyMember.user_id == target_id, User.banned.is_(False),
+                ).exists(),
             ).exists())))
 
     async def seen(self, user_id, ids):
