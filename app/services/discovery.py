@@ -1,7 +1,7 @@
 from datetime import timedelta, timezone
 from itertools import islice
 
-from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy import case, delete, func, null, or_, select, union_all, update
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import raiseload
 
@@ -11,6 +11,7 @@ from app.persistence.models import Block, Event, Game, Match, Reaction, Report, 
 from app.persistence.transactions import retry_transaction
 
 from .game_labels import read_game_labels
+from .profiles import public_profile_rows
 
 ALERT_LEASE = timedelta(minutes=2)
 
@@ -440,21 +441,31 @@ class DiscoveryService:
     def _ordered_likes(cls, user_id):
         return cls._liked_users(user_id).order_by(Reaction.created_at.desc(), User.id.desc())
 
-    async def bootstrap_profiles(self, user):
-        async with self.db.session() as session:
-            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-            matches = (await session.execute(self._visible_matches(user.id).with_only_columns(Match.id, User.id))).all()
-            likes = list(await session.scalars(self._ordered_likes(user.id).with_only_columns(User.id)))
-            peer_ids = set(likes) | {peer_id for _, peer_id in matches}
-            peers = list(await session.scalars(select(User).where(User.id.in_(peer_ids)))) if peer_ids else []
-            labels = await read_game_labels(session, peers, refresh_ids=(user.id,))
-            profiles = {peer.id: await self.profiles.public_profile(peer, linked_games=labels[peer.id])
-                        for peer in peers}
-            return (
-                labels[user.id],
-                [{"id": match_id, "profile": profiles[peer_id]} for match_id, peer_id in matches if peer_id in profiles],
-                [profiles[peer_id] for peer_id in likes if peer_id in profiles],
-            )
+    async def bootstrap_profiles(self, session, user):
+        matches = self._visible_matches(user.id).order_by(None).with_only_columns(
+            User.id.label("peer_id"), Match.id.label("match_id"), null().label("liked_at"),
+        )
+        likes = self._liked_users(user.id).with_only_columns(User.id, null(), Reaction.created_at)
+        edges = union_all(matches, likes).subquery()
+        links = select(
+            edges.c.peer_id,
+            func.array_agg(edges.c.match_id).filter(edges.c.match_id.is_not(None)).label("match_ids"),
+            func.max(edges.c.liked_at).label("liked_at"),
+        ).group_by(edges.c.peer_id).subquery()
+        rows = (await session.execute(public_profile_rows().add_columns(links.c.match_ids, links.c.liked_at)
+                                      .join(links, links.c.peer_id == User.id))).all()
+        labels = await read_game_labels(session, (user, *(peer for peer, _, _ in rows)))
+        profiles, matches, likes = {}, [], []
+        for peer, match_ids, liked_at in rows:
+            profiles[peer.id] = await self.profiles.public_profile(peer, linked_games=labels[peer.id])
+            matches.extend((match_id, peer.id) for match_id in match_ids or [])
+            if liked_at is not None:
+                likes.append((liked_at, peer.id))
+        return (
+            labels[user.id],
+            [{"id": match_id, "profile": profiles[peer_id]} for match_id, peer_id in sorted(matches)],
+            [profiles[peer_id] for _, peer_id in sorted(likes, reverse=True)],
+        )
 
     async def can_view_liked_profile(self, user_id, peer_id):
         async with self.db.session() as session:

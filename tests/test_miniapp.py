@@ -2,16 +2,19 @@ import hashlib
 import hmac
 import json
 import time
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from io import BytesIO
+from unittest.mock import AsyncMock
 from urllib.parse import urlencode
 from zlib import decompress
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.domain.faceit import FaceitStats
 from app.domain.fortnite import EpicAccount, FortniteSnapshot, Playtime
@@ -20,7 +23,7 @@ from app.domain.steam import PublicProfile
 from app.domain.xbox import XboxSnapshot, XboxTitleData
 from app.miniapp import create_web_app
 from app.miniapp import miniapp_server
-from app.persistence.models import Event, Match, Reaction, UserAchievement, utcnow
+from app.persistence.models import Block, Event, Match, Reaction, User, UserAchievement, UserGame, utcnow
 from app.services.application import Services
 from app.services.fixtures import seed_test_profiles
 from app.services.game_accounts import GameAccounts
@@ -44,6 +47,106 @@ async def web_bot(service):
     async with TestClient(TestServer(create_web_app(service, harness.bot))) as client:
         yield client, harness
     await harness.bot.session.close()
+
+
+@contextmanager
+def selected_sql(service):
+    statements = []
+    engine = service.db.engine.sync_engine
+
+    def collect(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", collect)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", collect)
+
+
+async def test_bootstrap_batches_visible_profiles_and_reuses_overlapping_cards(web_bot, service, users, monkeypatch):
+    client, harness = web_bot
+    viewer, mutual, liked, paused, banned, blocked = [await users(i) for i in range(8010, 8016)]
+    await service.xbox.save(mutual.id, XboxSnapshot("99", "Player", utcnow(), [
+        XboxTitleData(17, "Console exclusive", ["XboxOne"], utcnow(), 90),
+    ]), expected=None)
+    now = utcnow()
+    async with service.db.session.begin() as session:
+        first = Match(low_id=viewer.id, high_id=mutual.id)
+        session.add_all([first, Reaction(actor_id=viewer.id, target_id=mutual.id, kind="like", created_at=now)])
+        await session.flush()
+        first_id = first.id
+
+    # The Feed and undo branches are independent of the profile queries under test.
+    monkeypatch.setattr(service.discovery, "feed", AsyncMock(return_value=[]))
+    monkeypatch.setattr(service.discovery, "can_undo_skip", AsyncMock(return_value=False))
+    render = AsyncMock(wraps=service.profiles.public_profile)
+    monkeypatch.setattr(service.profiles, "public_profile", render)
+    auth = signed(harness.bot.token, viewer.telegram_id)
+    path = "/miniapp/api/"
+
+    async def startup():
+        render.reset_mock()
+        with selected_sql(service) as queries:
+            response = await client.get(path + "bootstrap", headers=auth)
+            assert response.status == 200
+            payload = await response.json()
+        assert all("game_accounts.details" not in query and "games.genres" not in query for query in queries)
+        assert sum("FROM game_accounts JOIN game_stats" in query for query in queries) == 1
+        assert sum("JOIN xbox_titles" in query for query in queries) == 1
+        assert all("psn_titles" not in query for query in queries)
+        return payload, len(queries)
+
+    initial, single_count = await startup()
+    assert initial["matches"][0]["profile"] == initial["likes"][0]
+    assert "Console exclusive" in initial["likes"][0]["games"]
+    assert Counter(call.args[0].id for call in render.await_args_list) == {viewer.id: 1, mutual.id: 1}
+
+    async with service.db.session.begin() as session:
+        session.add_all(Reaction(actor_id=viewer.id, target_id=peer.id, kind="like", created_at=now)
+                        for peer in (liked, paused, banned, blocked))
+        session.add_all(Match(low_id=viewer.id, high_id=peer.id) for peer in (paused, banned, blocked))
+        session.add(Block(actor_id=blocked.id, target_id=viewer.id))
+        (await session.get(User, paused.id)).active = False
+        (await session.get(User, banned.id)).banned = True
+
+    expanded, expanded_count = await startup()
+    assert expanded_count == single_count == 9
+    assert [(row["id"], row["profile"]["id"]) for row in expanded["matches"]] == [
+        (first_id, mutual.id), (first_id + 1, paused.id),
+    ]
+    assert [row["id"] for row in expanded["likes"]] == [liked.id, mutual.id]
+    assert Counter(call.args[0].id for call in render.await_args_list) == {
+        viewer.id: 1, mutual.id: 1, liked.id: 1, paused.id: 1,
+    }
+    with selected_sql(service) as queries:
+        me = await (await client.get(path + "me", headers=auth)).json()
+    assert me == expanded["profile"]
+    assert len(queries) == 4 and all("game_stats" not in query for query in queries)
+
+
+async def test_profile_library_projection_and_accounts_response(service, users, steam_library, web_bot):
+    client, harness = web_bot
+    viewer = await users(8020, game_ids=[105600])
+    await steam_library(viewer.id, [{"appid": 570, "name": "Dota 2", "playtime_forever": 120}])
+    async with service.db.session.begin() as session:
+        session.add_all([UserGame(user_id=viewer.id, app_id=548430),
+                         UserGame(user_id=viewer.id, app_id=730, minutes=60)])
+    normal = await service.profiles.public_profile(await service.profiles.user(viewer.id))
+    async with service.profiles.read_view() as session:
+        projected = await service.profiles.profile_viewer(session, viewer.telegram_id)
+        assert {row.app_id for row in projected.games} == {570, 730, 105600}
+    auth = signed(harness.bot.token, viewer.telegram_id)
+    path = "/miniapp/api/"
+    with selected_sql(service) as queries:
+        me = await (await client.get(path + "me", headers=auth)).json()
+    assert all(me[key] == normal[key] for key in ("games", "game_entries", "additional_games", "game_ids"))
+    assert len(queries) == 5 and all("xbox_titles" not in sql and "psn_titles" not in sql for sql in queries)
+    with selected_sql(service) as queries:
+        accounts = await (await client.get(path + "accounts", headers=auth)).json()
+    assert [row["provider"] for row in accounts["connected"]] == ["steam"]
+    assert len(queries) == 2 and all("user_games" not in query and "game_stats" not in query for query in queries)
 
 
 async def test_party_poll_omits_catalog_and_validates_etag_after_change(web_bot, service, users):
@@ -180,6 +283,11 @@ async def test_registration_combines_launchers_and_saves_reported_playtime(servi
             ("ELDEN RING", 12000, None), ("Halo", 9000, None), ("Dota 2", 7200, "Властелин I"),
             ("Astro Bot", None, None),
         ]
+        with selected_sql(service) as queries:
+            draft = await (await client.get(path + "me", headers=auth)).json()
+        assert not draft["registered"] and draft["found"] == found
+        assert draft["linked"] == ["steam", "xbox", "psn"]
+        assert sum("FROM games" in query for query in queries) == 1
         halo_id = found[1]["id"]
         payload = {"name": "Игрок", "age": 25, "bio": "", "game_ids": [halo_id, 1245620],
                    "consent": True, "linked": ["steam", "xbox", "psn"],

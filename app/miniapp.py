@@ -33,10 +33,12 @@ from .miniapp_limits import WEBAPP_USER, http_admission, photo_lane, photo_uploa
 from .overload import bound_provider, optional_admission
 from .provider_telemetry import observed_fetch
 from .persistence.game_stats import account_version
-from .persistence.models import Event
+from .persistence.models import Event, User
 from .services.achievements import achievements_for
 from .services.fixture_catalog import fixture_definitions, fixture_photo
 from .services.game_accounts import GameAccounts, REFRESH_INTERVAL, classify_steam
+from .services.game_labels import read_game_labels
+from .services.profiles import public_profile_rows
 from .telegram.contacts import ContactUnavailable, format_channels, like_contact_error, match_contacts
 from .telegram.ui import MAX_PHOTO_SIZE
 
@@ -235,27 +237,38 @@ def create_web_app(
     if fetch_steam_profile:
         providers = ("steam", *providers)
 
-    async def registration_payload(telegram_id):
+    def registration_draft(telegram_id):
         created_at, steam, links = registration_imports.get(telegram_id, (0, None, None))
         if time.monotonic() - created_at >= 3600:
-            steam, links = None, None
-        games = await profiles.registration_games(asdict(steam) if steam else None, links) if steam or links else []
+            return None, None
+        return steam, links
+
+    def draft_providers(steam, links):
+        return [name for name in providers if (steam if name == "steam" else links and getattr(links, name))]
+
+    async def registration_payload(steam, links, *, catalog=None):
+        games = (await profiles.registration_games(asdict(steam) if steam else None, links, catalog=catalog)
+                 if steam or links else [])
         for game in games:
             game["rank_info"] = rank_entry(game["id"], game["rank"])
-        linked = [name for name in providers if (steam if name == "steam" else links and getattr(links, name))]
-        return {"providers": providers, "found": games, "linked": linked}, steam, links
+        return {"providers": providers, "found": games, "linked": draft_providers(steam, links)}
 
-    async def viewer(request, *, allow_new=False, include_games=True):
+    async def viewer(request, *, allow_new=False, include_games=True, include_accounts=False, profile_session=None):
         if debug:
             if request.headers.get("X-PartyUp-Debug") != "1":
                 raise web.HTTPUnauthorized()
             telegram_id = debug.miniapp_debug_telegram_id
-            user = await profiles.user_by_telegram(telegram_id, include_games=include_games)
-            account = WebAppUser(id=telegram_id, first_name=user.name if user else "Игрок",
-                                 username=user.username if user else None)
         else:
             account = request.get(WEBAPP_USER) or authenticate(request, bot).user
-            user = await profiles.user_by_telegram(account.id, include_games=include_games)
+            telegram_id = account.id
+        if profile_session is None:
+            user = await profiles.user_by_telegram(telegram_id, include_games=include_games,
+                                                   include_accounts=include_accounts)
+        else:
+            user = await profiles.profile_viewer(profile_session, telegram_id)
+        if debug:
+            account = WebAppUser(id=telegram_id, first_name=user.name if user else "Игрок",
+                                 username=user.username if user else None)
         if not user and not allow_new:
             raise web.HTTPForbidden(text="Сначала создай анкету командой /start в боте.")
         if user and (user.banned or user.is_test):
@@ -277,25 +290,32 @@ def create_web_app(
                                            "additional_game_entries", "is_test", "has_photo", "photo_revision")}
 
     def linked_game_accounts(user):
-        return {provider: row for provider, platform in ACCOUNT_PLATFORMS.items()
-                if (row := user.game_account(platform)) is not None}
+        by_platform = {row.platform: row for row in user.accounts}
+        return {provider: by_platform[platform] for provider, platform in ACCOUNT_PLATFORMS.items()
+                if platform in by_platform}
 
-    async def registered_profile(user, *, linked_games=None):
+    async def registered_profile(user, *, linked_games, linked_accounts=None):
         own = await profiles.public_profile(user, linked_games=linked_games)
         return {**card(own), "registered": True, "purpose": user.purpose, "purpose_label": own["purpose_label"],
                 "game_ids": own["game_ids"], "active": user.active,
                 "use_default_avatar": own["use_default_avatar"], "steam_connected": own["steam_connected"],
-                "linked": list(linked_game_accounts(user))}
+                "linked": list(linked_game_accounts(user) if linked_accounts is None else linked_accounts)}
 
-    async def profile_payload(user, account, *, linked_games=None):
-        catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in await profiles.catalog()]
+    async def profile_payload(session, user, account, *, linked_games=None):
+        entries = await profiles.catalog_entries(session)
+        catalog = [{"id": g.app_id, "name": g.name, "aliases": g.aliases or []} for g in entries]
         if user is None:
-            registration, _, _ = await registration_payload(account.id)
+            registration = await registration_payload(*registration_draft(account.id), catalog=entries)
             return {"registered": False, "name": account.first_name, "catalog": catalog, **registration}
+        if linked_games is None:
+            linked_games = (await read_game_labels(session, (user,)))[user.id]
         return {**await registered_profile(user, linked_games=linked_games), "catalog": catalog}
 
     async def me(request):
-        return web.json_response(await profile_payload(*await viewer(request, allow_new=True)))
+        async with profiles.read_view() as session:
+            user, account = await viewer(request, allow_new=True, profile_session=session)
+            profile = await profile_payload(session, user, account)
+        return web.json_response(profile)
 
     async def account_identity(request):
         identity = (await body(request)).get("identity")
@@ -322,13 +342,13 @@ def create_web_app(
                     account_attempts.popitem(last=False)
 
     async def import_registration_account(request):
-        user, account = await viewer(request, allow_new=True)
+        user, account = await viewer(request, allow_new=True, include_games=False)
         provider = request.match_info["provider"]
         if user or provider not in providers:
             raise web.HTTPNotFound()
         identity = await account_identity(request)
         with account_operation(account.id, provider):
-            _, steam, prior_links = await registration_payload(account.id)
+            steam, prior_links = registration_draft(account.id)
             links = prior_links.model_copy(deep=True) if prior_links else GameLinksDraft()
             if provider == "steam":
                 previous = steam
@@ -342,11 +362,10 @@ def create_web_app(
             registration_imports.move_to_end(account.id)
             if len(registration_imports) > 256:
                 registration_imports.popitem(last=False)
-            registration, _, _ = await registration_payload(account.id)
+            registration = await registration_payload(steam, links)
             return web.json_response({**registration, "missing": missing})
 
-    def game_accounts_payload(user):
-        linked = linked_game_accounts(user)
+    def game_accounts_payload(linked):
         connected = [{"provider": provider, "identity": row.display_name or row.external_account_id,
                       "checked_at": row.checked_at.replace(tzinfo=timezone.utc).isoformat()
                       if row.checked_at else None, "manageable": provider in providers}
@@ -354,8 +373,8 @@ def create_web_app(
         return {"connected": connected, "available": [name for name in providers if name not in linked]}
 
     async def game_accounts(request):
-        user, _ = await viewer(request)
-        return web.json_response(game_accounts_payload(user))
+        user, _ = await viewer(request, include_games=False, include_accounts=True)
+        return web.json_response(game_accounts_payload(linked_game_accounts(user)))
 
     async def sync_steam_account(user, identity, *, refresh):
         interval = timedelta(minutes=1) if user.steam_import_status == "profile_only" else REFRESH_INTERVAL
@@ -366,10 +385,12 @@ def create_web_app(
             user.id, snapshot, expected_steam_id=user.steam_id if refresh else None,
             expected=account_version(user.game_account("steam")),
         )
+        if not accounts.fetchers.keys() & {"faceit", "deadlock"}:
+            return []
         return await accounts.sync_steam(await profiles.user(user.id))
 
     async def manage_game_account(request):
-        user, account = await viewer(request)
+        user, account = await viewer(request, include_games=False, include_accounts=True)
         provider = request.match_info["provider"]
         deleting = request.method == "DELETE"
         refresh = request.method == "POST"
@@ -395,7 +416,7 @@ def create_web_app(
                 url = f"https://steamcommunity.com/profiles/{user.steam_id}" if refresh else identity
                 missing = await sync_steam_account(user, url, refresh=refresh)
             elif refresh:
-                row = (await accounts.connected(user)).get(provider)
+                row = await accounts.connected_account(user, provider)
                 if row is None:
                     raise DomainError("Статистика отсутствует. Попробуй переподключить аккаунт.")
                 missing = await accounts.refresh(user, provider, row)
@@ -403,10 +424,15 @@ def create_web_app(
                 missing = await accounts.link(user, provider, accounts.parse_identity(provider, identity))
             if not deleting:
                 message = "Статистика проверена." if refresh else "Аккаунт изменён." if linked else "Аккаунт подключён."
-            updated = await profiles.user(user.id)
-            if updated is None or updated.banned:
-                raise web.HTTPForbidden(text="Анкета недоступна.")
-            return web.json_response({**game_accounts_payload(updated), "profile": await registered_profile(updated),
+            async with profiles.read_view() as session:
+                updated = await session.scalar(public_profile_rows().where(User.id == user.id))
+                if updated is None or updated.banned:
+                    raise web.HTTPForbidden(text="Анкета недоступна.")
+                linked = linked_game_accounts(updated)
+                labels = await read_game_labels(session, (updated,))
+                profile = await registered_profile(updated, linked_accounts=linked, linked_games=labels[updated.id])
+                payload = game_accounts_payload(linked)
+            return web.json_response({**payload, "profile": profile,
                                       "message": message, "missing": missing})
 
     def test_feed(user):
@@ -432,13 +458,20 @@ def create_web_app(
         return await discovery.can_undo_skip(user.id, test_only=test_feed(user))
 
     async def bootstrap(request):
-        user, account = await viewer(request, allow_new=True)
-        labels, matches, likes = await discovery.bootstrap_profiles(user) if user else (None, [], [])
+        async with profiles.read_view() as session:
+            user, account = await viewer(request, allow_new=True, profile_session=session)
+            labels, matches, likes = await discovery.bootstrap_profiles(session, user) if user else (None, [], [])
+            profile = await profile_payload(session, user, account, linked_games=labels)
+        cards = {row["id"]: card(row) for row in likes}
+        for match in matches:
+            row = match["profile"]
+            if row["id"] not in cards:
+                cards[row["id"]] = card(row)
         return web.json_response({
-            "profile": await profile_payload(user, account, linked_games=labels),
+            "profile": profile,
             "feed": await feed_cards(user) if user else [],
-            "matches": [{"id": match["id"], "profile": card(match["profile"])} for match in matches],
-            "likes": [card(row) for row in likes],
+            "matches": [{"id": match["id"], "profile": cards[match["profile"]["id"]]} for match in matches],
+            "likes": [cards[row["id"]] for row in likes],
             "can_undo": await can_undo(user) if user else False,
             "features": {"discord": discord_enabled},
         })
@@ -470,8 +503,8 @@ def create_web_app(
                 raise web.HTTPBadRequest(text="Проверь часы выбранных игр.")
             for value in reported_playtime.values():
                 ReportedPlaytime.model_validate(value)
-            registration, steam, links = await registration_payload(account.id)
-            if linked and linked != registration["linked"]:
+            steam, links = registration_draft(account.id)
+            if linked and linked != draft_providers(steam, links):
                 raise web.HTTPConflict(text="Данные импорта изменились. Обнови анкету и проверь аккаунты.")
             discord_identity = None
             if discord_enabled:
@@ -493,7 +526,7 @@ def create_web_app(
         return web.json_response({"saved": True})
 
     async def update_photo(request):
-        user, _ = await viewer(request)
+        user, _ = await viewer(request, include_games=False)
         if request.method == "DELETE":
             await profiles.set_photo(user.id, None, use_default_avatar=True)
         else:

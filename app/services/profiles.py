@@ -1,10 +1,11 @@
+from contextlib import nullcontext
 from dataclasses import asdict
 from hashlib import sha256
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import async_object_session
-from sqlalchemy.orm import raiseload, selectinload
+from sqlalchemy.orm import load_only, raiseload, selectinload
 
 from app.domain.dota import DOTA_APP_ID
 from app.domain.errors import DomainError
@@ -14,7 +15,7 @@ from app.domain.matching import CARD_GAME_LIMIT, steam_card_game_ids
 from app.domain.profiles import PHOTO_UNCHANGED, PURPOSES, ProfileInput
 from app.domain.registration_games import CONSOLE_GAME_ID_BASE, ReportedPlaytime, registration_games
 from app.domain.steam import CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID
-from app.persistence.models import FSMRecord, Game, User, UserGame, utcnow
+from app.persistence.models import FSMRecord, Game, GameAccount, User, UserGame, utcnow
 from app.persistence.transactions import lock_key, retry_transaction
 
 from .deadlock import DeadlockProfiles
@@ -27,20 +28,59 @@ from .pubg import PubgProfiles
 from .riot import RiotProfiles
 from .xbox import XboxProfiles
 
+STEAM_CARD_GAMES = (DOTA_APP_ID, CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID)
+PROFILE_ACCOUNT_COLUMNS = (GameAccount.platform, GameAccount.external_account_id, GameAccount.status,
+                           GameAccount.display_name, GameAccount.checked_at)
+
+
+def public_profile_rows():
+    return select(User).options(
+        raiseload("*"),
+        load_only(User.id, User.telegram_id, User.username, User.name, User.age, User.is_test, User.banned,
+                  User.gender, User.looking_for, User.age_min, User.age_max, User.purpose, User.timezone,
+                  User.start_hour, User.end_hour, User.schedule_set, User.bio, User.language, User.active,
+                  User.use_default_avatar, User.photo_file_id, User.test_photo_override, raiseload=True),
+        selectinload(User.games.and_(or_(
+            UserGame.selected, UserGame.imported, UserGame.dota_match_minutes != 0,
+            UserGame.app_id.in_(STEAM_CARD_GAMES) & or_(UserGame.minutes != 0, UserGame.recent_minutes != 0),
+        ))).load_only(
+            UserGame.app_id, UserGame.minutes, UserGame.recent_minutes, UserGame.dota_match_minutes,
+            UserGame.selected, UserGame.imported, raiseload=True,
+        ).joinedload(UserGame.game).load_only(Game.name, raiseload=True),
+        selectinload(User.accounts).load_only(*PROFILE_ACCOUNT_COLUMNS, raiseload=True),
+    )
+
 
 class ProfileService:
     def __init__(self, db, steam, contacts=None):
         self.db = db
         self.steam = steam
         self.contacts = contacts
+        self.read_engine = db.engine.execution_options(isolation_level="REPEATABLE READ")
 
     async def catalog(self):
         return await self.db.catalog()
 
-    async def user_by_telegram(self, telegram_id: int, *, include_games=True):
+    async def catalog_entries(self, session=None):
+        async with self.db.session() if session is None else nullcontext(session) as session:
+            return (await session.execute(select(Game.app_id, Game.name, Game.aliases).order_by(Game.name))).all()
+
+    def read_view(self):
+        # Checkout remains lazy so HTTP authentication can finish before the first query.
+        return self.db.session(bind=self.read_engine)
+
+    @staticmethod
+    async def profile_viewer(session, telegram_id):
+        return await session.scalar(public_profile_rows().where(User.telegram_id == telegram_id))
+
+    async def user_by_telegram(self, telegram_id: int, *, include_games=True, include_accounts=False):
         async with self.db.session() as session:
             query = select(User).where(User.telegram_id == telegram_id)
-            return await session.scalar(query if include_games else query.options(raiseload("*")))
+            if not include_games:
+                query = query.options(raiseload("*"))
+                if include_accounts:
+                    query = query.options(selectinload(User.accounts).load_only(*PROFILE_ACCOUNT_COLUMNS, raiseload=True))
+            return await session.scalar(query)
 
     async def user(self, user_id: int):
         async with self.db.session() as session:
@@ -191,8 +231,10 @@ class ProfileService:
                     entry.playtime_level = playtime.level
             return user.id
 
-    async def registration_games(self, steam, links=None):
-        return registration_games(await self.catalog(), steam or {}, links or GameLinksDraft())
+    async def registration_games(self, steam, links=None, *, catalog=None):
+        if catalog is None:
+            catalog = await self.catalog_entries()
+        return registration_games(catalog, steam or {}, links or GameLinksDraft())
 
     async def update_telegram_account(self, telegram_id, username, *, share_username=None):
         async with self.db.session.begin() as session:
@@ -215,7 +257,7 @@ class ProfileService:
     async def set_photo(self, user_id: int, file_id: str | None, *, use_default_avatar=False):
         self.validate_photo(file_id)
         async with self.db.session.begin() as session:
-            user = await session.get(User, user_id, with_for_update=True)
+            user = await session.get(User, user_id, with_for_update=True, options=(raiseload("*"),))
             if not user or user.banned:
                 raise DomainError("Анкета недоступна")
             user.photo_file_id = file_id
@@ -250,17 +292,24 @@ class ProfileService:
             else:
                 async with self.db.session() as session:
                     linked_games = (await read_game_labels(session, refresh_ids=(user.id,)))[user.id]
-        selected = sorted((entry for entry in user.games if entry.selected), key=lambda entry: entry.app_id)
-        imported = [entry for entry in user.games if entry.imported]
-        automatic = [entry for entry in user.games if entry.imported or entry.dota_match_minutes]
-        highlights = steam_card_game_ids(
-            (entry.app_id, entry.effective_minutes, entry.recent_minutes) for entry in automatic
-        )
-        entries = {entry.app_id: entry for entry in user.games}
+        selected, automatic, entries = [], [], {}
+        imported_count, dota_estimate = 0, False
+        for entry in user.games:
+            entries[entry.app_id] = entry
+            if entry.selected:
+                selected.append(entry)
+            if entry.imported or entry.dota_match_minutes:
+                automatic.append((entry.app_id, entry.effective_minutes, entry.recent_minutes))
+                imported_count += entry.imported
+                dota_estimate |= bool(entry.dota_match_minutes and not entry.minutes)
+        selected.sort(key=lambda entry: entry.app_id)
+        highlights = steam_card_game_ids(automatic)
         card_games = [entries[app_id] for app_id in highlights] or selected[:CARD_GAME_LIMIT]
         visible = {entry.app_id: game_entry(entry.app_id, entry.game.name) for entry in card_games}
-        if user.steam_id:
-            for app_id in (DOTA_APP_ID, CS2_APP_ID, DEADLOCK_APP_ID, PUBG_APP_ID):
+        steam = user.game_account("steam")
+        steam_connected = bool(steam and steam.external_account_id)
+        if steam_connected:
+            for app_id in STEAM_CARD_GAMES:
                 entry = entries.get(app_id)
                 if entry and app_id not in visible and (entry.effective_minutes or entry.recent_minutes):
                     visible[app_id] = game_entry(app_id, entry.game.name)
@@ -295,10 +344,10 @@ class ProfileService:
             "use_default_avatar": user.use_default_avatar,
             "has_photo": bool(user.photo_file_id or user.use_default_avatar or (user.is_test and not user.test_photo_override and fixture_photo(user.telegram_id))),
             "photo_revision": sha256(user.photo_file_id.encode()).hexdigest()[:16] if user.photo_file_id else None,
-            "steam_connected": bool(user.steam_id),
-            "steam_import_status": user.steam_import_status,
-            "steam_game_count": len(imported),
-            "dota_match_estimate": any(item.dota_match_minutes and not item.minutes for item in automatic),
+            "steam_connected": steam_connected,
+            "steam_import_status": steam.status if steam else "not_loaded",
+            "steam_game_count": imported_count,
+            "dota_match_estimate": dota_estimate,
             "game_ids": [entry.app_id for entry in selected],
             "games": [f"{game['name']} ({game['rank']['label']})" if game["rank"] else game["name"]
                       for game in visible.values()],
