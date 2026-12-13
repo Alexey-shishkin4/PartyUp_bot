@@ -5,20 +5,22 @@ import json
 import os
 import random
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from sqlalchemy import insert, select, text
+from sqlalchemy import DateTime, insert, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.domain.party_search import GAME_IDS
 from app.persistence.database import Database
 from app.persistence.models import (
-    Event, Game, GameAccount, GameStats, Match, PartyLobby, PartyMember, Reaction, User, UserGame, utcnow,
+    Block, Event, Game, GameAccount, GameStats, Match, PartyLobby, PartyMember, Reaction, User, UserGame, utcnow,
 )
 
 BASE = 810_000_000_000
 MARKER = "alttab_load_manifest"
+DATASETS = (1000, 10000, 50000, 100000)
+SEEDED_TABLES = (User, UserGame, GameAccount, GameStats, Block, Reaction, Match, Event, PartyLobby, PartyMember)
 
 
 class DatasetError(RuntimeError):
@@ -41,8 +43,8 @@ def schema_name(value):
     return value
 
 
-def scoped_db(schema):
-    return Database(database_url().update_query_dict({"search_path": schema_name(schema)}))
+def scoped_db(schema, *, settings=None):
+    return Database(database_url().update_query_dict({"search_path": schema_name(schema)}), settings=settings)
 
 
 async def manifest(db, schema):
@@ -76,7 +78,7 @@ def user_row(tg, **extra):
 
 async def seed(db, args):
     rng = random.Random(args.seed)
-    now = utcnow()
+    now = getattr(args, "as_of", None) or utcnow().replace(microsecond=0)
     async with db.session() as s:
         catalog = list(await s.scalars(select(Game.app_id).order_by(Game.app_id)))
     popular = [g for g in GAME_IDS if g in catalog]
@@ -94,7 +96,9 @@ async def seed(db, args):
                        language=rng.choices(["ru", "en"], [90, 10])[0],
                        timezone=rng.choice(["Europe/Moscow", "Asia/Novosibirsk", "Europe/Berlin"]),
                        start_hour=rng.randint(16, 20), end_hour=rng.randint(21, 24),
-                       last_active=now - timedelta(hours=rng.randint(0, 24 * 45)),
+                       last_active=now - timedelta(hours=min(24 * 45, int(rng.expovariate(1 / 150)))),
+                       consent_at=now - timedelta(days=60),
+                       notify_new_profiles=i % 41 == 0,
                        active=rng.random() >= .08)
             # Keep the first pool of users active, compatible and as load actors.
             if i < args.actors:
@@ -110,7 +114,8 @@ async def seed(db, args):
                 choices = set(rng.sample(popular, min(3, len(popular))))
                 if len(choices) > args.games:
                     choices = set(rng.sample(sorted(choices), args.games))
-                needed = min(args.games, len(catalog)) - len(choices)
+                library_size = round(args.games * rng.lognormvariate(0, .8)) if linked else rng.randint(1, 8)
+                needed = max(0, min(max(args.games * 4, 3), library_size, len(catalog)) - len(choices))
                 # Sample a little extra; the initial popular set is at most three games.
                 extra = [g for g in rng.sample(catalog, min(len(catalog), needed + len(choices))) if g not in choices]
                 choices.update(extra[:needed])
@@ -137,7 +142,8 @@ async def seed(db, args):
                 await s.execute(insert(UserGame), libraries)
             library_count += len(libraries)
             if accounts:
-                linked_rows = (await s.execute(insert(GameAccount).returning(GameAccount.id, GameAccount.platform), accounts)).all()
+                linked_rows = (await s.execute(insert(GameAccount).returning(
+                    GameAccount.id, GameAccount.platform, sort_by_parameter_order=True), accounts)).all()
                 stats = []
                 for aid, platform in linked_rows:
                     if platform == "faceit":
@@ -158,7 +164,8 @@ async def seed(db, args):
         for offset in range(0, len(background), args.batch):
             reactions, matches, events = [], [], []
             for uid in background[offset:offset+args.batch]:
-                for other in rng.sample(background, min(args.reactions+1, len(background))):
+                activity = min(100, int(args.reactions * rng.lognormvariate(-.25, .7)))
+                for other in rng.sample(background, min(activity, len(background))):
                     if uid >= other:
                         continue
                     mutual = rng.random() < .15
@@ -193,7 +200,9 @@ async def seed(db, args):
     lobby_count = 0
     if args.lobbies:
         async with db.session() as s:
-            eligible = list(await s.scalars(select(User.id).where(User.telegram_id >= BASE + args.actors, User.telegram_id < BASE + args.users, User.active.is_(True))))
+            eligible = list(await s.scalars(select(User.id).where(
+                User.telegram_id >= BASE + args.actors, User.telegram_id < BASE + args.users, User.active.is_(True),
+            ).order_by(User.id)))
         rng.shuffle(eligible)
         if len(eligible) < 2 * args.lobbies:
             raise ValueError("Not enough active synthetic users for requested lobbies")
@@ -207,16 +216,31 @@ async def seed(db, args):
                 group = [(leader,1)]
                 if capacity > 2 and rng.random() < .65:
                     group.append((peer,rng.randint(1,capacity-2)))
-                lobby_rows.append(dict(leader_id=leader,game_id=rng.choice(popular),capacity=capacity,
-                                       description="Synthetic open lobby",expires_at=now+timedelta(hours=24)))
+                lobby_rows.append(dict(leader_id=leader,game_id=rng.choices(
+                    popular, weights=[1 / (1 + p / 4) for p in range(len(popular))])[0], capacity=capacity,
+                    description="Synthetic open lobby", expires_at=now+timedelta(minutes=rng.randint(10, 60))))
                 member_groups.append(group)
             async with db.session.begin() as s:
                 ids = list(await s.scalars(insert(PartyLobby).returning(PartyLobby.id, sort_by_parameter_order=True),lobby_rows))
                 await s.execute(insert(PartyMember), [dict(user_id=uid,lobby_id=lid,seats=seats,joined_at=now)
                                                        for lid,group in zip(ids,member_groups) for uid,seats in group])
             lobby_count += size
+    blocks_per_user = getattr(args, "blocks_per_user", 0)
+    block_count = 0
+    for offset in range(0, len(all_ids), args.batch):
+        blocks = []
+        for uid in all_ids[offset:offset+args.batch]:
+            count = min(100, int(blocks_per_user * rng.lognormvariate(-.45, .95))) if blocks_per_user else 0
+            peers = [other for other in rng.sample(background, min(count + 1, len(background))) if other != uid] if count else []
+            blocks.extend(dict(actor_id=uid, target_id=other) for other in peers[:count])
+        if blocks:
+            async with db.session.begin() as s:
+                await s.execute(insert(Block), blocks)
+            block_count += len(blocks)
     data = dict(users=args.users, actors=args.actors, games=args.games, library_rows=library_count,
-                accounts=account_count, stats=stats_count, lobbies=lobby_count, seed=args.seed)
+                accounts=account_count, stats=stats_count, lobbies=lobby_count, seed=args.seed,
+                blocks=block_count, blocks_per_user=blocks_per_user, reactions=args.reactions, batch=args.batch,
+                as_of=now.isoformat(), owner=getattr(args, "owner", None))
     async with db.engine.begin() as c:
         await c.execute(text(f"CREATE TABLE {MARKER} (data jsonb NOT NULL)"))
         await c.execute(text(f"INSERT INTO {MARKER} VALUES (CAST(:data AS jsonb))"), {"data":json.dumps(data)})
@@ -224,7 +248,38 @@ async def seed(db, args):
     return data
 
 
-async def main(args):
+async def clone_seed(db, args):
+    source, source_owner = args.snapshot
+    source = schema_name(source)
+    origin = scoped_db(source)
+    try:
+        data = await manifest(origin, source)
+    finally:
+        await origin.engine.dispose()
+    if data.get("owner") != source_owner or not source_owner or source == args.schema:
+        raise DatasetError("Benchmark snapshot has no matching ownership token")
+    now = args.as_of or utcnow().replace(microsecond=0)
+    delta = now - datetime.fromisoformat(data["as_of"])
+    copied = {**data, "owner": args.owner, "as_of": now.isoformat()}
+    async with db.engine.begin() as conn:
+        for model in SEEDED_TABLES:
+            table = model.__table__
+            names = [f'"{column.name}"' for column in table.columns]
+            selected = [f"{name} + CAST(:delta AS interval)" if isinstance(column.type, DateTime) else name
+                        for column, name in zip(table.columns, names)]
+            target = f'"{args.schema}"."{table.name}"'
+            await conn.execute(text(f"INSERT INTO {target} ({', '.join(names)}) SELECT {', '.join(selected)} "
+                                    f'FROM "{source}"."{table.name}"'), {"delta": delta})
+            if "id" in table.c and table.c.id.autoincrement is not False and table.c.id.primary_key:
+                await conn.execute(text(f"SELECT setval(pg_get_serial_sequence(:target, 'id'), COALESCE(max(id), 1), "
+                                        f"max(id) IS NOT NULL) FROM {target}"), {"target": target})
+            await conn.execute(text(f"ANALYZE {target}"))
+        await conn.execute(text(f"CREATE TABLE {MARKER} (data jsonb NOT NULL)"))
+        await conn.execute(text(f"INSERT INTO {MARKER} VALUES (CAST(:data AS jsonb))"), {"data": json.dumps(copied)})
+    return copied
+
+
+async def create_dataset(args):
     root = Database(database_url())
     db = scoped_db(args.schema)
     created = False
@@ -233,8 +288,8 @@ async def main(args):
             await c.execute(CreateSchema(args.schema))
         created = True
         await db.initialize()
-        data = await seed(db,args)
-        print(json.dumps({"schema":args.schema,**data},indent=2))
+        data = await clone_seed(db, args) if getattr(args, "snapshot", None) else await seed(db, args)
+        return data
     except BaseException:
         if created:
             await db.engine.dispose()
@@ -246,6 +301,32 @@ async def main(args):
         await root.engine.dispose()
 
 
+async def cleanup_dataset(schema, owner):
+    if not owner:
+        raise DatasetError("Cleanup requires the benchmark run's ownership token")
+    schema = schema_name(schema)
+    db = scoped_db(schema)
+    try:
+        async with db.engine.begin() as conn:
+            active, marker = (await conn.execute(text("SELECT current_schema(), to_regclass(:marker)"),
+                                                 {"marker": f"{schema}.{MARKER}"})).one()
+            if active != schema or marker is None:
+                raise DatasetError("Refusing cleanup of a schema without its benchmark manifest")
+            data = await conn.scalar(text(f"SELECT data FROM {MARKER} FOR UPDATE"))
+            if not isinstance(data, dict) or data.get("owner") != owner:
+                raise DatasetError("Refusing cleanup of a schema owned by another run")
+            await conn.execute(DropSchema(schema, cascade=True))
+    finally:
+        await db.engine.dispose()
+
+
+def as_of(value):
+    try:
+        return datetime.fromisoformat(value).replace(microsecond=0, tzinfo=None)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Use a UTC ISO date/time") from exc
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--schema",type=schema_name,required=True)
@@ -254,10 +335,12 @@ if __name__ == "__main__":
     p.add_argument("--games",type=int,default=30)
     p.add_argument("--lobbies",type=int,default=100)
     p.add_argument("--reactions",type=int,default=10)
+    p.add_argument("--blocks-per-user",type=int,default=10)
     p.add_argument("--batch",type=int,default=500)
     p.add_argument("--seed",type=int,default=42)
+    p.add_argument("--as-of",type=as_of)
     a=p.parse_args()
     if not (10<=a.users<=100000 and 1<=a.actors<a.users and 1<=a.games<=500 and 0<=a.reactions<=100
-            and 1<=a.batch<=1000 and 0<=a.lobbies<=(a.users-a.actors)*.4):
+            and 0<=a.blocks_per_user<=100 and 1<=a.batch<=1000 and 0<=a.lobbies<=(a.users-a.actors)*.4):
         p.error("Invalid dataset size; leave enough users for lobby members")
-    asyncio.run(main(a))
+    print(json.dumps({"schema": a.schema, **asyncio.run(create_dataset(a))}, indent=2))

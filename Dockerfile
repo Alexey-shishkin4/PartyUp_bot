@@ -4,7 +4,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project --no-python-downloads
 
-FROM python:3.12-slim
+FROM python:3.12-slim AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 RUN useradd --create-home appuser
@@ -17,3 +17,8 @@ COPY migrations ./migrations
 COPY licenses ./licenses
 USER appuser
 CMD ["/app/.venv/bin/python", "-m", "app"]
+
+FROM runtime AS benchmark
+COPY scripts ./scripts
+
+FROM runtime AS production

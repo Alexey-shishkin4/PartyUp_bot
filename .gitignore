@@ -11,3 +11,8 @@ __pycache__/
 /xbox-auth/
 benchmarks/
 /monitoring/secrets/
+
+# Local Stage 5.5.1 artifacts
+/run_stage551.sh
+/stage551-followup.zip
+/file.txt

@@ -102,22 +102,23 @@ class GameAccounts:
     async def connected(self, user):
         linked = {}
         for name in self.fetchers:
-            if name == "riot":
-                entries = await self.riot_entries(user.id)
-                row = max((row for row in entries.values() if row), key=lambda row: row.checked_at, default=None)
-            elif name == "deadlock":
-                row = await self.services.deadlock.get(user.id, user.steam_id) if user.steam_id else None
-            elif name == "psn":
-                row = user.game_account("psn")
-            else:
-                row = await getattr(self.services, name).get(user.id)
-            if row:
+            if row := await self.connected_account(user, name):
                 linked[name] = row
         for name in ("xbox", "psn"):
             account = user.game_account(name)
             if name not in self.fetchers and account:
                 linked[name] = account
         return linked
+
+    async def connected_account(self, user, name):
+        if name == "riot":
+            entries = await self.riot_entries(user.id)
+            return max((row for row in entries.values() if row), key=lambda row: row.checked_at, default=None)
+        if name == "deadlock":
+            return await self.services.deadlock.get(user.id, user.steam_id) if user.steam_id else None
+        if name == "psn":
+            return user.game_account("psn")
+        return await getattr(self.services, name).get(user.id)
 
     async def riot_entries(self, user_id):
         return {game: await self.services.riot.get(user_id, game) for game in RiotGame}

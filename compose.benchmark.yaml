@@ -1,0 +1,58 @@
+services:
+  bench-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: alttab_bench
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: benchmark-only
+    volumes:
+      - benchmark-data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, bench, -d, alttab_bench]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  driver:
+    build:
+      context: .
+      target: benchmark
+    environment:
+      PARTYUP_BENCH_DATABASE_URL: postgresql+asyncpg://bench:benchmark-only@127.0.0.1:5432/alttab_bench
+      ALTTAB_BENCH_COMMIT: ${ALTTAB_BENCH_COMMIT:-unknown}
+      ALTTAB_BENCH_DIRTY: ${ALTTAB_BENCH_DIRTY:-0}
+    command: [sleep, infinity]
+    network_mode: service:bench-db
+    depends_on:
+      bench-db:
+        condition: service_healthy
+  prometheus:
+    image: prom/prometheus:v3.13.4
+    network_mode: service:bench-db
+    depends_on:
+      bench-db:
+        condition: service_healthy
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        cat >/tmp/benchmark.yml <<'YAML'
+        global:
+          scrape_interval: 1s
+          scrape_timeout: 500ms
+        scrape_configs:
+          - job_name: alttab
+            static_configs:
+              - targets: ['127.0.0.1:9464']
+        YAML
+        exec /bin/prometheus --config.file=/tmp/benchmark.yml --storage.tsdb.path=/prometheus
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:9090/-/ready]
+      interval: 1s
+      timeout: 3s
+      retries: 20
+
+networks:
+  default:
+    internal: true
+
+volumes:
+  benchmark-data:
