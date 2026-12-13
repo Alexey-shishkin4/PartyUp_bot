@@ -217,7 +217,13 @@ async def test_sky_follows_local_time_and_scene_controls_persist():
             await expect(page.locator("html")).to_have_attribute("data-sky-period", "day")
             await expect(page.locator("#sky-stars")).to_have_css("opacity", "0")
             await expect(page.locator("#sky-stars i").first).to_be_hidden()
-            await expect(page.locator(".city-windows-night")).to_have_css("opacity", "0")
+            async def check_night_windows(opacity):
+                for layer in (".city-track", ".tower-windows"):
+                    windows = page.locator(f"{layer} > .city-windows-night")
+                    await expect(windows).to_have_attribute("d", re.compile(".+"))
+                    await expect(windows).to_have_css("opacity", opacity)
+
+            await check_night_windows("0")
             sun = page.locator("#sky-sun")
             await expect(sun).to_have_css("opacity", "0.83")
             scatter = page.locator(".night-sky .sun-scatter")
@@ -318,7 +324,7 @@ async def test_sky_follows_local_time_and_scene_controls_persist():
             await expect(page.locator("html")).to_have_attribute("data-sky-period", "night")
             await expect(page.locator("#sky-stars")).to_have_css("opacity", "1")
             await expect(page.locator("#sky-stars i").first).to_be_visible()
-            await expect(page.locator(".city-windows-night")).to_have_css("opacity", "1")
+            await check_night_windows("1")
             await expect(sun).to_have_css("opacity", "0")
             await expect(scatter).to_have_css("opacity", "0")
             assert (await sun.bounding_box())["y"] > skyline["y"] + skyline["height"]
@@ -338,7 +344,7 @@ async def test_sky_follows_local_time_and_scene_controls_persist():
                 if minutes == 360:
                     sunrise = await sun.bounding_box()
                 elif minutes == 720:
-                    await expect(page.locator(".city-windows-night")).to_have_css("opacity", "0")
+                    await check_night_windows("0")
                 else:
                     sunset = await sun.bounding_box()
             assert sunrise["x"] == high_sun["x"] == sunset["x"]
@@ -357,7 +363,7 @@ async def test_sky_follows_local_time_and_scene_controls_persist():
             }""")
             await page.locator("#sun-time-auto").click()
             await expect(page.locator("#scene-local-time")).to_have_text("Ночь · 00:00")
-            await expect(page.locator(".city-windows-night")).to_have_css("opacity", "1")
+            await check_night_windows("1")
             await page.locator("#background-dots").uncheck()
             await expect(page.locator("body")).to_have_css("background-image", "none")
             shape_interval = page.locator("#cloud-shape-interval")

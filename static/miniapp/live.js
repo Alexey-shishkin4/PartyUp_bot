@@ -27,6 +27,7 @@ let draftPhotoUrl;
 let draftPhoto;
 let upcoming;
 let matchRender = 0;
+let knownMatches;
 let outgoingLikes = [];
 let feedArrival;
 let achievementAt = 0;
@@ -360,6 +361,10 @@ async function showContact(slot, id) {
 }
 
 async function renderMatches(matches) {
+  if (knownMatches && matches.some(match => !knownMatches.has(match.id))) {
+    document.dispatchEvent(new Event("mutual-match"));
+  }
+  knownMatches = new Set(matches.map(match => match.id));
   const version = ++matchRender;
   el("match-empty").hidden = matches.length > 0;
   el("mutual-count").textContent = matches.length;
@@ -640,6 +645,7 @@ function react(kind, animation) {
     el("undo-button").hidden = !can_undo;
     void renderQueue(feed);
     if (matched) {
+      knownMatches?.add(match_id);
       void api("matches").then(renderMatches).catch(error => { el("status").textContent = error.message; });
       el("match-message").textContent = "У вас с игроком «" + name + "» взаимная симпатия.";
       showMutualPictures(photos.get(el("own-photo"))?.blob, likedPhoto);

@@ -130,7 +130,8 @@ body::before {
 .city-windows-evening { opacity: clamp(0, calc((var(--sky-darkness) - .20) * 2), 1); }
 .city-windows-night { opacity: clamp(0, calc((var(--sky-darkness) - .59) * 2.45), 1); }
 .city-windows-live, .city-heart { opacity: 0; }
-.city-heart { fill: var(--mint); stroke: var(--nav); stroke-width: 1; paint-order: stroke; }
+:root[data-city-match] .tower-windows { opacity: 0; }
+.city-heart { fill: var(--mint); filter: drop-shadow(0 0 2px var(--mint)); }
 :root[data-city-match] .city-heart { opacity: 1; }
 :root[data-city-match] #mutual::backdrop {
   --skyline-top: calc(100% - var(--city-match-inset));

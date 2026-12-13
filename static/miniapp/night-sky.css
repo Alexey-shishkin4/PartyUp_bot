@@ -281,6 +281,7 @@ body {
 nav { background: var(--nav); border-top: 0; }
 .city-distant { fill: color-mix(in srgb, var(--bg) 84%, var(--arcade-signal)); }
 .city-walls { fill: color-mix(in srgb, var(--nav) 32%, var(--arcade-signal)); }
+.city-facades { fill: var(--detail-light, var(--ink)); opacity: .08; }
 .city-windows { fill: color-mix(in srgb, var(--detail-light, var(--ink)) 74%, var(--arcade-signal)); }
 nav button {
   height: 54px;
