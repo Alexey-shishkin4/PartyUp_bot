@@ -41,7 +41,7 @@
       const top = aboveGround(h);
       rect(walls, x, top, w, ground - top);
       if (style === 0) rect(walls, x + 3, top - 2, w - 6, 2);
-      if (style === 1) rect(walls, x + Math.floor(w / 2), top - 4, 2, 4);
+      if (style === 1 && w >= 5) rect(walls, x + Math.floor((w - 2) / 2), top - 4, 2, 4);
       for (let y = top + 4; y <= ground - 3; y += 5) {
         for (let dx = 3; dx < w - 3; dx += 5) {
           const chance = (Math.imul(x + dx, 139) ^ Math.imul(y, 317)) >>> 0;
@@ -65,12 +65,17 @@
       for (let x = left; x < right;) {
         const w = Math.min(Math.round((7 + pick(15)) * streetScale), right - x);
         const top = aboveGround(13 + pick(15));
-        if (x + w <= bridgeStart || x >= bridgeStart + bridgeWidth) rect(distant, x, top, w, ground - top);
+        // Keep the horizon open at every resting position of the parallax layer.
+        const centerDistance = Math.abs((x + w / 2 - width / 2) / (width * farParallax));
+        const fromSun = Math.abs(centerDistance - Math.round(centerDistance)) * width * farParallax;
+        const roof = Math.max(top, aboveGround(3 + fromSun * .31));
+        if (x + w <= bridgeStart || x >= bridgeStart + bridgeWidth) rect(distant, x, roof, w, ground - roof);
         x += w + 1;
       }
       for (let x = left; x < right;) {
         const w = Math.min(Math.round((10 + pick(13)) * streetScale), right - x);
-        building(x, w, 7 + pick(18), pick(4));
+        const fromSun = Math.abs((x + w / 2) % width - width / 2);
+        building(x, w, Math.min(7 + pick(18), 3 + fromSun * .32), pick(4));
         x += w + pick(3) + 1;
       }
     }
@@ -93,7 +98,7 @@
         const deck = aboveGround(7);
         const pier = aboveGround(26);
         const towers = [x + 29, x + w - 29];
-        rect(walls, x, deck, w, 3);
+        rect(walls, x, deck, w, ground - deck);
         for (const tower of towers) {
           rect(walls, tower - 3, pier, 6, ground - pier);
           rect(windows[0], tower - 1, pier + 2, 2, 2);
@@ -111,7 +116,7 @@
       } else {
         building(x + 1, 16, 18, 0);
         building(x + 18, 25, 30, 0);
-        rect(walls, x + 28, aboveGround(36), 2, aboveGround(32) - aboveGround(36));
+        rect(walls, x + 28, aboveGround(36), 2, aboveGround(30) - aboveGround(36));
         building(x + 44, 19, 25, 1);
         building(x + 64, 10, 14, 2);
       }
@@ -125,12 +130,13 @@
         blocks(start, end, index + 1);
         continue;
       }
-      const center = start + Math.round((width - landmarkWidth) / 2);
+      const anchor = [.08, .92, .5, .12][index];
+      const center = start + Math.round((width - landmarkWidth) * anchor);
       blocks(start, center, index * 6 + 8);
       landmark(index, center, landmarkWidth);
       blocks(center + landmarkWidth, end, index * 6 + 11);
     }
-    rect(walls, 0, ground, width * tabs.length, height - ground);
+    rect(walls, 0, ground, width * tabs.length, height - ground + 1);
     distantShape.setAttribute("d", distant.join(""));
     wallShape.setAttribute("d", walls.join(""));
     windowShapes.forEach((shape, index) => shape.setAttribute("d", windows[index].join("")));

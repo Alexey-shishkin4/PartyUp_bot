@@ -139,7 +139,9 @@ const bindSceneSettings = (() => {
       return 24 - shaded;
     });
     frame.firstElementChild.setAttribute("d", cloudPath(top, profile.map(() => 24)));
-    frame.lastElementChild.setAttribute("d", cloudPath(top, lightEdge));
+    frame.children[1].setAttribute("d", cloudPath(top, lightEdge));
+    const rim = top.map((y, i) => Math.min(lightEdge[i], y + (i % 5 === 0 ? 4 : 2)));
+    frame.lastElementChild.setAttribute("d", cloudPath(top, rim));
   }
 
   function makeCloud(variant) {
@@ -149,7 +151,7 @@ const bindSceneSettings = (() => {
     for (let index = 0; index < 2; index++) {
       const frame = document.createElementNS(svgNamespace, "g");
       frame.setAttribute("class", "cloud-frame");
-      for (const layer of ["cloud-shade", "cloud-light"]) {
+      for (const layer of ["cloud-shade", "cloud-light", "cloud-rim"]) {
         const path = document.createElementNS(svgNamespace, "path");
         path.setAttribute("class", layer);
         frame.append(path);
@@ -211,7 +213,7 @@ const bindSceneSettings = (() => {
   motion.addEventListener("change", applyCloudRate);
   new ResizeObserver(([entry]) => fillSky(entry.contentRect.width)).observe(clouds);
   new ResizeObserver(() => {
-    sceneRoot.style.setProperty("--sky-dock-height", nav.offsetHeight + "px");
+    sceneRoot.style.setProperty("--sky-dock-height", nav.getBoundingClientRect().height + "px");
   }).observe(nav);
 
   function applySceneSettings() {

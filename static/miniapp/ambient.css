@@ -16,6 +16,7 @@ body {
   background-size: 5px 7px;
 }
 :root[data-background-plain] body { background-image: none; }
+body:has(#app-settings[open]) :is(main, #card-stack) { overflow: hidden; }
 body::before {
   content: "";
   position: fixed;
@@ -28,7 +29,7 @@ body::before {
 }
 .night-sky {
   --sun-skyline-height: var(--city-height);
-  --sun-size: clamp(72px, 13vw, 132px);
+  --sun-size: clamp(76px, 21vw, 112px);
   position: fixed;
   inset: 0 0 auto;
   height: max(0px, calc(100dvh - var(--sky-dock-gap, 0px) - var(--sky-dock-height, 0px)));
@@ -83,17 +84,17 @@ body::before {
 .drift-cloud-far {
   --cloud-base-width: clamp(70px, 15vw, 155px);
   --cloud-period: 125s;
-  --cloud-opacity: .27;
+  --cloud-opacity: .38;
 }
 .drift-cloud-mid {
   --cloud-base-width: clamp(84px, 21vw, 205px);
   --cloud-period: 92s;
-  --cloud-opacity: .41;
+  --cloud-opacity: .54;
 }
 .drift-cloud-near {
   --cloud-base-width: clamp(111px, 26vw, 270px);
   --cloud-period: 64s;
-  --cloud-opacity: .51;
+  --cloud-opacity: .69;
 }
 .cloud-frame + .cloud-frame { opacity: 0; }
 
@@ -116,7 +117,7 @@ body::before {
 }
 .sky-sun {
   --sun-horizon: calc(var(--sun-skyline-height) * .18 - var(--sun-size) * .2);
-  --sun-rise: calc(var(--sun-skyline-height) * .6 + var(--sun-size) * .34);
+  --sun-rise: calc(var(--sun-skyline-height) * .51 + var(--sun-size) * .34);
   position: absolute;
   left: 50%;
   top: calc(100% - var(--sun-horizon) - var(--sun-altitude, -1) * var(--sun-rise));

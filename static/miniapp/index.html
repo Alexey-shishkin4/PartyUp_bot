@@ -75,6 +75,9 @@
       <path fill="currentColor" d="M9 5h7v2h8V5h7v3h3v4h3v6h2v8h-3v3h-5v-3h-3v-4H12v4H9v3H4v-3H1v-8h2v-6h3V8h3z"/>
       <path fill="var(--bg)" d="M10 11h3v4h4v3h-4v4h-3v-4H6v-3h4zm17 1h3v3h-3zm4 4h3v3h-3zm-8 0h3v3h-3zm4 4h3v3h-3z"/>
     </symbol>
+    <symbol id="filled-heart" viewBox="0 0 28 25">
+      <path fill="currentColor" stroke="var(--ink)" stroke-width="1.2" d="M2 5h3V2h6v3h3v3h1V5h3V2h6v3h3v8h-3v3h-3v3h-3v3h-3v2h-1v-2h-3v-3H8v-3H5v-3H2z"/>
+    </symbol>
     <symbol id="pixel-heart" viewBox="0 0 28 25">
       <path fill="none" stroke="currentColor" stroke-width="2" d="M2 5h3V2h6v3h3v3h1V5h3V2h6v3h3v8h-3v3h-3v3h-3v3h-3v2h-1v-2h-3v-3H8v-3H5v-3H2z"/>
     </symbol>
@@ -180,7 +183,7 @@
   </div></header>
   <main>
     <section id="feed">
-      <div class="heading"><svg class="print-star heading-icon" aria-hidden="true"><use href="#pixel-pad"/></svg><h1>Найти своих<span>.</span></h1><button class="subtle" id="undo-button" disabled><svg class="icon"><use href="#undo"/></svg>Назад</button></div>
+      <div class="heading"><svg class="print-star heading-icon" aria-hidden="true"><use href="#pixel-pad"/></svg><h1>Тиммейты</h1><button class="subtle" id="undo-button" disabled><svg class="icon"><use href="#undo"/></svg>Назад</button></div>
       <div class="card-stack" id="card-stack" hidden>
         <article id="player" class="player-card" tabindex="0" aria-describedby="swipe-help" hidden>
           <div class="portrait">
@@ -209,19 +212,19 @@
           </div>
         </article>
       </div>
-      <div id="empty" class="panel" hidden><svg class="empty-art" aria-hidden="true" viewBox="0 0 80 64"><use href="#pixel-pad" x="15" y="12" width="50" height="40"/></svg><div><h2>Пока это все игроки</h2><p>«Назад» вернёт последнюю анкету. Новый просмотр сбросит тестовые лайки и взаимности.</p><button class="primary" id="again">Начать заново</button></div></div>
+      <div id="empty" class="panel" hidden><svg class="empty-art" aria-hidden="true" viewBox="0 0 80 64"><path stroke="currentColor" stroke-width="1.5" d="M40 1v9M20 6l5 8M6 17l8 5M1 34h9M60 6l-5 8M74 17l-8 5M79 34h-9"/><use href="#pixel-pad" x="13" y="13" width="54" height="44"/></svg><div><h2>Пока никого нет</h2><p>«Назад» вернёт последнюю анкету. Новый просмотр сбросит тестовые лайки и взаимности.</p><button class="primary" id="again">Начать заново</button></div></div>
     </section>
-    <section id="matches" hidden><div class="heading"><svg class="print-star heading-icon icon" aria-hidden="true"><use href="#heart"/></svg><h1>Взаимности<span>.</span></h1><button id="refresh-matches" class="subtle" hidden>Обновить</button></div>
+    <section id="matches" hidden><div class="heading"><svg class="print-star heading-icon" aria-hidden="true"><use href="#pixel-heart"/></svg><h1>Взаимно</h1><button id="refresh-matches" class="subtle" hidden>Обновить</button></div>
       <div class="segments" aria-label="Симпатии">
         <button type="button" id="view-mutual" aria-pressed="true" aria-controls="mutual-pane">Совпадения <span id="mutual-count" class="segment-count">0</span></button>
         <button type="button" id="view-likes" aria-pressed="false" aria-controls="likes-pane">Мои лайки <span id="likes-count" class="segment-count">0</span></button>
       </div>
       <div id="mutual-pane" class="social-pane">
-        <div class="social-empty" id="match-empty"><svg class="empty-art" aria-hidden="true" viewBox="0 0 100 64"><use href="#pixel-heart" x="5" y="7" width="43" height="38"/><use href="#pixel-heart" x="55" y="23" width="38" height="34"/></svg><h2>Пока без совпадений</h2><p>Когда лайк окажется взаимным, здесь появится контакт игрока.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
+        <div class="social-empty" id="match-empty"><svg class="empty-art" aria-hidden="true" viewBox="0 0 100 64"><use href="#pixel-heart" x="5" y="7" width="43" height="38"/><use href="#pixel-heart" x="55" y="23" width="38" height="34"/></svg><h2>Пока нет взаимностей</h2><p>Когда кто-то ответит на твой лайк, здесь появится его анкета.</p><button type="button" class="primary" data-open-feed><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Продолжить поиск</button></div>
         <ul id="match-list" class="social-list"></ul>
       </div>
       <div id="likes-pane" class="social-pane" hidden>
-        <div class="social-empty" id="likes-empty"><svg class="empty-art" aria-hidden="true" viewBox="0 0 80 64"><use href="#pixel-heart" x="18" y="10" width="44" height="40"/></svg><h2>Пока без лайков</h2><p>Здесь появятся анкеты, которые тебе понравились.</p><button type="button" class="primary" data-open-feed>К анкетам</button></div>
+        <div class="social-empty" id="likes-empty"><svg class="empty-art" aria-hidden="true" viewBox="0 0 80 64"><use href="#pixel-heart" x="18" y="10" width="44" height="40"/></svg><h2>Пока без лайков</h2><p>Здесь появятся анкеты, которые тебе понравились.</p><button type="button" class="primary" data-open-feed><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Продолжить поиск</button></div>
         <ul id="likes-list" class="social-list"></ul>
       </div>
     </section>
@@ -583,11 +586,12 @@
     <div class="portrait"><svg class="portrait-fallback" aria-hidden="true"><use href="#person"/></svg><img id="liked-photo" alt=""><button type="button" class="retry-photo" hidden>Повторить загрузку фото</button><span id="liked-test" class="counter" hidden>Тестовая анкета</span></div>
     <div class="liked-details">
       <div class="identity"><h2 id="liked-name" tabindex="-1" autofocus></h2></div>
+      <h3 id="liked-games-label">Игры</h3>
       <div class="tags" id="liked-games"></div>
       <div class="liked-footer">
         <div><h3>О себе</h3><p id="liked-about"></p></div>
         <div id="liked-contact" aria-live="polite" hidden></div>
-        <form method="dialog"><button type="submit">Готово</button></form>
+        <form method="dialog"><button class="primary" type="submit">Готово</button></form>
       </div>
     </div>
   </dialog>

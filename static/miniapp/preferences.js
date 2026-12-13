@@ -140,7 +140,14 @@ function bindAppSettings(load, syncBack) {
   setPlatformLabel(autoTheme, autoTheme.textContent, "telegram");
   document.getElementById("personal-achievements").hidden = !load;
   document.getElementById("open-settings").addEventListener("click", () => {
+    if (dialog.open) return;
+    const main = document.querySelector("main");
+    const pageOffset = window.scrollY;
+    const panelOffset = main.scrollTop;
     dialog.showModal();
+    // Stop inertial scrolling before the first modal frame on mobile.
+    main.scrollTo({top: panelOffset, behavior: "instant"});
+    window.scrollTo({top: pageOffset, behavior: "instant"});
     body.scrollTop = scrollTop;
     syncBack();
     if (load) void load();
