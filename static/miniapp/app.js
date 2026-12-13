@@ -138,7 +138,7 @@ function navigate(tab) {
   }
   byId("status").textContent = "";
   syncBackButton();
-  window.scrollTo(0, 0);
+  scrollMainToTop();
 }
 
 function react(kind) {
@@ -153,7 +153,7 @@ function react(kind) {
   if (kind === "like" && chosen.incoming_like) {
     setPlatformLabel(byId("match-message"),
       "У тебя взаимный лайк с игроком «" + chosen.name + "». Теперь доступен пример Telegram-контакта.", "telegram");
-    byId("mutual").showModal();
+    showMutualPictures(null, chosen.photo);
     syncBackButton();
   }
 }
@@ -205,8 +205,8 @@ function connectTelegram() {
   document.head.append(script);
 }
 
-tabs.forEach(button => button.addEventListener("click", () => navigate(button.dataset.tab)));
-bindSocialTabs(() => navigate("feed"));
+tabs.forEach(button => button.addEventListener("click", () => switchMainTab(button.dataset.tab, navigate)));
+bindSocialTabs(() => switchMainTab("feed", navigate));
 bindProfileSwipes(byId("player"), () => Boolean(current && active === "feed"), async (kind, animation) => {
   const card = current;
   await animation;
@@ -235,7 +235,11 @@ byId("mutual").addEventListener("close", syncBackButton);
 byId("liked-card").addEventListener("close", syncBackButton);
 byId("app-settings").addEventListener("close", syncBackButton);
 byId("continue").onclick = () => byId("mutual").close();
-byId("show-matches").onclick = () => { byId("mutual").close(); selectSocialPane(false); navigate("matches"); };
+byId("show-matches").onclick = () => {
+  byId("mutual").close();
+  selectSocialPane(false);
+  switchMainTab("matches", navigate);
+};
 byId("editor").onsubmit = event => {
   event.preventDefault();
   const nickname = byId("nickname");

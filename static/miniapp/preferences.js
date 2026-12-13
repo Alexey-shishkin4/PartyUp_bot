@@ -5,7 +5,7 @@ const themeControls = [...document.querySelectorAll("[data-theme-choice]")];
 const themeRoot = document.documentElement;
 const validThemeColor = value => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
 let themeTelegram;
-let themeChoice = "auto";
+let themeChoice = "soft-pink";
 let themeRevision = 0;
 
 function themeStorageKey() {
@@ -59,10 +59,15 @@ function syncThemeBackground(background) {
 function bindThemeTelegram(telegram) {
   themeTelegram?.offEvent?.("themeChanged", updateTheme);
   themeTelegram = telegram;
+  const hasTelegramTheme = telegram?.initData && (
+    validThemeColor(telegram.themeParams?.bg_color) || ["light", "dark"].includes(telegram.colorScheme)
+  );
+  const fallback = hasTelegramTheme ? "auto" : "soft-pink";
+  bindSceneSettings(themeStorageKey() + ".scene");
   try {
     const stored = localStorage.getItem(themeStorageKey());
-    themeChoice = paletteChoices.has(stored) ? stored : "auto";
-  } catch { themeChoice = "auto"; }
+    themeChoice = paletteChoices.has(stored) ? stored : fallback;
+  } catch { themeChoice = fallback; }
   updateTheme();
   themeTelegram?.onEvent?.("themeChanged", updateTheme);
   const revision = ++themeRevision;
@@ -128,13 +133,28 @@ function renderAchievements(items) {
 
 function bindAppSettings(load, syncBack) {
   const dialog = document.getElementById("app-settings");
+  const body = dialog.querySelector(".settings-body");
   const autoTheme = dialog.querySelector('[data-theme-choice="auto"]');
+  let scrollTop = 0;
+  body.addEventListener("scroll", () => { if (dialog.open) scrollTop = body.scrollTop; }, {passive: true});
   setPlatformLabel(autoTheme, autoTheme.textContent, "telegram");
   document.getElementById("personal-achievements").hidden = !load;
   document.getElementById("open-settings").addEventListener("click", () => {
+    if (dialog.open) return;
+    const main = document.querySelector("main");
+    const pageOffset = window.scrollY;
+    const panelOffset = main.scrollTop;
     dialog.showModal();
+    // Stop inertial scrolling before the first modal frame on mobile.
+    main.scrollTo({top: panelOffset, behavior: "instant"});
+    window.scrollTo({top: pageOffset, behavior: "instant"});
+    body.scrollTop = scrollTop;
     syncBack();
     if (load) void load();
   });
   document.getElementById("retry-achievements").onclick = () => load?.(true);
 }
+
+window.addEventListener("wheel", event => {
+  if (event.ctrlKey) event.preventDefault();
+}, {capture: true, passive: false});

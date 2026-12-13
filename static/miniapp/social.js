@@ -27,7 +27,7 @@ function renderSocialCards(list, cards, openCard, previewPhoto) {
     button.type = "button";
     button.className = "liked-row";
     button.innerHTML = '<span class="liked-avatar" aria-hidden="true"><svg class="icon"><use href="#person"/></svg><img alt="" hidden></span><span class="liked-meta">' +
-      '<strong></strong><small></small></span><svg class="icon" aria-hidden="true"><use href="#chevron"/></svg>';
+      '<strong></strong><small></small></span><svg class="row-heart" aria-hidden="true"><use href="#filled-heart"/></svg>';
     const photo = button.querySelector("img");
     delayed.set(row, async () => {
       let objectUrl;
@@ -45,15 +45,18 @@ function renderSocialCards(list, cards, openCard, previewPhoto) {
       finally { if (objectUrl) URL.revokeObjectURL(objectUrl); }
     });
     button.querySelector("strong").textContent = `${card.name}, ${card.age}`;
-    const games = profileGameEntries(card, {includeExtra: false}).slice(0, 3);
+    const games = profileGameEntries(card, {includeExtra: false}).slice(0, 2);
     const meta = button.querySelector("small");
-    if (!card.is_test && games.length) {
-      games.forEach((game, index) => {
-        if (index) meta.append(" · ");
-        meta.append(setGameLabel(document.createElement("span"), game));
-      });
+    if (card.is_test) {
+      const label = document.createElement("small");
+      label.textContent = "Тестовая анкета";
+      meta.before(label);
+    }
+    if (games.length) {
+      meta.className = "social-games";
+      games.forEach(game => meta.append(setGameLabel(document.createElement("span"), game)));
     } else {
-      meta.textContent = card.is_test ? "Тестовая анкета" : "Открыть анкету";
+      meta.textContent = "Открыть анкету";
     }
     button.onclick = () => openCard(card);
     row.append(button);
@@ -79,14 +82,40 @@ function bindSocialTabs(openFeed) {
   document.querySelectorAll("[data-open-feed]").forEach(button => { button.onclick = openFeed; });
 }
 
+function showMutualPictures(ownPhoto, likedPhoto) {
+  const dialog = document.getElementById("mutual");
+  const pictures = dialog.querySelectorAll(".match-picture img");
+  [ownPhoto, likedPhoto].forEach((source, index) => {
+    const img = pictures[index];
+    img.hidden = true;
+    img.removeAttribute("src");
+    img.classList.toggle("pixel-avatar", source instanceof Blob && source.type === "image/png");
+    if (!source) return;
+    const url = source instanceof Blob ? URL.createObjectURL(source) : source;
+    img.src = url;
+    img.decode().then(() => {
+      if (img.getAttribute("src") === url) img.hidden = false;
+    }).catch(() => {
+      // The neutral avatar remains visible if the picture cannot be decoded.
+    }).finally(() => {
+      if (source instanceof Blob) URL.revokeObjectURL(url);
+    });
+  });
+  dialog.showModal();
+  document.dispatchEvent(new Event("mutual-match"));
+}
+
 function showSocialCard(card) {
   document.getElementById("liked-name").textContent = `${card.name}, ${card.age}`;
   document.getElementById("liked-about").textContent = card.bio || "Описание пока не заполнено.";
   document.getElementById("liked-test").hidden = !card.is_test;
   const tags = profileGameEntries(card).map(gameTag);
+  document.getElementById("liked-games-label").hidden = !tags.length;
   document.getElementById("liked-games").replaceChildren(...tags);
   const contact = document.getElementById("liked-contact");
   contact.hidden = true;
   contact.replaceChildren();
-  document.getElementById("liked-card").showModal();
+  const dialog = document.getElementById("liked-card");
+  dialog.showModal();
+  dialog.scrollTop = 0;
 }

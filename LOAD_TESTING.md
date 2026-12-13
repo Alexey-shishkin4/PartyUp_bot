@@ -109,4 +109,3 @@ docker stop alttab-bench-db
 ```
 
 Из-за `--rm` контейнер и его анонимный volume будут удалены. Не выполнять `docker compose down -v` для основного проекта.
-

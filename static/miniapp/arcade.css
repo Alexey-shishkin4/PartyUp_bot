@@ -23,15 +23,6 @@
   text-shadow: 0 2px var(--panel-dark);
 }
 
-.period { color: var(--mint); background: none; }
-.logo {
-  width: clamp(36px, 10vw, 44px);
-  height: auto;
-  flex: none;
-  margin-right: 8px;
-  border-radius: 50%;
-  box-shadow: 0 0 14px var(--signal-glow);
-}
 .demo { border-radius: 6px; corner-shape: bevel; border-color: var(--frame); }
 
 .heading {
@@ -106,16 +97,6 @@
 .portrait {
   background: radial-gradient(ellipse at 50% 14%, var(--portrait-top), transparent 68%),
     var(--screen-dots), var(--portrait-base);
-}
-.portrait::after {
-  background: var(--portrait-shade, linear-gradient(0deg, #1d111aea 0%, #1d111aa3 20%, transparent 57%));
-}
-.portrait .pixel-avatar {
-  inset: 10px 0 auto;
-  height: calc(100% - clamp(70px, 12svh, 105px));
-  width: 100%;
-  object-fit: contain;
-  object-position: center;
 }
 .pixel-avatar { image-rendering: pixelated; }
 .identity h2 { font-weight: 850; }

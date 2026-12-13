@@ -4,6 +4,9 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const el = id => document.getElementById(id);
   const form = el("party-form");
   const status = el("party-status");
+  const loadState = el("party-load-state");
+  const loadMessage = el("party-load-message");
+  const retry = el("party-retry");
   const notices = el("party-notices");
   const badge = el("party-count");
   const submit = el("party-submit");
@@ -30,6 +33,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
   const noticeBackoff = pollingBackoff(8000);
   let payload;
   let pending;
+  let loaded = false;
   let manualRetry;
   let refreshError;
   let writing = false;
@@ -479,6 +483,12 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     notices.hidden = !notices.children.length;
   }
 
+  function showLoadState(message, canRetry = false) {
+    loadMessage.textContent = message;
+    loadState.hidden = !message;
+    retry.hidden = !canRetry;
+  }
+
   async function load(foreground, open, backoff, signal) {
     const requestRevision = revision;
     try {
@@ -499,7 +509,9 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
         if (state.games) catalogNeeded = false;
         announce(state.notices);
         render(state);
+        loaded = true;
       }
+      showLoadState("");
       const items = state?.notices || payload?.notices || [];
       if (items.length) {
         // The server only marks unread IDs, so sending the same IDs from the next poll is safe.
@@ -516,7 +528,9 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
         return;
       }
       backoff.failure(error);
-      if (foreground && isOpen()) status.textContent = refreshError = error.message;
+      if (isOpen() && !loaded) {
+        showLoadState(error.outcome === "timeout" ? "Лобби долго отвечают." : "Не удалось загрузить лобби.", true);
+      } else if (foreground && isOpen()) status.textContent = refreshError = error.message;
     }
   }
 
@@ -529,13 +543,16 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
       if (foreground && open) {
         const requested = revision;
         const delay = backoff.waitForServer();
-        status.textContent = refreshError = `Сервер попросил подождать ${Math.ceil(delay / 1000)} с.`;
+        const message = `Сервер попросил подождать ${Math.ceil(delay / 1000)} с.`;
+        if (loaded) status.textContent = refreshError = message;
+        else showLoadState(message);
         manualRetry = window.setTimeout(() => {
           if (isOpen() && requested === revision) void refresh(true);
         }, Math.max(1, delay));
       }
       return;
     }
+    if (open && (!loaded || (foreground && !loadState.hidden))) showLoadState("Загружаем лобби…");
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
@@ -548,6 +565,7 @@ function bindPartySearch(api, isOpen, openTab, onDialogOpen) {
     }
   }
 
+  retry.onclick = () => refresh(true);
 
   async function change(path, data, message = status) {
     if (writing) return;

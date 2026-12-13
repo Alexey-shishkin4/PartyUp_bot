@@ -19,12 +19,8 @@ const blend = (first, second, amount) => {
 let paletteBase, paletteStorageKey, paletteMode, publishPaletteBackground;
 let paletteEdits = {};
 let paletteOverrides = [];
-let paletteArtColours = {};
 let activePaletteRole = "ink";
 let pickerHue = 0;
-let artVersion = 0;
-let artURL;
-let originalArtwork;
 
 function colourLuminance(hex) {
   return rgbChannels(hex).reduce((sum, value, index) => {
@@ -111,9 +107,6 @@ function paintPalette() {
     button.style.setProperty("--swatch-value", edit[role] || paletteBase[role]);
   }
   paletteInput.reset.disabled = !Object.keys(edit).length;
-  const artColours = paletteMode === "soft-pink" ? {ink, accent, signal, bg, surface} : edit;
-  paletteArtColours = Object.fromEntries(Object.entries(artColours).map(([role, colour]) => [role, rgbChannels(colour)]));
-  requestBrandRepaint();
 }
 
 function savePalette() {
@@ -238,8 +231,8 @@ paletteInput.reset.addEventListener("click", () => {
   savePalette();
 });
 
-// Recolour only the fixed decorative artwork. Profile images never enter this pipeline.
-function themeArtRGB(rgb) {
+// Map the baked colours of the ASCII startup animation to the current palette.
+function themeIntroRGB(rgb) {
   const [r, g, b] = rgb;
   const lightness = .213 * r + .715 * g + .072 * b;
   let role, original;
@@ -248,57 +241,8 @@ function themeArtRGB(rgb) {
   else if (lightness < 34) { role = "surface"; original = 16; }
   else if (r > g * 1.45 || b > g * 1.25) { role = "signal"; original = 83; }
   else { role = "accent"; original = 138; }
-  const next = paletteArtColours[role];
-  return next ? next.map(channel => Math.round(clampColour(channel + .67 * (lightness - original)))) : rgb;
-}
-
-function updateBrandURL(url) {
-  for (const image of document.querySelectorAll("[data-theme-art]")) {
-    if (image.getAttribute("src") !== url) image.src = url;
-  }
-  const icon = document.querySelector('link[rel="icon"]');
-  if (icon.getAttribute("href") !== url) icon.href = url;
-  if (artURL) URL.revokeObjectURL(artURL);
-  artURL = url.startsWith("blob:") ? url : undefined;
-}
-
-function requestBrandRepaint() {
-  const original = "/static/miniapp/alttab.png";
-  const version = ++artVersion;
-  if (!Object.keys(paletteArtColours).length) {
-    updateBrandURL(original);
-    return;
-  }
-  requestAnimationFrame(async () => {
-    if (version !== artVersion) return;
-    try {
-      if (!originalArtwork) {
-        const img = new Image();
-        img.src = original;
-        originalArtwork = img.decode().then(() => img);
-      }
-      const source = await originalArtwork;
-      if (version !== artVersion) return;
-      const canvas = document.createElement("canvas");
-      canvas.width = source.naturalWidth;
-      canvas.height = source.naturalHeight;
-      const context = canvas.getContext("2d", {willReadFrequently: true});
-      context.drawImage(source, 0, 0);
-      const frame = context.getImageData(0, 0, canvas.width, canvas.height);
-      const colours = new Map();
-      const pixels = frame.data;
-      for (let i = 0; i < pixels.length; i += 4) {
-        const key = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2];
-        if (!colours.has(key)) colours.set(key, themeArtRGB([pixels[i], pixels[i + 1], pixels[i + 2]]));
-        pixels.set(colours.get(key), i);
-      }
-      context.putImageData(frame, 0, 0);
-      canvas.toBlob(blob => {
-        if (blob && version === artVersion) updateBrandURL(URL.createObjectURL(blob));
-      }, "image/png");
-    } catch {
-      originalArtwork = undefined;
-      if (version === artVersion) updateBrandURL(original);
-    }
-  });
+  const colour = paletteEdits[role] || (paletteMode === "soft-pink" ? paletteBase[role] : undefined);
+  return colour
+    ? rgbChannels(colour).map(channel => Math.round(clampColour(channel + .67 * (lightness - original))))
+    : rgb;
 }

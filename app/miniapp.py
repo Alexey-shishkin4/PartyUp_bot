@@ -1,6 +1,5 @@
 """HTTP entry points for the Telegram Mini App and its separate fixture preview."""
 import json
-from hashlib import sha256
 import time
 from asyncio import gather, to_thread, wait_for
 from collections import OrderedDict
@@ -8,6 +7,7 @@ from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from datetime import timedelta, timezone
 from functools import lru_cache
+from hashlib import sha256
 from io import BytesIO
 
 from aiogram.exceptions import TelegramAPIError
@@ -50,10 +50,47 @@ ACCOUNT_PLATFORMS = {
     "fortnite": "epic", "pubg": "pubg", "faceit": "faceit",
 }
 PORTRAIT_SIZE = (760, 1080)
+PORTRAIT_PREVIEW_SIZE = (224, 320)
 AVATAR_THUMB_SIZE = (96, 96)
+MINIAPP_STYLES = ("themes.css", "style.css", "arcade.css", "palette.css", "editorial.css", "night-sky.css", "ambient.css")
+MINIAPP_SHARED = (
+    "palette.js", "preferences.js", "ascii-intro.js", "startup.js", "swipe.js", "social.js", "zone-picker.js",
+    "game-media/index.js", "game-media.js",
+)
+MINIAPP_FEATURES = (
+    "game-accounts.js", "contacts.js", "game-picker.js", "photo-crop.js",
+    "edition-date.js", "party-picker.js", "party-search.js", "ambient.js", "city-panorama.js", "tab-motion.js",
+)
+MINIAPP_ASSETS = {
+    "styles.css": (MINIAPP_STYLES, b"\n", "text/css"),
+    "shared.js": (MINIAPP_SHARED, b"\n;\n", "application/javascript"),
+    "features.js": (MINIAPP_FEATURES, b"\n;\n", "application/javascript"),
+    "live.js": (("live.js",), b"", "application/javascript"),
+    "app.js": (("app.js",), b"", "application/javascript"),
+    "rose-ascii.bin": (("rose-ascii.bin",), b"", "application/octet-stream"),
+}
 
 
-def thumbnail(data, *, square=False):
+@lru_cache(maxsize=12)
+def build_asset(files, separator):
+    data = separator.join(path.read_bytes() for path, _ in files)
+    return sha256(data).hexdigest()[:16], data
+
+
+def miniapp_asset(name):
+    sources, separator, content_type = MINIAPP_ASSETS[name]
+    files = [STATIC / source for source in sources]
+    revision, data = build_asset(tuple((path, path.stat().st_mtime_ns) for path in files), separator)
+    return revision, data, content_type
+
+
+def compress_response(response):
+    response.enable_compression()
+    response.headers["Vary"] = "Accept-Encoding"
+    return response
+
+
+def thumbnail(data, *, square=False, preview=False):
     with Image.open(BytesIO(data)) as source:
         if source.width * source.height > 36_000_000:
             raise ValueError("Photo dimensions exceed the thumbnail limit")
@@ -62,9 +99,13 @@ def thumbnail(data, *, square=False):
         if square:
             image = ImageOps.fit(image, AVATAR_THUMB_SIZE, Image.Resampling.LANCZOS, centering=(.5, .38))
         else:
-            image.thumbnail(PORTRAIT_SIZE, Image.Resampling.LANCZOS)
+            image.thumbnail(PORTRAIT_PREVIEW_SIZE if preview else PORTRAIT_SIZE, Image.Resampling.LANCZOS)
         result = BytesIO()
-        image.save(result, "WEBP", quality=81 if square else 86)
+        image.save(result, "WEBP", quality=64 if preview else 81 if square else 86)
+        if preview and result.tell() > 6 * 1024:
+            image.thumbnail((152, 216), Image.Resampling.LANCZOS)
+            result = BytesIO()
+            image.save(result, "WEBP", quality=55)
         return result.getvalue()
 
 
@@ -173,11 +214,27 @@ def create_web_app(
         mode = "Демо · 18+" if demo else "Debug · 18+" if debug else "18+"
         protection = services.protection if services else None
         psn_timeout_ms = int((protection.settings.psn_operation_timeout + 10) * 1000) if protection else 30000
-        return web.Response(text=html.replace("<!-- SDK -->", sdk)
-                            .replace("{{entry}}", "app" if demo else "live")
-                            .replace("{{local_debug}}", "true" if debug and not demo else "false")
-                            .replace("{{psn_timeout_ms}}", str(psn_timeout_ms))
-                            .replace("{{mode}}", mode), content_type="text/html")
+        html = (html.replace("<!-- SDK -->", sdk)
+                .replace("{{local_debug}}", "true" if debug and not demo else "false")
+                .replace("{{psn_timeout_ms}}", str(psn_timeout_ms))
+                .replace("{{mode}}", mode))
+        for marker, name in (("styles", "styles.css"), ("shared", "shared.js"), ("features", "features.js"),
+                             ("scripts", "app.js" if demo else "live.js"),
+                             ("intro", "rose-ascii.bin")):
+            revision, _, _ = await to_thread(miniapp_asset, name)
+            html = html.replace("{{" + marker + "}}", f"/miniapp/assets/{revision}/{name}")
+        return compress_response(web.Response(text=html, content_type="text/html"))
+
+    async def asset(request):
+        name = request.match_info["asset"]
+        if name not in MINIAPP_ASSETS:
+            raise web.HTTPNotFound()
+        revision, data, content_type = await to_thread(miniapp_asset, name)
+        if request.match_info["revision"] != revision:
+            raise web.HTTPNotFound()
+        response = web.Response(body=data, content_type=content_type,
+                                headers={"Cache-Control": "public, max-age=31536000, immutable"})
+        return response if name.endswith(".bin") else compress_response(response)
 
     async def demo_deck(request):
         return web.json_response(await to_thread(deck))
@@ -208,6 +265,7 @@ def create_web_app(
     app.router.add_get("/miniapp", page)
     app.router.add_get("/miniapp/", page)
     app.router.add_get("/miniapp/demo", page)
+    app.router.add_get(r"/miniapp/assets/{revision:[a-f0-9]{16}}/{asset}", asset)
     app.router.add_get("/miniapp/deck", demo_deck)
     app.router.add_get("/miniapp/demo/catalog", demo_catalog)
     app.router.add_get("/miniapp/portrait/{slug}", portrait)
@@ -230,6 +288,7 @@ def create_web_app(
     accounts = accounts or GameAccounts(services)
     photo_cache = OrderedDict()
     avatar_cache = OrderedDict()
+    preview_cache = OrderedDict()
     registration_imports = OrderedDict()
     account_attempts = OrderedDict()
     importing_accounts = set()
@@ -467,14 +526,14 @@ def create_web_app(
             row = match["profile"]
             if row["id"] not in cards:
                 cards[row["id"]] = card(row)
-        return web.json_response({
+        return compress_response(web.json_response({
             "profile": profile,
             "feed": await feed_cards(user) if user else [],
             "matches": [{"id": match["id"], "profile": cards[match["profile"]["id"]]} for match in matches],
             "likes": [cards[row["id"]] for row in likes],
             "can_undo": await can_undo(user) if user else False,
             "features": {"discord": discord_enabled},
-        })
+        }))
 
     async def edit(request):
         creating = request.method == "POST"
@@ -697,10 +756,11 @@ def create_web_app(
 
     async def photo(request):
         target_id = int(request.match_info["id"])
-        small = request.query.get("size") == "thumb"
+        size = request.query.get("size")
+        small, preview = size == "thumb", size == "preview"
         match = request.query.get("match")
         party = request.query.get("party")
-        cache = avatar_cache if small else photo_cache
+        cache = avatar_cache if small else preview_cache if preview else photo_cache
         visibility_lane = photo_lane(request)
 
         def remember(key, image):
@@ -747,16 +807,16 @@ def create_web_app(
 
         async with optional_admission(services.protection, "http", "external"):
             if fixture:
-                image = await to_thread(lambda: thumbnail(fixture.read_bytes(), square=small))
+                image = await to_thread(lambda: thumbnail(fixture.read_bytes(), square=small, preview=preview))
             elif file_id:
                 try:
-                    source = photo_cache.get(file_id) if small else None
+                    source = photo_cache.get(file_id) if small or preview else None
                     if source is None:
                         result = await wait_for(bot.download(file_id, timeout=8), timeout=8)
                         source = result.read() if result is not None else None
                     if not source:
                         raise ValueError("Empty photo")
-                    image = await to_thread(thumbnail, source, square=small)
+                    image = await to_thread(thumbnail, source, square=small, preview=preview)
                 except TimeoutError:
                     if services.protection:
                         services.protection.reject("http", "external", "execution_timeout")

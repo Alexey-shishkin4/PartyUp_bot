@@ -46,8 +46,8 @@
 }
 
 :is(.player-card, #own-card, .panel, dialog, .segments, .profile-group, .matched-row, .liked-row,
-    .achievement, button, .demo, .swipe-feedback, .counter, .row-icon, .tag, .choice span,
-    .purpose-choice span, .photo-picker .photo-pick, .liked-avatar, .photo-preview, .social-icon,
+    .achievement, .demo, .swipe-feedback, .counter, .row-icon, .tag,
+    .liked-avatar, .photo-preview, .social-icon,
     .theme-swatch, .achievement-icon, #palette-editor) {
   border-radius: 0;
   corner-shape: round;
@@ -60,12 +60,12 @@
 
 /* Keep the frame continuous along the pixel steps. */
 :where(.player-card, #own-card, .panel, dialog, .segments, .profile-group, .matched-row,
-    .social-list:not(#match-list) .liked-row, .achievement, button:not(.subtle, .matched-row button),
-    .demo, .counter, .tag, .choice span, .purpose-choice span, .photo-picker .photo-pick, #palette-editor) { position: relative; --pixel-border: var(--frame); }
+    .social-list:not(#match-list) .liked-row, .achievement,
+    .demo, .counter, .tag, #palette-editor) { position: relative; --pixel-border: var(--frame); }
 dialog { position: fixed; }
 :where(.player-card, #own-card, .panel, dialog, .segments, .profile-group, .matched-row,
-    .social-list:not(#match-list) .liked-row, .achievement, button:not(.subtle, .matched-row button),
-    .demo, .counter, .tag, .choice span, .purpose-choice span, .photo-picker .photo-pick, #palette-editor)::after {
+    .social-list:not(#match-list) .liked-row, .achievement,
+    .demo, .counter, .tag, #palette-editor)::after {
   content: "";
   position: absolute;
   inset: -1px;
@@ -78,9 +78,7 @@ dialog { position: fixed; }
   --pixel-border: linear-gradient(135deg, var(--frame-light), var(--frame) 55%, var(--arcade-signal));
 }
 .counter { --pixel-border: var(--detail-light, #d2a995); }
-button.primary, nav button[aria-current] { --pixel-border: var(--frame-light); }
-.segments button[aria-pressed="false"] { --pixel-border: transparent; }
-.tag, .choice span { --pixel-border: var(--line); }
+.tag { --pixel-border: var(--line); }
 
 #palette-editor {
   margin-top: 12px;
