@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "partyup-recommender"
+version = "1.0.0rc1"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "catboost==1.2.10", "numpy==2.5.5", "scipy==1.18.1",
+  "onnxruntime==1.32.0", "tokenizers==0.23.3"
+]
+
+[tool.setuptools]
+packages = ["partyup_recommender"]
+
+[tool.setuptools.package-data]
+partyup_recommender = ["sha256.json"]
