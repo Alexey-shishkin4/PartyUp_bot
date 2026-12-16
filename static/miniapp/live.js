@@ -572,6 +572,7 @@ function showProfileCard() {
 
 async function renderProfile(profile) {
   ownProfile = profile;
+  el("ml-qa").hidden = !profile.ml_qa;
   document.querySelector("nav").hidden = !profile.registered;
   if (!profile.registered) return;
   el("own-name").textContent = profile.name + ", " + profile.age;
@@ -903,6 +904,7 @@ el("show-matches").onclick = () => {
 };
 document.querySelectorAll("dialog").forEach(dialog => dialog.addEventListener("close", backButton));
 bindThemeTelegram(tg);
+bindMLQA(el, api);
 bindAppSettings(tg?.initData || localDebug ? loadAchievements : null, backButton);
 if (tg?.isVersionAtLeast("6.1")) tg.BackButton.onClick(goBack);
 start();

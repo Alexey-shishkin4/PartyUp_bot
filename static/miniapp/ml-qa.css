@@ -1,0 +1,14 @@
+#ml-qa { border: 1px solid var(--quiet-line); border-radius: 12px; background: var(--raised); min-width: 0; }
+#ml-qa summary { cursor: pointer; font-weight: 700; padding-block: .7rem; }
+#ml-qa > summary { padding-inline: .8rem; }
+.qa-body { padding: 0 .8rem .8rem; display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr); }
+#ml-qa p { white-space: pre-line; overflow-wrap: anywhere; font-size: .9rem; }
+#ml-qa label { display: grid; gap: 5px; margin-bottom: .6rem; }
+#ml-qa button { padding: .35rem; min-width: 0; font-size: .84rem; }
+#ml-qa [aria-pressed=true] { color: var(--bg); background: var(--mint); }
+.qa-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: .65rem; }
+#qa-card { border-block: 1px solid var(--quiet-line); margin-bottom: .6rem; padding-block: .7rem; }
+#qa-tags { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .7rem; }
+#qa-tags span { border: 1px solid var(--quiet-line); border-radius: 7px; padding: 4px 6px; font-size: .8rem; overflow-wrap: anywhere; }
+#qa-features { display: grid; grid-template-columns: 1fr auto; gap: .45rem; font: .78rem monospace; overflow-wrap: anywhere; }
+#qa-features dd { color: var(--mint); margin: 0; text-align: right; }

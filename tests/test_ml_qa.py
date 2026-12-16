@@ -26,7 +26,7 @@ async def test_worker_failure(service, users, monkeypatch, tmp_path):
     await users(901)
     monkeypatch.setenv("ML_QA_IDS", "901")
     monkeypatch.setenv("ML_QA_PYTHON", str(tmp_path / "missing-python"))
-    monkeypatch.setattr(ml_qa, "catalog_stamp", lambda: (1, 1))
+    monkeypatch.setattr("app.services.ml_qa.catalog_stamp", lambda: (1, 1))
     monkeypatch.setattr(ml_qa, "History", lambda: History(tmp_path / "runs.sqlite3"))
     bot = Harness(service)
     try:

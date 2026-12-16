@@ -50,7 +50,7 @@ ACCOUNT_PLATFORMS = {
 PORTRAIT_SIZE = (760, 1080)
 PORTRAIT_PREVIEW_SIZE = (224, 320)
 AVATAR_THUMB_SIZE = (96, 96)
-MINIAPP_STYLES = ("themes.css", "style.css", "arcade.css", "palette.css", "editorial.css", "night-sky.css", "ambient.css")
+MINIAPP_STYLES = ("themes.css", "style.css", "arcade.css", "palette.css", "editorial.css", "night-sky.css", "ambient.css", "ml-qa.css")
 MINIAPP_SHARED = (
     "palette.js", "preferences.js", "ascii-intro.js", "startup.js", "swipe.js", "social.js", "zone-picker.js",
     "game-media/index.js", "game-media.js",
@@ -63,7 +63,7 @@ MINIAPP_ASSETS = {
     "styles.css": (MINIAPP_STYLES, b"\n", "text/css"),
     "shared.js": (MINIAPP_SHARED, b"\n;\n", "application/javascript"),
     "features.js": (MINIAPP_FEATURES, b"\n;\n", "application/javascript"),
-    "live.js": (("live.js",), b"", "application/javascript"),
+    "live.js": (("ml-qa.js", "live.js"), b"\n;\n", "application/javascript"),
     "app.js": (("app.js",), b"", "application/javascript"),
     "rose-ascii.bin": (("rose-ascii.bin",), b"", "application/octet-stream"),
 }
@@ -177,7 +177,7 @@ async def headers(request, handler):
 
 def create_web_app(
     services=None, bot=None, *, debug=None, test_feed_telegram_id=None, fetch_steam_profile=None, accounts=None,
-    discord_oauth=None, bot_username=None, telemetry=None,
+    discord_oauth=None, bot_username=None, telemetry=None, qa_settings=None,
 ):
     @web.middleware
     async def local_only(request, handler):
@@ -330,6 +330,14 @@ def create_web_app(
             raise web.HTTPBadRequest(text="Ожидался объект.")
         return data
 
+    qa = None
+    if not debug and qa_settings and qa_settings.ml_qa_ids:
+        from .miniapp_qa import MiniAppQA
+        qa = MiniAppQA(services, qa_settings, viewer, body)
+        app.router.add_get("/miniapp/api/ml-qa", qa.state)
+        app.router.add_post("/miniapp/api/ml-qa", qa.action)
+        app.on_cleanup.append(qa.close)
+
     def card(row):
         return {key: row[key] for key in ("id", "name", "age", "bio", "timezone", "start_hour", "end_hour",
                                            "schedule_set", "games", "additional_games", "game_entries",
@@ -351,7 +359,10 @@ def create_web_app(
         if user is None:
             registration, _, _ = await registration_payload(account.id)
             return {"registered": False, "name": account.first_name, "catalog": catalog, **registration}
-        return {**await registered_profile(user, linked_games=linked_games), "catalog": catalog}
+        payload = {**await registered_profile(user, linked_games=linked_games), "catalog": catalog}
+        if qa and qa.permits(user):
+            payload["ml_qa"] = True
+        return payload
 
     async def me(request):
         return web.json_response(await profile_payload(*await viewer(request, allow_new=True)))
@@ -840,7 +851,7 @@ async def miniapp_server(settings, services, bot, *, fetch_steam_profile=None, a
             services, bot, debug=debug, test_feed_telegram_id=test_id if test_id in settings.developers else None,
             fetch_steam_profile=fetch_steam_profile, accounts=accounts,
             discord_oauth=discord_oauth, bot_username=bot_username,
-            telemetry=telemetry,
+            telemetry=telemetry, qa_settings=settings,
         ),
         access_log=None, handler_cancellation=True,
     )

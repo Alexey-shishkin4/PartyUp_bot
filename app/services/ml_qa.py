@@ -9,7 +9,13 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from sqlalchemy import select
+
 from app.config import ROOT
+from app.domain.games import VALORANT_GAME_ID
+from app.domain.registration_games import CONSOLE_GAME_ID_BASE
+from app.persistence.models import GameAccount, GameStats
+from app.services.ml_profiles import ml_game_id, ml_profile
 
 DATA = ROOT / "backend_data"
 SOURCE = DATA / "partyup_3000_backend.csv"
@@ -140,24 +146,84 @@ def describe(run, mode, item, card, diagnostics, features=False):
              f"Анкета №{-peer} · {gender}, {card['age']}", card["bio"] or "Без описания"]
     lines.extend(f"• {str(name)[:65]} · {hours:g} ч" for _, name, hours in card["games"])
     if diagnostics or features:
-        lines.append(f"Прогон {run.id} · {run.data['version']}")
-        channel = item["channel"]
-        if channel.startswith("tail_"):
-            lines.append("Продолжение по био" if channel == "tail_bio" else "Продолжение по играм")
-            lines.append("В продолжении нет оценки и признаков.")
-        else:
-            lines.append("Канал · " + ("Игры" if channel == "games" else "Био"))
-            score = item["score"]
-            if score is not None:
-                lines.append(f"Оценка · {score:.5f}")
-            ranked = run.ranks.get(peer)
-            if ranked:
-                lines.append(f"Dual → CatBoost · {ranked['retrieval_position']} → {ranked['position']}"
-                             f" · оценка модели {ranked['score']:.5f}")
-            visible = {key for key, _, _ in card["games"]}
-            names = [str(g["name"])[:50] for g in item["common_games"] if str(g["game_id"]) in visible]
-            lines.append("Общие из показанных · " + (", ".join(names) or "нет"))
-            if features:
-                for key, value in item["features"].items():
-                    lines.append(key + " = " + ("—" if value is None else f"{value:.5g}"))
+        lines.append(diagnostic_report(run, item, card, features))
     return "\n".join(lines)
+
+
+def diagnostic_report(run, item, card, features=False):
+    peer = item["user_id"]
+    lines = []
+    lines.append(f"Прогон {run.id} · {run.data['version']}")
+    channel = item["channel"]
+    if channel.startswith("tail_"):
+        lines.append("Продолжение по био" if channel == "tail_bio" else "Продолжение по играм")
+        lines.append("В продолжении нет оценки и признаков.")
+    else:
+        lines.append("Канал · " + ("Игры" if channel == "games" else "Био"))
+        score = item["score"]
+        if score is not None:
+            lines.append(f"Оценка · {score:.5f}")
+        ranked = run.ranks.get(peer)
+        if ranked:
+            lines.append(f"Dual → CatBoost · {ranked['retrieval_position']} → {ranked['position']}"
+                         f" · оценка модели {ranked['score']:.5f}")
+        visible = {key for key, _, _ in card["games"]}
+        names = [str(g["name"])[:50] for g in item["common_games"] if str(g["game_id"]) in visible]
+        lines.append("Общие из показанных · " + (", ".join(names) or "нет"))
+        if features:
+            for key, value in item["features"].items():
+                lines.append(key + " = " + ("—" if value is None else f"{value:.5g}"))
+    return "\n".join(lines)
+
+
+def parse_games(text, catalog):
+    if text == "-":
+        return [], []
+    names = {game.name.casefold(): game.app_id for game in catalog}
+    games, manual, seen = [], [], set()
+    for entry in text.split(","):
+        label, separator, hours = entry.strip().partition("=")
+        label = label.strip()
+        app_id = int(label) if label.isascii() and label.isdecimal() else names.get(label.casefold())
+        if not app_id or not 0 < app_id <= VALORANT_GAME_ID or app_id in seen or len(seen) >= 30:
+            raise ValueError
+        seen.add(app_id)
+        key = ml_game_id(app_id)
+        if separator:
+            amount = float(hours)
+            if not 0 < amount <= 1_000_000:
+                raise ValueError
+            games.append(dict(game_id=key, hours=amount))
+        else:
+            manual.append(key)
+    return games, manual
+
+
+async def viewer_data(services, user, session):
+    async with services.db.session() as db:
+        stats = list(await db.scalars(select(GameStats).join(GameAccount).where(GameAccount.user_id == user.id)))
+    viewer = ml_profile(user, stats)
+    # Console placeholders use synthetic negative IDs outside the ML catalog.
+    excluded = {ml_game_id(g.app_id) for g in user.games if g.app_id <= -CONSOLE_GAME_ID_BASE}
+    viewer["games"] = [g for g in viewer["games"] if g["game_id"] not in excluded]
+    viewer["manual"] = [key for key in viewer["manual"] if key not in excluded]
+    if session.bio is not None:
+        viewer["bio"] = session.bio
+    if session.games is not None:
+        viewer.update(games=session.games, manual=session.manual)
+    return viewer
+
+
+def preferences(user):
+    return dict(age_min=max(user.age_min, 18), age_max=user.age_max, looking_for=user.looking_for)
+
+
+async def build_run(services, worker, history, user, session):
+    stamp = catalog_stamp()
+    filters = preferences(user)
+    viewer = await viewer_data(services, user, session)
+    blocked = await asyncio.to_thread(history.blocked, user.id)
+    data = await worker.calculate(viewer, filters, blocked)
+    run = Run(data, stamp)
+    await asyncio.to_thread(history.save, run.id, viewer, filters, data)
+    return run

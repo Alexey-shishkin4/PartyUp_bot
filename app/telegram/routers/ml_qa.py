@@ -9,13 +9,10 @@ from dataclasses import replace
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
-from sqlalchemy import select
 
-from app.domain.games import VALORANT_GAME_ID
-from app.domain.registration_games import CONSOLE_GAME_ID_BASE
-from app.persistence.models import GameAccount, GameStats
-from app.services.ml_profiles import ml_game_id, ml_profile
-from app.services.ml_qa import MODES, History, Run, Session, WorkerClient, catalog_stamp, describe
+from app.services.ml_qa import (
+    MODES, History, Session, WorkerClient, build_run, catalog_stamp, describe, parse_games, preferences,
+)
 
 HELP = (
     "🧪 Закрытый тест рекомендаций\n"
@@ -48,48 +45,6 @@ def keyboard(session, *, card=False):
         [InlineKeyboardButton(text=label, callback_data=f"mlqa:{session.token}:{action}")
          for label, action in row] for row in rows
     ])
-
-
-def parse_games(text, catalog):
-    if text == "-":
-        return [], []
-    names = {game.name.casefold(): game.app_id for game in catalog}
-    games, manual, seen = [], [], set()
-    for entry in text.split(","):
-        label, separator, hours = entry.strip().partition("=")
-        label = label.strip()
-        app_id = int(label) if label.isascii() and label.isdecimal() else names.get(label.casefold())
-        if not app_id or not 0 < app_id <= VALORANT_GAME_ID or app_id in seen or len(seen) >= 30:
-            raise ValueError
-        seen.add(app_id)
-        key = ml_game_id(app_id)
-        if separator:
-            amount = float(hours)
-            if not 0 < amount <= 1_000_000:
-                raise ValueError
-            games.append(dict(game_id=key, hours=amount))
-        else:
-            manual.append(key)
-    return games, manual
-
-
-async def viewer_data(services, user, session):
-    async with services.db.session() as db:
-        stats = list(await db.scalars(select(GameStats).join(GameAccount).where(GameAccount.user_id == user.id)))
-    viewer = ml_profile(user, stats)
-    # Console placeholders use synthetic negative IDs outside the ML catalog.
-    excluded = {ml_game_id(g.app_id) for g in user.games if g.app_id <= -CONSOLE_GAME_ID_BASE}
-    viewer["games"] = [g for g in viewer["games"] if g["game_id"] not in excluded]
-    viewer["manual"] = [key for key in viewer["manual"] if key not in excluded]
-    if session.bio is not None:
-        viewer["bio"] = session.bio
-    if session.games is not None:
-        viewer.update(games=session.games, manual=session.manual)
-    return viewer
-
-
-def preferences(user):
-    return dict(age_min=max(user.age_min, 18), age_max=user.age_max, looking_for=user.looking_for)
 
 
 def build_qa_router(services, settings):
@@ -134,13 +89,7 @@ def build_qa_router(services, settings):
     async def calculate(message, user, session):
         uid = user.telegram_id
         try:
-            stamp = catalog_stamp()
-            filters = preferences(user)
-            viewer = await viewer_data(services, user, session)
-            blocked = await asyncio.to_thread(history.blocked, user.id)
-            data = await worker.calculate(viewer, filters, blocked)
-            run = Run(data, stamp)
-            await asyncio.to_thread(history.save, run.id, viewer, filters, data)
+            run = await build_run(services, worker, history, user, session)
             async with locks[uid]:
                 fresh = await account(uid)
                 if fresh and fresh.id == session.owner:

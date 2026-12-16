@@ -456,6 +456,40 @@
   <dialog id="app-settings" aria-labelledby="settings-title">
     <div class="settings-head"><h2 id="settings-title"><svg class="icon" aria-hidden="true"><use href="#gear"/></svg>Настройки</h2><form method="dialog"><button class="subtle" aria-label="Закрыть настройки" autofocus>Готово</button></form></div>
     <div class="settings-body">
+      <details id="ml-qa" hidden>
+        <summary>Тест рекомендаций · ML</summary>
+        <div class="qa-body">
+          <p class="hint">Закрытый тест · возраст и пол сгенерированы. Лайки остаются в тесте.</p>
+          <details>
+            <summary>Изменить копию анкеты</summary>
+            <label>Био<textarea id="qa-bio" maxlength="500" placeholder="Из моей анкеты"></textarea></label>
+            <label>Игры и часы<input id="qa-games" placeholder="570=900, 730"></label>
+            <p class="hint">Пустое поле берётся из профиля. Минус очищает поле. Игры без часов укажи без знака =.</p>
+          </details>
+          <button type="button" class="primary" id="qa-run">Пересчитать</button>
+          <p role="status" id="qa-status"></p>
+          <div id="qa-results" hidden>
+            <div class="qa-row" id="qa-modes">
+              <button type="button" data-qa="games">Игры</button>
+              <button type="button" data-qa="dual">Dual</button>
+              <button type="button" data-qa="catboost">CatBoost</button>
+            </div>
+            <article id="qa-card">
+              <h3 id="qa-number"></h3>
+              <p id="qa-description"></p>
+              <div id="qa-tags"></div>
+              <div class="qa-row">
+                <button type="button" data-qa="skip">Пропуск</button>
+                <button type="button" data-qa="like" class="primary">Лайк</button>
+                <button type="button" data-qa="block">Скрыть</button>
+              </div>
+              <details open><summary>Позиции и оценки</summary><p id="qa-details"></p></details>
+              <details><summary>Признаки пары</summary><dl id="qa-features"></dl></details>
+            </article>
+            <button type="button" data-qa="reset">Сначала</button>
+          </div>
+        </div>
+      </details>
       <button id="open-contact-settings" type="button" hidden>Способы связи</button>
       <section aria-labelledby="themes-title"><h3 id="themes-title">Тема оформления</h3>
         <div class="theme-options" aria-label="Тема оформления">
