@@ -1,0 +1,13 @@
+/models/
+/backend_data/
+*.csv
+*.npz
+*.onnx
+*.cbm
+*.zip
+lexical_vocab.json
+*.egg-info/
+__pycache__/
+.venv/
+build/
+dist/

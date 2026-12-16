@@ -11,3 +11,6 @@ __pycache__/
 /xbox-auth/
 benchmarks/
 /monitoring/secrets/
+/backend_data/
+/PartyUp_private_data*.zip
+/PartyUp_models*.zip

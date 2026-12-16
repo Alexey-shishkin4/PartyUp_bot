@@ -11,3 +11,7 @@ xbox-test
 psn-test
 xbox-auth
 monitoring/secrets
+recommendation/
+backend_data/
+PartyUp_private_data*.zip
+PartyUp_models*.zip
