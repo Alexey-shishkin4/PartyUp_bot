@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     psn_operation_timeout: float = Field(default=90, gt=0, le=300, allow_inf_nan=False)
     admin_ids: str = ""
     developer_ids: str = ""
+    ml_qa_ids: str = ""
+    ml_qa_python: str = ""
     enable_test_profiles: bool = False
     data_location: str = "локальный компьютер владельца"
     operator_contact: str = "администратор бота"
@@ -155,7 +157,7 @@ class Settings(BaseSettings):
     def miniapp_local_url(self) -> str:
         return f"http://127.0.0.1:{self.miniapp_port}/miniapp"
 
-    @field_validator("admin_ids", "developer_ids")
+    @field_validator("admin_ids", "developer_ids", "ml_qa_ids")
     @classmethod
     def valid_operator_ids(cls, value):
         try:

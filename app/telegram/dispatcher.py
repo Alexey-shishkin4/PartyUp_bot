@@ -66,6 +66,9 @@ def build_bot(
     private = Router(name="private")
     private.message.filter(F.chat.type == "private")
     private.callback_query.filter(F.message.chat.type == "private")
+    if settings.ml_qa_ids:
+        from .routers.ml_qa import build_qa_router
+        private.include_router(build_qa_router(services, settings))
     private.include_routers(
         build_developer_router(services, settings, cards.send, profile_text, menu),
         build_common_router(services.profiles, settings, discord_oauth=discord_oauth),
