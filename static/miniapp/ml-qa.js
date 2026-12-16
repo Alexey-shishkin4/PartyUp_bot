@@ -1,34 +1,64 @@
-function bindMLQA(el, api) {
-  const panel = el("ml-qa");
+"use strict";
+
+function bindMLQA() {
   const status = el("qa-status");
-  let token, busy = false, timer;
+  const controls = document.querySelectorAll("[data-qa], #qa-run, #qa-refresh");
+  let saved, token, timer, requestId = 0, pending = false;
+
+  function switchLayout(active) {
+    el("feed").scrollTop = 0;
+    el("feed").classList.toggle("qa-active", active);
+    el("qa-top").hidden = el("qa-exit").hidden = !active;
+    el("qa-bottom").hidden = true;
+    el("qa-report").open = el("qa-pair").open = false;
+    el("qa-run").textContent = active ? "Пересчитать" : "Пересчитать и открыть подбор";
+  }
+
+  function leave(restore = true) {
+    if (!saved) return;
+    clearTimeout(timer);
+    requestId++;
+    pending = false;
+    token = null;
+    controls.forEach(button => { button.disabled = false; });
+    switchLayout(false);
+    underlay.hidden = saved.hidden;
+    if (restore) void renderFeed(saved.card);
+    saved = null;
+  }
 
   function render(data) {
+    el("feed").scrollTop = 0;
     token = data.token;
-    el("qa-results").hidden = data.status !== "ready";
-    if (data.status !== "ready") {
-      status.textContent = {
-        idle: "Нажми «Пересчитать», чтобы загрузить свою анкету.",
-        pending: "Готовим три очереди… Первый запуск может занять минуту.",
-        failed: "ML недоступен. Проверь веса, каталог и окружение воркера.",
-        changed: "Каталог изменился. Пересчитай рекомендации."
-      }[data.status];
-      return;
-    }
+    el("qa-report").open = el("qa-pair").open = false;
+    el("qa-bottom").hidden = data.status === "pending";
+    el("qa-refresh").hidden = Boolean(token);
+    for (const button of document.querySelectorAll("[data-qa]")) button.hidden = !token;
     for (const button of el("qa-modes").children) {
       button.setAttribute("aria-pressed", String(button.dataset.qa === data.mode));
     }
     const card = data.card;
-    el("qa-card").hidden = !card;
-    status.textContent = card ? "Анкета " + data.position + " из " + data.count : "Очередь закончилась";
-    if (!card) return;
-    el("qa-number").textContent = "№" + data.number + " · " + (card.gender === "male" ? "М" : "Ж") + ", " + card.age;
-    el("qa-description").textContent = card.bio || "Без описания";
-    el("qa-tags").replaceChildren(...card.games.map(([, name, hours]) => {
-      const tag = document.createElement("span");
-      tag.textContent = name + " · " + Number(hours.toFixed(1)) + " ч";
-      return tag;
-    }));
+    el("qa-report").hidden = el("qa-bottom").querySelector("[data-qa=block]").hidden = !card;
+    if (!card) {
+      renderFeed(null);
+      status.textContent = {
+        idle: "Запусти тест заново в настройках.",
+        pending: "Готовим рекомендации…",
+        failed: "ML недоступен. Повтори расчёт в настройках.",
+        changed: "Каталог изменился. Пересчитай в настройках.",
+        ready: "Очередь закончилась"
+      }[data.status];
+      return;
+    }
+    status.textContent = "Тест · Анкета " + data.position + " из " + data.count;
+    const female = card.gender === "female";
+    const photo = renderFeed({
+      id: "qa-" + data.number, name: "№" + data.number, age: card.age,
+      timezone: female ? "Женская анкета" : "Мужская анкета", is_test: true,
+      qaPhoto: "/static/miniapp/qa-" + (female ? "female" : "male") + ".png",
+      bio: card.bio, common_games: [],
+      games: card.games.map(([id, name, hours]) => ({id, name: name + " · " + Number(hours.toFixed(1)) + " ч"}))
+    });
     el("qa-details").textContent = data.details;
     const table = el("qa-features");
     table.replaceChildren();
@@ -38,15 +68,16 @@ function bindMLQA(el, api) {
       cell.textContent = value == null ? "—" : Number(value.toPrecision(5));
       table.append(key, cell);
     }
-    table.parentElement.hidden = !data.features;
+    el("qa-pair").hidden = !data.features;
+    return photo;
   }
 
-  async function update(action) {
-    if (busy) return;
+  async function update(action, animation) {
+    if (!saved || pending) return;
     clearTimeout(timer);
-    busy = true;
-    const buttons = panel.querySelectorAll("button");
-    buttons.forEach(button => { button.disabled = true; });
+    const id = ++requestId;
+    pending = true;
+    controls.forEach(button => { button.disabled = true; });
     try {
       const body = action ? {action, token} : undefined;
       if (action === "run") {
@@ -55,21 +86,50 @@ function bindMLQA(el, api) {
         const games = el("qa-games").value.trim();
         if (games) body.games = games;
       }
-      const result = await api("ml-qa", action ? "POST" : "GET", body);
-      render(result);
-      if (result.status === "pending" && panel.open) timer = setTimeout(() => update(), 1500);
+      const [result] = await Promise.all([api("ml-qa", action ? "POST" : "GET", body), animation]);
+      if (id !== requestId) return;
+      await render(result);
+      if (result.status === "pending") timer = setTimeout(() => update(), 1500);
     } catch (error) {
-      status.textContent = error.message + " Закрой и открой раздел для обновления.";
-      el("qa-results").hidden = true;
+      if (id !== requestId) return;
+      render({status: "idle"});
+      status.textContent = error.message;
     } finally {
-      busy = false;
-      buttons.forEach(button => { button.disabled = false; });
+      if (id === requestId) {
+        pending = false;
+        controls.forEach(button => { button.disabled = false; });
+      }
     }
   }
 
-  panel.ontoggle = () => { if (panel.open) update(); else clearTimeout(timer); };
-  panel.onclick = event => {
-    const button = event.target.closest("button");
-    if (button) update(button.id === "qa-run" ? "run" : button.dataset.qa);
+  for (const id of ["qa-report", "qa-pair"]) {
+    el(id).addEventListener("toggle", () => {
+      if (!saved || tab !== "feed") return;
+      const target = el(id).open ? el(id) : id === "qa-report" ? el("qa-top") : null;
+      target?.scrollIntoView({
+        block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+      });
+    });
+  }
+  el("qa-run").onclick = () => {
+    if (busy || pending) return;
+    saved ??= {card: current, hidden: underlay.hidden};
+    el("app-settings").close();
+    navigate("feed");
+    switchLayout(true);
+    underlay.hidden = true;
+    render({status: "pending"});
+    void update("run");
   };
+  el("qa-exit").onclick = () => {
+    el("app-settings").close();
+    leave();
+    navigate("feed");
+  };
+  el("qa-leave").onclick = () => leave();
+  el("qa-refresh").onclick = () => update();
+  for (const button of document.querySelectorAll("[data-qa]")) {
+    button.onclick = () => update(button.dataset.qa);
+  }
+  return {get active() { return Boolean(saved); }, get busy() { return pending; }, leave, update};
 }

@@ -120,6 +120,7 @@ function bindProfileSwipes(card, canReact, reactToCard) {
   let exiting = false;
 
   function scrollBio(pixels, smooth = false) {
+    if (card.closest(".qa-active")?.querySelector("#qa-report[open]")) return false;
     const state = deckBios.get(card);
     if (!state?.travel) return false;
     const target = Math.min(1, Math.max(0, state.target + pixels / state.travel));
@@ -204,7 +205,9 @@ function bindProfileSwipes(card, canReact, reactToCard) {
     const dy = event.clientY - gesture.y;
     const distance = Math.abs(dx);
     if (gesture.vertical) {
-      scrollBio(gesture.lastY - event.clientY);
+      const delta = gesture.lastY - event.clientY;
+      if (!scrollBio(delta) && stack.parentElement.classList.contains("qa-active") &&
+          !document.getElementById("qa-report").open) stack.parentElement.scrollTop += delta;
       gesture.lastY = event.clientY;
       return;
     }

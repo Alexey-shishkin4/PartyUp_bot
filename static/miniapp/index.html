@@ -184,6 +184,14 @@
   <main>
     <section id="feed">
       <div class="heading"><svg class="print-star heading-icon" aria-hidden="true"><use href="#pixel-pad"/></svg><h1>Тиммейты</h1><button class="subtle" id="undo-button" disabled><svg class="icon"><use href="#undo"/></svg>Назад</button></div>
+      <div id="qa-top" hidden>
+        <div class="qa-caption"><span role="status" id="qa-status"></span><button type="button" class="subtle" id="qa-leave">Выйти из теста</button></div>
+        <div class="qa-row" id="qa-modes" aria-label="Режим рекомендаций">
+          <button type="button" data-qa="games">Игры</button>
+          <button type="button" data-qa="dual">Dual</button>
+          <button type="button" data-qa="catboost">CatBoost</button>
+        </div>
+      </div>
       <div class="card-stack" id="card-stack" hidden>
         <article id="player" class="player-card" tabindex="0" aria-describedby="swipe-help" hidden>
           <div class="portrait">
@@ -211,6 +219,18 @@
             </div>
           </div>
         </article>
+      </div>
+      <div id="qa-bottom" hidden>
+        <details id="qa-report">
+          <summary>Позиции, оценки и признаки пары</summary>
+          <p id="qa-details"></p>
+          <details id="qa-pair"><summary>Признаки пары</summary><dl id="qa-features"></dl></details>
+        </details>
+        <div class="qa-actions">
+          <button type="button" data-qa="reset">Сначала</button>
+          <button type="button" data-qa="block">Скрыть в тесте</button>
+          <button type="button" id="qa-refresh">Обновить</button>
+        </div>
       </div>
       <div id="empty" class="panel" hidden><svg class="empty-art" aria-hidden="true" viewBox="0 0 80 64"><path stroke="currentColor" stroke-width="1.5" d="M40 1v9M20 6l5 8M6 17l8 5M1 34h9M60 6l-5 8M74 17l-8 5M79 34h-9"/><use href="#pixel-pad" x="13" y="13" width="54" height="44"/></svg><div><h2>Пока никого нет</h2><p>«Назад» вернёт последнюю анкету. Новый просмотр сбросит тестовые лайки и взаимности.</p><button class="primary" id="again">Начать заново</button></div></div>
     </section>
@@ -466,28 +486,8 @@
             <label>Игры и часы<input id="qa-games" placeholder="570=900, 730"></label>
             <p class="hint">Пустое поле берётся из профиля. Минус очищает поле. Игры без часов укажи без знака =.</p>
           </details>
-          <button type="button" class="primary" id="qa-run">Пересчитать</button>
-          <p role="status" id="qa-status"></p>
-          <div id="qa-results" hidden>
-            <div class="qa-row" id="qa-modes">
-              <button type="button" data-qa="games">Игры</button>
-              <button type="button" data-qa="dual">Dual</button>
-              <button type="button" data-qa="catboost">CatBoost</button>
-            </div>
-            <article id="qa-card">
-              <h3 id="qa-number"></h3>
-              <p id="qa-description"></p>
-              <div id="qa-tags"></div>
-              <div class="qa-row">
-                <button type="button" data-qa="skip">Пропуск</button>
-                <button type="button" data-qa="like" class="primary">Лайк</button>
-                <button type="button" data-qa="block">Скрыть</button>
-              </div>
-              <details open><summary>Позиции и оценки</summary><p id="qa-details"></p></details>
-              <details><summary>Признаки пары</summary><dl id="qa-features"></dl></details>
-            </article>
-            <button type="button" data-qa="reset">Сначала</button>
-          </div>
+          <button type="button" class="primary" id="qa-run">Пересчитать и открыть подбор</button>
+          <button type="button" id="qa-exit" hidden>Вернуть обычный подбор</button>
         </div>
       </details>
       <button id="open-contact-settings" type="button" hidden>Способы связи</button>

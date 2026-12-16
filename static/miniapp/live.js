@@ -20,6 +20,7 @@ const accountLabels = {
 };
 let ownProfile;
 const photos = new WeakMap();
+const qaPortraits = new Map();
 const socialThumbs = new Map();
 const thumbJobs = [];
 let activeThumbs = 0;
@@ -184,6 +185,13 @@ function photoData(card, query = "") {
 }
 
 function photoRequest(card, query = "") {
+  if (card.qaPhoto) {
+    const full = qaPortraits.get(card.qaPhoto) || fetch(card.qaPhoto, {cache: "force-cache"})
+      .then(r => r.ok ? r.blob() : null).catch(() => null);
+    qaPortraits.set(card.qaPhoto, full);
+    full.then(blob => { if (!blob) qaPortraits.delete(card.qaPhoto); });
+    return {first: full, full};
+  }
   const full = photoData(card, query).catch(() => null);
   if (!card.has_photo) return {first: full, full};
 
@@ -251,7 +259,7 @@ async function paintPhoto(loading, image) {
   if (loading.url) URL.revokeObjectURL(loading.url);
   loading.url = url;
   loading.blob = image;
-  loading.generated = image.type === "image/png";
+  loading.generated = image.type === "image/png" && !target.closest("#feed.qa-active");
   target.src = url;
   target.classList.toggle("pixel-avatar", loading.generated);
   target.hidden = false;
@@ -267,6 +275,7 @@ function setCardContent(surface, card) {
   const hour = n => String(n % 24).padStart(2, "0") + ":00";
   deckField(surface, "schedule").textContent = card.timezone + (card.schedule_set ?
     " · " + hour(card.start_hour) + "–" + hour(card.end_hour) : "");
+  deckField(surface, "common").parentElement.hidden = Boolean(card.qaPhoto);
   showTags(deckField(surface, "common"), card.common_game_entries || card.common_games, "Пока нет общих игр");
   showTags(deckField(surface, "games"), profileGameEntries(card), "Игры ещё не выбраны");
 }
@@ -307,6 +316,7 @@ function renderFeed(card, prefetched, promote) {
 }
 
 function renderQueue([card, next]) {
+  if (qa.active) qa.leave(false);
   achievementAt = 0;
   const promote = Boolean(upcoming && upcoming.id === card?.id && upcoming.revision === card?.photo_revision);
   const shown = renderFeed(card, promote ? upcoming.photo : undefined, promote);
@@ -635,8 +645,9 @@ const gameAccounts = bindGameAccounts({api, labels: accountLabels, action, onDia
 const contactSettings = bindContactSettings(api, backButton);
 
 function react(kind, animation) {
+  if (qa.active) return qa.update(kind, animation);
   return action(async () => {
-    if (!current) return;
+    if (!current || current.qaPhoto) return;
     const [{ matched, match_id, feed, can_undo }] = await Promise.all([
       api("react", "POST", { target: current.id, kind }), animation
     ]);
@@ -847,7 +858,7 @@ el("refresh-matches").onclick = () => action(async () => {
   renderLikes(likes);
   await renderMatches(matches);
 });
-bindProfileSwipes(el("player"), () => Boolean(current && !busy && tab === "feed"), react);
+bindProfileSwipes(el("player"), () => Boolean(current && !busy && !qa.busy && tab === "feed"), react);
 bindTelegramDeckGestures(tg);
 el("undo-button").onclick = () => action(async () => {
   const result = await api("undo", "POST");
@@ -904,7 +915,7 @@ el("show-matches").onclick = () => {
 };
 document.querySelectorAll("dialog").forEach(dialog => dialog.addEventListener("close", backButton));
 bindThemeTelegram(tg);
-bindMLQA(el, api);
+const qa = bindMLQA();
 bindAppSettings(tg?.initData || localDebug ? loadAchievements : null, backButton);
 if (tg?.isVersionAtLeast("6.1")) tg.BackButton.onClick(goBack);
 start();
