@@ -181,7 +181,4 @@ nav button[aria-current] { color: var(--ink); box-shadow: none; background: var(
   }
   #card-stack :is(.card-summary, .card-footer) { zoom: var(--deck-copy-scale, 1); }
 }
-@media (max-height: 700px) {
-  #feed:has(#card-stack:not([hidden])) .heading { margin-block: 4px; padding-block-end: 2px; }
-}
 @media (max-width: 480px) { #edition-date { display: none; } }

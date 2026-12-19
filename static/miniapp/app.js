@@ -62,9 +62,7 @@ function setCardContent(surface, card, remaining) {
   renderDeckBio(surface, card.bio || "");
   const entries = profileGameEntries(card);
   const shared = entries.filter(game => profile.games.includes(game.name || game));
-  deckField(surface, "common").replaceChildren(...(shared.length ? shared.map(gameTag)
-    : [element("span", "Пока нет пересечений", "hint")]));
-  deckField(surface, "games").replaceChildren(...entries.map(gameTag));
+  renderDeckGames(surface, entries, shared);
 }
 
 function renderFeed(preferredSlug) {

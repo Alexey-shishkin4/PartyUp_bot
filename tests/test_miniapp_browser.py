@@ -966,6 +966,16 @@ async def test_mobile_card_fills_photo_frame_and_old_preview_opens_feed():
             assert await page.locator("nav [data-tab]").evaluate_all(
                 "buttons => buttons.map(button => button.dataset.tab)"
             ) == ["feed", "matches", "party", "profile"]
+            await expect(page.locator("#common .tag")).to_have_text(["ELDEN RING", "Phasmophobia"])
+            await expect(page.locator("#games .tag")).to_have_text(["Stardew Valley"])
+            assert await page.evaluate("""() => {
+                const card = document.querySelector('#player').cloneNode(true);
+                const game = {id: 730, name: "Counter-Strike 2", rank: {id: "4", label: "FACEIT 4"}};
+                renderDeckGames(card, [game, game], [{id: 730, name: "CS2"}]);
+                return card.querySelectorAll('.tag').length === 1 &&
+                    !!card.querySelector('#common img[alt="FACEIT 4"]') &&
+                    card.querySelector('#games').parentElement.hidden;
+            }""")
             card_heights = {}
             for width, height in ((320, 568), (390, 844), (390, 1400), (480, 640), (600, 700)):
                 await page.set_viewport_size({"width": width, "height": height})

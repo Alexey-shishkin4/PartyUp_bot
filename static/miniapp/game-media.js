@@ -65,3 +65,38 @@ function profileGameEntries(profile, {includeExtra = true} = {}) {
   const main = profile.game_entries || profile.games || [];
   return includeExtra ? [...main, ...(profile.additional_game_entries || profile.additional_games || [])] : main;
 }
+
+// Both deck layers use the same grouping. The common list may omit rank metadata.
+function renderDeckGames(surface, entries, shared = []) {
+  const name = game => (game.name || game).trim().toLowerCase();
+  const byName = new Map(), byId = new Map(), groups = [];
+  for (const [games, common] of [[shared, true], [entries, false]]) {
+    for (const game of games) {
+      const key = name(game);
+      const id = game.id == null ? null : String(game.id);
+      let group = (id && byId.get(id)) || byName.get(key);
+      if (!group) {
+        group = {game, common};
+        groups.push(group);
+      } else if (game.rank || (!group.game.rank && id)) {
+        group.game = game;
+      }
+      byName.set(key, group);
+      if (id) byId.set(id, group);
+    }
+  }
+  const common = deckField(surface, "common");
+  const other = deckField(surface, "games");
+  common.replaceChildren();
+  other.replaceChildren();
+  for (const group of groups) (group.common ? common : other).append(gameTag(group.game));
+  common.parentElement.hidden = !common.childElementCount;
+  other.parentElement.hidden = !other.childElementCount && !!common.childElementCount;
+  other.previousElementSibling.textContent = common.childElementCount ? "Другие игры" : "Игры";
+  if (!groups.length) {
+    const empty = document.createElement("span");
+    empty.className = "hint";
+    empty.textContent = "Игры пока не указаны";
+    other.append(empty);
+  }
+}

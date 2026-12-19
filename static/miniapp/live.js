@@ -275,9 +275,7 @@ function setCardContent(surface, card) {
   const hour = n => String(n % 24).padStart(2, "0") + ":00";
   deckField(surface, "schedule").textContent = card.timezone + (card.schedule_set ?
     " · " + hour(card.start_hour) + "–" + hour(card.end_hour) : "");
-  deckField(surface, "common").parentElement.hidden = Boolean(card.qaPhoto);
-  showTags(deckField(surface, "common"), card.common_game_entries || card.common_games, "Пока нет общих игр");
-  showTags(deckField(surface, "games"), profileGameEntries(card), "Игры ещё не выбраны");
+  renderDeckGames(surface, profileGameEntries(card), card.common_game_entries || card.common_games);
 }
 
 function promotePhoto(target, source) {

@@ -3,7 +3,7 @@
   --sky-glow: color-mix(in srgb, var(--arcade-signal) 18%, transparent);
   --sky-cloud: color-mix(in srgb, var(--arcade-signal) 62%, var(--bg));
   --sky-cloud-light: color-mix(in srgb, var(--detail-light, var(--ink)) 52%, var(--arcade-signal));
-  --quiet-line: color-mix(in srgb, var(--line) 75%, var(--bg));
+  --quiet-line: color-mix(in srgb, var(--ink) 14%, var(--surface));
 }
 
 body {
@@ -45,28 +45,32 @@ body {
 .gear-button { color: var(--ink); }
 .heading {
   align-items: center;
-  gap: .55rem;
-  margin: clamp(12px, 2.8vw, 28px) 0 13px;
-  padding-bottom: .55rem;
+  gap: 8px;
+  min-height: 48px;
+  margin: 12px 0;
+  padding-bottom: 4px;
 }
+/* The lobby grid supplies the space below its heading. */
+#party { row-gap: 12px; }
+#party > .heading { margin-bottom: 0; }
 .heading::before {
   height: 1px;
   background: linear-gradient(90deg, var(--detail-light, var(--ink)), var(--arcade-signal) 35%, transparent);
 }
 .heading h1 {
-  font: 720 clamp(1.45rem, 7vw, 2.15rem)/1.15 var(--display);
-  letter-spacing: -.038em;
+  font: 600 clamp(1.375rem, 6vw, 2rem)/1.2 var(--display);
+  letter-spacing: -.02em;
 }
 .heading-icon {
-  width: clamp(23px, 8vw, 34px);
-  height: clamp(23px, 8vw, 34px);
+  width: clamp(24px, 7vw, 28px);
+  height: clamp(24px, 7vw, 28px);
   flex: none;
   color: var(--mint);
 }
 .heading .subtle { padding-inline: 5px; font-family: var(--display); }
 .identity h2 {
-  font: 800 clamp(1.65rem, 5vw, 3.35rem)/1.08 var(--display);
-  letter-spacing: -.045em;
+  font: 600 clamp(1.75rem, 5vw, 3rem)/1.08 var(--display);
+  letter-spacing: -.025em;
 }
 .info p, .liked-details p, .social-empty p { font: 400 .93rem/1.45 var(--display); }
 .info h3, .info .swipe-hint { font-family: var(--display); }
@@ -108,12 +112,12 @@ body {
 #liked-card {
   clip-path: none;
   border-radius: 18px;
-  border-color: var(--muted);
+  border-color: var(--quiet-line);
   background: var(--panel-dark);
 }
 #liked-card .portrait { border-radius: 0 0 15px 15px; }
 #liked-card h3, .card-copy .card-footer h3 {
-  font: 650 1rem/1.3 var(--display);
+  font: 600 .9375rem/1.3 var(--display);
   text-transform: none;
   letter-spacing: normal;
   color: var(--ink);
@@ -122,13 +126,13 @@ body {
 #liked-games-label { margin: 10px 18px 0; }
 #liked-card #liked-about { font-size: 1rem; }
 #liked-card .liked-footer { gap: 16px; }
-#liked-card .identity h2 { font-weight: 720; }
+#liked-card .identity h2 { font-weight: 600; }
 :is(.player-card, #own-card, #liked-card) .tag::after,
 #matches :is(.matched-row, .liked-row, .segments)::after { content: none; }
 :is(.player-card, #own-card, #liked-card) .tag {
   clip-path: none;
   border-radius: 7px;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--quiet-line);
   background: color-mix(in srgb, var(--bg) 75%, transparent);
 }
 .player-card :is(#common, [data-card-field="common"]) .tag {
@@ -138,10 +142,10 @@ body {
 .player-card .counter, #liked-card .counter { border-radius: 9px; clip-path: none; background: var(--counter-bg, var(--panel-dark)); color: var(--ink); }
 
 .player-card .counter::after, #liked-card .counter::after { content: none; }
-.card-copy .card-summary h2 { font-weight: 720; }
+.card-copy .card-summary h2 { font-weight: 600; }
 @media (min-height: 700px) {
-  .card-copy .card-summary .clock { font: 500 .85rem/1.25 var(--display); }
-  .card-copy .card-interests h3 { font: 650 .8rem/1.25 var(--display); text-transform: none; letter-spacing: normal; }
+  .card-copy .card-summary .clock { font: 400 .875rem/1.3 var(--display); }
+  .card-copy .card-interests h3 { font: 500 .8125rem/1.25 var(--display); text-transform: none; letter-spacing: normal; }
 }
 #empty, .social-empty {
   place-items: center;
@@ -165,10 +169,10 @@ body {
 .empty-art {
   width: clamp(122px, min(49vw, 24svh), 208px);
   color: var(--mint);
-  filter: drop-shadow(0 4px 12px var(--sky-glow));
+  filter: none;
 }
 .social-empty h2, .settings-head h2, .panel h2, #mutual h2 {
-  font: 800 clamp(1.15rem, 3.8vw, 1.55rem)/1.2 var(--display);
+  font: 600 clamp(1.125rem, 3.8vw, 1.5rem)/1.25 var(--display);
   letter-spacing: -.025em;
 }
 .segments {
@@ -179,19 +183,19 @@ body {
   border-radius: 12px;
 }
 .segments button, .segments button[aria-pressed="true"] { border-radius: 8px; }
-.segments button[aria-pressed="true"] { color: var(--primary-ink); background: var(--mint); box-shadow: none; }
+.segments button[aria-pressed="true"] { color: var(--ink); background: var(--raised); box-shadow: none; }
 .segments button[aria-pressed="true"] .segment-count {
-  color: var(--primary-ink);
-  background: color-mix(in srgb, var(--mint) 82%, var(--primary-ink));
+  color: inherit;
+  background: transparent;
 }
-.social-list { gap: 9px; }
+.social-list { gap: 8px; }
 .social-list .liked-meta strong { font-size: 1.08rem; }
 .row-heart { width: 31px; height: 28px; color: var(--mint); flex: none; }
 .social-list .liked-meta .social-games { color: var(--ink); }
 .social-games > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #matches :is(.matched-row, .liked-row, .segments) { clip-path: none; border-radius: 14px; }
-#matches :is(.matched-row, #likes-list .liked-row, .segments) { border-color: var(--muted); }
-#matches .social-empty { gap: 17px; padding: clamp(18px, 6svh, 64px) 8px; }
+#matches :is(.matched-row, #likes-list .liked-row, .segments) { border-color: var(--quiet-line); }
+#matches .social-empty { gap: 16px; padding: clamp(18px, 6svh, 64px) 8px; }
 #matches .social-empty button {
   display: flex;
   align-items: center;
@@ -202,13 +206,13 @@ body {
   border: 1px solid var(--mint);
   box-shadow: none;
   width: min(94%, 320px);
-  font-size: 1.05rem;
+  font-size: 1rem;
 }
-#matches .social-empty h2, #empty h2 { font-size: clamp(1.3rem, 6vw, 1.85rem); font-weight: 720; }
-#matches .social-empty p, #empty p { font: 400 1.05rem/1.4 var(--display); max-width: 30ch; }
+#matches .social-empty h2, #empty h2 { font-size: clamp(1.25rem, 5.5vw, 1.625rem); font-weight: 600; }
+#matches .social-empty p, #empty p { font: 400 1rem/1.45 var(--display); max-width: 30ch; }
 #empty #again { width: min(100%, 300px); margin-top: 20px; font-size: 1.1rem; }
 @media (max-height: 640px) {
-  #matches .social-empty, #empty { gap: 9px; padding-block: 12px; }
+  #matches .social-empty, #empty { gap: 8px; padding-block: 12px; }
   .empty-art { width: 112px; }
 }
 @media (max-width: 370px) {
@@ -222,15 +226,15 @@ body {
   background: var(--raised);
 }
 .matched-row .liked-row { border-radius: inherit; }
-.social-list .liked-row { padding: 7px 10px; gap: 13px; }
-.social-list .liked-avatar { clip-path: none; border-radius: 12px; flex-basis: 62px; height: 62px; border: 1px solid var(--muted); }
+.social-list .liked-row { padding: 8px 12px; gap: 12px; }
+.social-list .liked-avatar { clip-path: none; border-radius: 12px; flex-basis: 60px; height: 60px; border: 1px solid var(--quiet-line); }
 .liked-meta { gap: 4px; }
-.liked-meta strong, .profile-group summary strong { font: 700 .95rem/1.2 var(--display); }
-.liked-meta small, .row-value { font: .78rem/1.35 var(--display); }
+.liked-meta strong, .profile-group summary strong { font: 600 1rem/1.25 var(--display); }
+.liked-meta small, .row-value { font: .8125rem/1.35 var(--display); }
 .social-games { display: flex; flex-wrap: wrap; gap: 4px; }
 .social-games > span {
   padding: 2px 7px;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--quiet-line);
   border-radius: 7px;
   background: var(--panel-dark);
 }
@@ -243,7 +247,7 @@ body {
   background: var(--panel-dark);
   border-bottom: 1px solid var(--quiet-line);
 }
-.settings-head h2 { display: flex; align-items: center; gap: 9px; }
+.settings-head h2 { display: flex; align-items: center; gap: 8px; }
 .settings-head .icon { color: var(--mint); }
 .settings-body { gap: 16px; }
 #app-settings :is(.theme-options, .contact-mode-options) button[aria-pressed="true"],
@@ -284,12 +288,12 @@ nav { background: var(--nav); border-top: 0; }
 .city-facades { fill: var(--detail-light, var(--ink)); opacity: .08; }
 .city-windows { fill: color-mix(in srgb, var(--detail-light, var(--ink)) 74%, var(--arcade-signal)); }
 nav button {
-  height: 54px;
+  height: 52px;
   padding-block: 4px;
-  font: 600 .75rem/1.2 var(--display);
+  font: 500 .75rem/1.2 var(--display);
   border-radius: 8px;
 }
-nav button .icon, nav button .party-tab-icon { width: 23px; height: 23px; }
+nav button .icon, nav button .party-tab-icon { width: 20px; height: 20px; }
 nav button .party-tab-icon { font-size: 1.35rem; }
 nav button[aria-current] { border-radius: 8px; }
 nav button[aria-current] :is(.icon, .party-tab-icon) { color: var(--mint); }
@@ -354,6 +358,85 @@ nav button[aria-current] :is(.icon, .party-tab-icon) { color: var(--mint); }
 
 @media (max-width: 420px) {
   .mast-inner, main { width: calc(100% - 24px); }
-  .heading { gap: 6px; }
-  .heading .subtle, #go-back { font-size: .72rem; }
+  .heading { gap: 8px; }
+  .heading .subtle, #go-back { font-size: .8125rem; }
+}
+
+/* Keep the stepped silhouette on portraits and artwork, with quiet controls around them. */
+body { font-family: var(--display); }
+button, .settings-body h3, .profile-fields label, .choice span { font-weight: 500; }
+button, .choice span, .purpose-choice span { corner-shape: round; border-radius: 10px; }
+button.primary { background: var(--mint); border-color: transparent; box-shadow: none; font-weight: 600; }
+.heading .subtle:enabled { text-shadow: none; }
+.heading .subtle, #go-back { font-size: .8125rem; }
+.mast .demo, .mast .gear-button { color: var(--muted); }
+.heading .print-star { margin: 0; }
+.heading .subtle:disabled { visibility: hidden; }
+:is(.panel, dialog, .profile-group, .segments, .matched-row, .liked-row, .achievement, #palette-editor) {
+  border-radius: 16px;
+  clip-path: none;
+  corner-shape: round;
+  box-shadow: none;
+  border-color: var(--quiet-line);
+}
+:is(.panel, dialog, .profile-group, .segments, .matched-row, .liked-row, .achievement, #palette-editor)::after {
+  content: none;
+}
+:is(.player-card, #own-card, #liked-card) .tag {
+  font-weight: 400;
+  font-size: .8125rem;
+  padding: 4px 8px;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.card-copy .card-summary h2 { letter-spacing: -.025em; }
+.card-copy .card-interests h3, #own-card .info h3 {
+  font: 500 .8125rem/1.3 var(--display);
+  text-transform: none;
+  letter-spacing: normal;
+  margin-bottom: 4px;
+}
+.player-card .counter, #liked-card .counter {
+  font: 500 .75rem/1.3 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  border-color: var(--quiet-line);
+  padding: 4px 8px;
+}
+.info .swipe-hint { font-size: .8125rem; border-color: var(--quiet-line); }
+#matches .segments button { font-weight: 500; border: 0; }
+#matches .segments .segment-count { background: transparent; color: inherit; font-variant-numeric: tabular-nums; }
+#matches .social-empty button { background: var(--mint); color: var(--primary-ink); border-color: transparent; }
+#matches .social-list .liked-row { padding: 8px 12px; }
+#matches .social-list .liked-avatar { border-radius: 8px; }
+#matches .social-list .row-heart { width: 24px; height: 24px; }
+#matches .empty-art { width: clamp(100px, 32vw, 144px); }
+#editor { gap: 12px; }
+.profile-group summary { grid-template-columns: 24px auto minmax(0, 1fr) 16px; gap: 8px; padding: 12px 16px; min-height: 52px; border-radius: 14px; }
+.profile-group .row-icon { width: 24px; height: 24px; background: transparent; color: var(--muted); border: none; }
+.profile-group .row-chevron { color: var(--muted); }
+.profile-fields { gap: 12px; margin-inline: 16px; padding: 12px 0 16px; border-color: var(--quiet-line); }
+.profile-fields label:not(.choice) { gap: 8px; }
+.profile-fields :is(input, textarea) { border-radius: 8px; border-color: var(--quiet-line); font-size: 1rem; }
+main:has(#profile:not([hidden]) #editor:not([hidden])) {
+  margin-bottom: var(--city-height);
+  padding-bottom: 16px;
+  scroll-padding-bottom: 16px;
+}
+.heading h1 #profile-title { color: var(--ink); }
+.settings-head { border-radius: 16px 16px 0 0; padding: 8px 16px; }
+.settings-body { padding: 16px; gap: 12px; }
+#app-settings .theme-options { gap: 8px; }
+#app-settings .theme-options button { border-color: var(--quiet-line); padding: 8px; font-size: .8125rem; }
+#app-settings .theme-options button[aria-pressed=true] { border-color: var(--mint); box-shadow: none; background: var(--tint); }
+#app-settings .theme-options button:first-child { grid-column: 1 / -1; }
+#app-settings :is(#palette-editor, #scene-settings, #ml-qa) { border-color: var(--quiet-line); border-radius: 12px; }
+#app-settings :is(#palette-editor, #scene-settings, #ml-qa) > summary { padding: 12px; font: 500 .9375rem/1.4 var(--display); }
+@media (max-width: 650px), (hover: none) and (max-height: 500px) and (max-width: 950px) {
+  .card-copy .card-interests { gap: 8px; padding-block: 8px 12px; }
+  .card-copy .card-interests h3 { color: #eeeef5; }
+  .player-card .card-copy .card-interests .tag { background: #10101bc9; color: #fff; border-color: #ffffff3d; }
+  .player-card .card-copy :is(#common, [data-card-field="common"]) .tag { color: #fff; border-color: color-mix(in srgb, var(--mint) 64%, white); }
+  .card-copy .card-footer { padding-block: 8px 12px; }
+  .card-copy .card-summary .clock { font: 400 .8125rem/1.3 var(--display); }
 }
